@@ -270,6 +270,17 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 const fmtDateLong=s=>{if(!s)return'';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).replace(/^(\w+) /,'$1, ');};
 const fmtDate=s=>{if(!s)return'';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'});};
 const clone=o=>JSON.parse(JSON.stringify(o));
+// Simpan sementara isian quotation di browser supaya tidak hilang (sesi habis, tab tertutup, dll.)
+const DRAFT_KEY='siakun_q_draft_v2';
+const Draft={
+  save(){try{const E=Q?.editing;if(!E||E.locked||!E.dirty)return;localStorage.setItem(DRAFT_KEY,JSON.stringify({id:E.id,number:E.row?.number||'',doc:E.doc,at:Date.now()}));}catch(e){}},
+  get(){try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||'null');}catch(e){return null;}},
+  clear(){localStorage.removeItem(DRAFT_KEY);}
+};
+let _dTimer=null;
+document.addEventListener('input',()=>{if(Q?.editing&&!Q.editing.locked){Q.editing.dirty=true;clearTimeout(_dTimer);_dTimer=setTimeout(()=>Draft.save(),800);}},true);
+document.addEventListener('change',()=>{if(Q?.editing&&!Q.editing.locked){Q.editing.dirty=true;Draft.save();}},true);
+window.addEventListener('beforeunload',e=>{Draft.save();if(Q?.editing?.dirty){e.preventDefault();e.returnValue='';}});
 function toast(msg,bad){const t=$('#toast');t.textContent=msg;t.className='show'+(bad?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>t.className='',3200);}
 
 // =====================================================================
@@ -290,7 +301,7 @@ async function rpc(fn,body,opt={}){
     const raw=await res.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
     if(!res.ok){
       const msg=(data&&data.message)||raw||('HTTP '+res.status);
-      if(!opt.noSession&&/session expired|invalid session/i.test(msg)){clearSession();alert('Sesi kamu sudah habis. Silakan login lagi.');location.reload();}
+      if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Sesi kamu sudah habis. Silakan login lagi.\n\nTenang, isian yang sedang kamu kerjakan sudah tersimpan sementara di browser ini. Setelah login, klik "Lanjutkan".');location.reload();}
       throw new Error(msg);
     }
     return data;
@@ -438,7 +449,9 @@ function autoNumber(sec){let k=0;sec.rows.forEach(r=>{if(r.type==='heading')k=0;
 //  QUOTATION — halaman daftar
 // =====================================================================
 const Q={rows:[],filter:'',open:{},editing:null};
-Q.list=async function(){
+Q.list=async function(force){
+  if(!force&&Q.editing?.dirty&&!confirm('Ada perubahan yang belum disimpan. Keluar tanpa menyimpan?\n(Isian tetap tersimpan sementara, bisa dilanjutkan dari daftar.)'))return;
+  Q.editing=null;
   $('#page-title').textContent='Quotation';
   const c=$('#content');c.innerHTML='<div class="loading">Memuat quotation…</div>';
   try{Q.rows=await api.list()||[];}catch(e){c.innerHTML=`<div class="card err">Gagal memuat data: ${esc(e.message)}</div>`;return;}
@@ -452,7 +465,10 @@ Q.renderList=function(){
   const latest=Object.values(groups).map(g=>g.sort((a,b)=>b.rev-a.rev)[0]);
   const cnt=s=>latest.filter(r=>r.status===s).length;
   const won=latest.filter(r=>r.status==='Diterima').reduce((a,r)=>a+n0(r.grand_total),0);
-  c.innerHTML=`
+  const dr=Draft.get();
+  const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">📝 Ada isian quotation <b>${esc(dr.number||'baru')}</b>${dr.doc?.to?' untuk '+esc(dr.doc.to):''} yang belum tersimpan (${new Date(dr.at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
+    <span style="flex:1"></span><button class="btn btn-sm btn-pri" onclick="Q.restoreDraft()">Lanjutkan</button><button class="btn btn-sm" onclick="if(confirm('Buang isian yang belum tersimpan?')){Draft.clear();Q.renderList();}">Buang</button></div>`:'';
+  c.innerHTML=banner+`
   <div class="stats">
     <div class="stat"><div class="l">Total Quotation</div><div class="v">${latest.length}</div></div>
     <div class="stat" style="border-top-color:#3b82f6"><div class="l">Terkirim</div><div class="v">${cnt('Terkirim')}</div></div>
@@ -491,6 +507,12 @@ Q.rowHtml=function(r,sub){
     <td><div class="acts">${b.join('')}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
+Q.restoreDraft=function(){
+  const dr=Draft.get();if(!dr)return;
+  if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('Quotation itu sudah tidak Draft, isian tidak bisa dilanjutkan.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
+  else Q.edit(null,dr.doc);
+  Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Simpan Draft');
+};
 Q.setStatus=async function(id,s){
   const r=Q.byId(id);
   const msg={Terkirim:'Tandai quotation ini sudah dikirim ke customer?\nSetelah ini isinya dikunci. Kalau mau diubah, pakai Revisi.',
@@ -704,8 +726,9 @@ Q.save=async function(){
   const b=$('#btn-save');if(b){b.disabled=true;b.textContent='Menyimpan…';}
   try{
     const r=await api.save(E.id,d);
+    E.dirty=false;Draft.clear();
     toast((E.id?'Tersimpan: ':'Quotation baru dibuat: ')+r.number);
-    await Q.list().then(()=>Q.edit(r.id));
+    await Q.list(true).then(()=>Q.edit(r.id));
   }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='💾 Simpan Draft';}}
 };
 
