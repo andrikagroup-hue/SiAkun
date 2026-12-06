@@ -6,13 +6,13 @@
 <title>SiAkun — PT Andrika Mitra Solusi</title>
 <link rel="icon" href="favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
   --pri:#0d9488;--pri2:#14b8a6;--pri-soft:#ccfbf1;--ink:#0f172a;--txt:#1e293b;--muted:#64748b;--bdr:#e2e8f0;
   --bg:#f1f5f9;--card:#fff;--danger:#dc2626;--warn:#d97706;--ok:#16a34a;--orange:#e8510a;
-  --font:'Plus Jakarta Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;--r:10px;
+  --font:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;--r:10px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
@@ -98,7 +98,14 @@ table.list .r{text-align:right;white-space:nowrap}
 .st-Menang{background:#dcfce7;color:#15803d}.st-Kalah{background:#fee2e2;color:#b91c1c}
 .st-Batal{background:#f3f4f6;color:#6b7280;text-decoration:line-through}.st-Direvisi{background:#fef3c7;color:#92400e}
 .rev{font-size:10.5px;background:#fff7ed;color:var(--orange);border:1px solid #fed7aa;padding:1px 6px;border-radius:5px;margin-left:6px;font-weight:700}
-.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.acts{display:flex;gap:4px;flex-wrap:nowrap;justify-content:flex-end}
+.icb{position:relative;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr);background:#fff;border-radius:8px;cursor:pointer;color:#475569;padding:0;transition:background .15s,color .15s,border-color .15s}
+.icb svg{width:16px;height:16px}
+.icb:hover{background:#f1f5f9;color:var(--ink)}
+.icb.blue:hover{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}.icb.green:hover{background:#f0fdf4;color:#15803d;border-color:#bbf7d0}
+.icb.orange:hover{background:#fff7ed;color:#c2410c;border-color:#fed7aa}.icb.red:hover{background:#fef2f2;color:var(--danger);border-color:#fecaca}
+.icb[data-tip]:hover::after,.icb[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);right:0;background:#0f172a;color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap;padding:5px 8px;border-radius:6px;z-index:20;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.icb[data-tip]:hover::before,.icb[data-tip]:focus-visible::before{content:"";position:absolute;bottom:calc(100% + 2px);right:11px;border:5px solid transparent;border-top-color:#0f172a;border-bottom:0;z-index:20}
 .link{color:var(--pri);cursor:pointer;font-size:12px;font-weight:600}
 .empty{text-align:center;padding:50px 20px;color:var(--muted)}
 
@@ -121,6 +128,20 @@ table.list .r{text-align:right;white-space:nowrap}
 .row .ctl{display:flex;gap:3px;justify-content:flex-end}
 .ib{width:24px;height:28px;border:1px solid var(--bdr);background:#fff;border-radius:6px;cursor:pointer;font-size:12px;padding:0;color:#475569}
 .ib:hover{background:#f1f5f9}
+.itemopts{grid-column:2/-1;display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+.itemopts .lumpbox{flex:1;min-width:260px}
+.discbox{display:flex;background:#f8fafc;border:1px solid var(--bdr);border-radius:8px;padding:6px 10px;gap:12px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:#475569}
+.discbox label{display:flex;gap:5px;align-items:center}.discbox .inp{width:72px;padding:5px 7px;text-align:right}
+.dpform,.dpstep>div{min-width:0}.dprow select{max-width:100%}
+.dpgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
+.dpstep{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #f1f5f9}.dpstep:last-child{border-bottom:0}
+.dpn{width:26px;height:26px;border-radius:50%;background:var(--pri-soft);color:var(--pri);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px;flex:none}
+.dpt{font-weight:700;margin-bottom:4px}
+.dprow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.dprow label{display:flex;gap:6px;align-items:center;font-size:13px}.dprow label .inp{width:80px;text-align:right}
+.sumbox{background:#f8fafc;border:1px solid var(--bdr);border-radius:10px;padding:14px 16px}
+.sl{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:13.5px;color:#475569;font-variant-numeric:tabular-nums}
+.sl b{color:var(--ink);font-weight:600}.sl.bold b{font-weight:700}.sl.neg b{color:var(--danger)}
+.sl.grand{border-top:1.5px solid var(--bdr);margin-top:6px;padding-top:10px;font-weight:800;color:var(--ink)}.sl.grand b{font-size:18px;color:var(--orange);font-weight:800}
 .lumpbox{grid-column:2/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#f0fdfa;border:1px dashed #5eead4;border-radius:8px;padding:8px;font-size:12.5px}
 .lumpbox .inp{width:auto;max-width:170px}
 .sec-f{display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center}
@@ -149,6 +170,7 @@ table.list .r{text-align:right;white-space:nowrap}
   .content{padding:14px 12px 90px}
   .top{padding:0 14px}
   .stats{grid-template-columns:repeat(2,1fr)}
+  .dpgrid{grid-template-columns:1fr}
   .g4,.g3,.g2{grid-template-columns:1fr}.span2,.span3{grid-column:auto}
   .bnav{display:flex;position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--bdr);z-index:20;padding-bottom:env(safe-area-inset-bottom)}
   .bnav .bi{flex:1;text-align:center;padding:8px 2px 7px;font-size:10.5px;color:var(--muted);font-weight:600}
@@ -167,6 +189,7 @@ table.list .r{text-align:right;white-space:nowrap}
   .row .amt{text-align:left;padding:4px 0}
   .row .amt:before{content:attr(data-l)": ";color:var(--muted);font-weight:500}
   .row .ctl{grid-column:1/-1;justify-content:flex-start}
+  .row .itemopts{grid-column:1/-1}
   .row [data-l]>input:before{content:attr(data-l)}
   .row .mlab{display:block;font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin-bottom:2px}
   .term{grid-template-columns:24px 1fr 30px}.term .tv{grid-column:2/3}
@@ -431,7 +454,10 @@ function lumpMap(rows){
   });
   return cover;
 }
-function itemAmt(r){return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
+// jumlah per item (sudah dipotong diskon item kalau ada)
+function itemGross(r){return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
+function itemAmt(r){const g=itemGross(r);return{m:Math.round(g.m*(1-Math.min(100,n0(r.disc_mat))/100)),l:Math.round(g.l*(1-Math.min(100,n0(r.disc_lab))/100))};}
+function discLabel(r){const a=[];if(n0(r.disc_mat))a.push('Material '+String(r.disc_mat).replace('.',',')+'%');if(n0(r.disc_lab))a.push('Labour '+String(r.disc_lab).replace('.',',')+'%');return a.length?'Discount '+a.join(' · '):'';}
 // Total borongan: otomatis = jumlah (qty x harga) semua item di kelompoknya, kecuali diisi manual.
 // Dokumen lama hasil impor memakai total borongan aslinya (manual).
 // teks syarat PPN selalu ikut setelan PPN (12% cara Coretax)
@@ -514,18 +540,32 @@ Q.renderList=function(){
   </tbody></table>`:`<div class="empty">${Q.rows.length?'Tidak ada yang cocok dengan pencarian.':'Belum ada quotation. Klik <b>＋ Buat Quotation</b>.'}</div>`}
   </div>`;
 };
+// ikon garis (gaya Feather) untuk tombol aksi di daftar
+const ICON={
+  eye:'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  send:'<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+  trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
+  undo:'<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
+  rev:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/>',
+  win:'<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/>',
+  lose:'<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9A2 2 0 0 0 4.3 15z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/>',
+  x:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  unlock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+  copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
+};
+const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
 Q.rowHtml=function(r,sub){
-  const b=[`<button class="btn btn-sm" onclick="Q.preview('${r.id}')">👁 Lihat/Cetak</button>`];
-  if(r.status==='Draft'){b.push(`<button class="btn btn-sm" onclick="Q.edit('${r.id}')">✏️ Edit</button>`,
-    `<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Terkirim')">📤 Terkirim</button>`,
-    r.rev?`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">↩ Batalkan Revisi</button>`:`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">🗑 Hapus</button>`);}
+  const id=r.id,b=[icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)];
+  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Tandai Terkirim',`Q.setStatus('${id}','Terkirim')`,'blue'),
+    r.rev?icBtn('undo','Batalkan Revisi',`Q.remove('${id}')`,'red'):icBtn('trash','Hapus',`Q.remove('${id}')`,'red'));}
   else if(r.status!=='Direvisi'){
-    b.push(`<button class="btn btn-sm" onclick="Q.revise('${r.id}')">📝 Revisi</button>`);
-    if(r.status==='Terkirim')b.push(`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Menang')">🏆 Menang</button>`,`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Kalah')">✖ Kalah</button>`);
-    if(r.status!=='Batal')b.push(`<button class="btn btn-sm btn-danger" onclick="Q.setStatus('${r.id}','Batal')">🚫 Batal</button>`);
-    if(r.status==='Terkirim'&&['Admin','Director'].includes(USER?.role))b.push(`<button class="btn btn-sm" title="Kalau ternyata belum benar-benar dikirim ke customer" onclick="Q.setStatus('${r.id}','Draft')">↩ Buka ke Draft</button>`);
+    b.push(icBtn('rev','Buat Revisi',`Q.revise('${id}')`));
+    if(r.status==='Terkirim')b.push(icBtn('win','Menang',`Q.setStatus('${id}','Menang')`,'green'),icBtn('lose','Kalah',`Q.setStatus('${id}','Kalah')`,'orange'));
+    if(r.status==='Terkirim'&&['Admin','Director'].includes(USER?.role))b.push(icBtn('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`));
+    if(r.status!=='Batal')b.push(icBtn('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,'red'));
   }
-  if(!sub)b.push(`<button class="btn btn-sm" title="Salin jadi quotation baru" onclick="Q.copy('${r.id}')">⧉</button>`);
+  if(!sub)b.push(icBtn('copy','Salin jadi quotation baru',`Q.copy('${id}')`));
   return`<tr class="${sub?'sub':''}">
     <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
     <td data-l="Tanggal">${fmtDate(r.doc_date)}</td>
@@ -604,7 +644,11 @@ Q.set=function(path,val){
 Q.updateTotals=function(){
   const t=docTotals(Q.editing.doc);
   t.secs.forEach((s,i)=>{const el=document.getElementById('sectot-'+i);if(el)el.textContent=`Sub Total ${ROMAN[i]||''}: Material ${idr(s.m)} · Jasa ${idr(s.l)}`;});
-  const tb=$('#totbar');if(tb)tb.innerHTML=`<span>Material: <b>${idr(t.m)}</b></span><span>Jasa: <b>${idr(t.l)}</b></span>${t.disc?`<span>Diskon: <b>- ${idr(t.disc)}</b></span><span>Setelah diskon: <b>${idr(t.net)}</b></span>`:''}${t.vat?(t.dpp?`<span>DPP Nilai Lain (11/12): <b>${idr(t.dpp)}</b></span><span>PPN 12%: <b>${idr(t.vat)}</b></span>`:`<span>PPN ${Q.editing.doc.vat_rate||11}%: <b>${idr(t.vat)}</b></span>`):''}<span>GRAND TOTAL: <b style="color:var(--orange)">${idr(t.grand)}</b></span>`;
+  const d0=Q.editing.doc,ln=(a,b,c='')=>`<div class="sl ${c}"><span>${a}</span><b>${b}</b></div>`;
+  const tb=$('#totbar');if(tb)tb.innerHTML=ln('Total Material',idr(t.m))+ln('Total Jasa',idr(t.l))+(t.m&&t.l?ln('Material + Jasa',idr(t.sub),'bold'):'')
+    +(t.disc?ln('Diskon'+(d0.disc_type==='percent'?' '+String(d0.disc_value).replace('.',',')+'%':''),'- '+idr(t.disc),'neg')+ln('Setelah diskon',idr(t.net)):'')
+    +(t.vat?(t.dpp?ln('DPP Nilai Lain (11/12)',idr(t.dpp))+ln('PPN 12%',idr(t.vat)):ln('PPN '+(d0.vat_rate||11)+'%',idr(t.vat))):'')
+    +ln('GRAND TOTAL',idr(t.grand),'grand');
   // jumlah per baris
   Q.editing.doc.sections.forEach((s,si)=>{const cov=lumpMap(s.rows);s.rows.forEach((r,ri)=>{
     if(r.type!=='item')return;const a=itemAmt(r);
@@ -627,10 +671,7 @@ Q.renderEditor=function(){
       <div><label class="hint">Tanggal</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
       <div><label class="hint">Kode Sales (pilih / ketik baru)</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
       <div class="span2"><label class="hint">Kepada (To)</label>${inp('to',d.to,dis+' placeholder="PT …"')}</div>
-      <div><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' placeholder="Mr./Mrs. …"')}</div>
-      <div><label class="hint">PPN</label><select class="inp" ${dis} onchange="Q.set('vat',this.value)">
-        <option value="exclude" ${d.vat!=='include'?'selected':''}>Harga belum termasuk PPN</option>
-        <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'Tambah baris PPN 11% (cara lama)':'Tambah PPN (DPP 11/12 × 12%, sesuai Coretax)'}</option></select></div>
+      <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' placeholder="Mr./Mrs. …"')}</div>
       <div class="span4"><label class="hint">Perihal (Subject)</label>${inp('subject',d.subject,dis+' placeholder="mis. Watermist Genset System"')}</div>
       <div><label class="hint">Salam pembuka</label>${inp('salutation',d.salutation,dis)}</div>
       <div class="span3"><label class="hint">Kalimat pembuka</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
@@ -642,15 +683,37 @@ Q.renderEditor=function(){
     <div class="hint" style="margin-bottom:10px">Kelompokkan per bagian (I, II, …). Pakai <b>Judul kecil</b> untuk sub-kelompok (mis. "Water Mist Equipment"). Kalau harganya borongan untuk beberapa item, centang <b>Borongan</b> di item pertama.</div>
     ${d.sections.map((s,si)=>Q.secHtml(s,si,L)).join('')}
     ${L?'':`<button class="btn" onclick="Q.addSec()">＋ Tambah Bagian (${ROMAN[d.sections.length]||''})</button>`}
-    <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:14px">
-      <span class="hint">Diskon</span>
-      <select class="inp" style="width:auto" ${L?'disabled':''} onchange="Q.editing.doc.disc_type=this.value;Q.renderEditor()">
-        <option value="" ${!d.disc_type?'selected':''}>Tanpa diskon</option>
-        <option value="percent" ${d.disc_type==='percent'?'selected':''}>Persen (%)</option>
-        <option value="amount" ${d.disc_type==='amount'?'selected':''}>Nominal (Rp)</option></select>
-      ${d.disc_type?`<input class="inp" type="number" step="any" min="0" style="width:160px;text-align:right" value="${esc(d.disc_value??'')}" ${L?'disabled':''} oninput="Q.set('disc_value',this.value===''?0:Number(this.value))" placeholder="${d.disc_type==='percent'?'mis. 5':'mis. 1000000'}">`:''}
+  </div>
+
+  <div class="card">
+    <h3>Diskon, PPN & Total</h3>
+    <div class="dpgrid">
+      <div class="dpform">
+        <div class="dpstep"><div class="dpn">1</div><div style="flex:1">
+          <div class="dpt">Diskon per item <span class="hint">(opsional)</span></div>
+          <div class="hint">Bisa diisi langsung di tiap item (kolom <b>Diskon Material %</b> / <b>Diskon Jasa %</b>). Atau isi sekaligus untuk semua item:</div>
+          ${L?'':`<div class="dprow"><label>Material <input class="inp" id="bulk-dm" type="number" step="any" min="0" max="100" placeholder="%"></label>
+            <label>Jasa <input class="inp" id="bulk-dl" type="number" step="any" min="0" max="100" placeholder="%"></label>
+            <button class="btn btn-sm" onclick="Q.bulkDisc()">Terapkan ke semua item</button>
+            <button class="btn btn-sm" onclick="Q.bulkDisc(true)">Hapus semua diskon item</button></div>`}
+        </div></div>
+        <div class="dpstep"><div class="dpn">2</div><div style="flex:1">
+          <div class="dpt">Diskon keseluruhan <span class="hint">(opsional, dari total)</span></div>
+          <div class="dprow"><select class="inp" style="width:auto" ${dis} onchange="Q.editing.doc.disc_type=this.value;Q.renderEditor()">
+            <option value="" ${!d.disc_type?'selected':''}>Tidak ada</option>
+            <option value="percent" ${d.disc_type==='percent'?'selected':''}>Persen (%)</option>
+            <option value="amount" ${d.disc_type==='amount'?'selected':''}>Nominal (Rp)</option></select>
+          ${d.disc_type?`<input class="inp" type="number" step="any" min="0" style="width:160px;text-align:right" value="${esc(d.disc_value??'')}" ${dis} oninput="Q.set('disc_value',this.value===''?0:Number(this.value))" placeholder="${d.disc_type==='percent'?'mis. 5':'mis. 1000000'}">`:''}</div>
+        </div></div>
+        <div class="dpstep"><div class="dpn">3</div><div style="flex:1">
+          <div class="dpt">PPN</div>
+          <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.set('vat',this.value)">
+            <option value="exclude" ${d.vat!=='include'?'selected':''}>Tanpa PPN (harga belum termasuk PPN)</option>
+            <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'PPN 11% (cara lama)':'Tambah PPN 12% (DPP 11/12, sesuai Coretax)'}</option></select></div>
+        </div></div>
+      </div>
+      <div class="sumbox" id="totbar"></div>
     </div>
-    <div class="totbar" id="totbar" style="margin-top:10px"></div>
   </div>
 
   <div class="card">
@@ -726,13 +789,16 @@ Q.secHtml=function(s,si,L){
       <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
       <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>
       ${ctl}
+      <div class="itemopts"><div class="discbox"><span class="hint">Diskon item</span>
+        <label>Material ${`<input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_mat)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_mat',this.value===''?0:Number(this.value))">`} %</label>
+        <label>Jasa ${`<input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_lab)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_lab',this.value===''?0:Number(this.value))">`} %</label></div>
       ${inl?'':`<div class="lumpbox"><label><input type="checkbox" ${r.lump?'checked':''} ${dis} onchange="Q.toggleLump(${si},${ri},this.checked)"> Borongan</label>
         ${r.lump?(()=>{const man=lumpIsManual(r,String(Q.editing.doc.note||'').startsWith('Diimpor'));const t=lumpTotal(s.rows,ri,String(Q.editing.doc.note||'').startsWith('Diimpor'));
           return`untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} onchange="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
           ${man?`Total Material ${num(P+'.lump.mat',r.lump.mat,dis)} Jasa ${num(P+'.lump.lab',r.lump.lab,dis)}`
                :`Total: <b id="lt-${si}-${ri}">Material ${fmt(t.m)} · Jasa ${fmt(t.l)}</b> <span class="hint">(otomatis dari harga item)</span>`}
           <label style="font-size:12px"><input type="checkbox" ${man?'checked':''} ${dis} onchange="Q.lumpManual(${si},${ri},this.checked)"> isi total manual</label>`;})()
-          :`<span class="hint">harga total sekaligus untuk beberapa item — harga satuan tidak dicetak</span>`}</div>`}
+          :`<span class="hint">harga total sekaligus untuk beberapa item — harga satuan tidak dicetak</span>`}</div>`}</div>
     </div>`;}).join('')}
   <div class="sec-f">
     ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ Item</button><button class="btn btn-sm" onclick="Q.addRow(${si},'heading')">＋ Judul kecil</button>`}
@@ -805,6 +871,9 @@ Q.mvSec=function(si,d){const a=Q.editing.doc.sections,j=si+d;if(j<0||j>=a.length
 Q.addRow=function(si,t){const s=Q.editing.doc.sections[si];s.rows.push(t==='item'?blankItem():{type:'heading',text:''});Q.renum();Q.renderEditor();};
 Q.delRow=function(si,ri){Q.editing.doc.sections[si].rows.splice(ri,1);Q.renum();Q.renderEditor();};
 Q.mvRow=function(si,ri,d){const a=Q.editing.doc.sections[si].rows,j=ri+d;if(j<0||j>=a.length)return;[a[ri],a[j]]=[a[j],a[ri]];Q.renum();Q.renderEditor();};
+Q.bulkDisc=function(clear){const dm=clear?0:n0($('#bulk-dm').value),dl=clear?0:n0($('#bulk-dl').value);
+  if(!clear&&!dm&&!dl){toast('Isi persen diskon Material atau Jasa dulu');return;}
+  Q.editing.doc.sections.forEach(s=>s.rows.forEach(r=>{if(r.type!=='item')return;if(clear||dm)r.disc_mat=dm;if(clear||dl)r.disc_lab=dl;}));Q.renderEditor();};
 Q.lumpManual=function(si,ri,on){const rows=Q.editing.doc.sections[si].rows,r=rows[ri];if(on){const t=lumpTotal(rows,ri,false);r.lump.mat=t.m;r.lump.lab=t.l;r.lump.manual=true;}else r.lump.manual=false;Q.renderEditor();};
 Q.toggleLump=function(si,ri,on){const r=Q.editing.doc.sections[si].rows[ri];if(on){r.lump={span:2,mat:0,lab:0,manual:false};}else delete r.lump;Q.renderEditor();};
 Q.renum=function(){if(Q.editing.locked)return;Q.editing.doc.sections.forEach((s,i)=>{s.roman=ROMAN[i]||'';autoNumber(s);});};
@@ -860,7 +929,7 @@ Q.printHtml=function(d,number,status){
     if(s.title)body+=`<tr class="sec"><td class="c">${esc(s.roman||ROMAN[si]||'')}</td><td colspan="9"><b>${esc(s.title)}</b></td></tr>`;
     s.rows.forEach((r,ri)=>{
       if(r.type==='heading'){const inb=Q._inLump(s.rows,ri,cov);body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td>${inb?(legacy?'<td></td><td></td>':''):'<td></td><td></td><td></td><td></td>'}</tr>`;return;}
-      const det=(r.details||[]).filter(x=>x!=='').map(x=>`<div class="det">${esc(x)}</div>`).join('');
+      const det=(r.details||[]).filter(x=>x!=='').map(x=>`<div class="det">${esc(x)}</div>`).join('')+(discLabel(r)?`<div class="det disc">${esc(discLabel(r))}</div>`:'');
       let amt='';
       if(cov.has(ri))amt='';
       else if(r.lump){const span=Q._lumpRows(s.rows,ri),lt=lumpTotal(s.rows,ri,legacy);amt=`<td class="r lump" rowspan="${span}">${money(lt.m)}</td><td class="r lump" rowspan="${span}">${money(lt.l)}</td>`;}
@@ -915,7 +984,7 @@ table.it thead th{background:#d9d9d9;font-weight:700;text-align:center;vertical-
 table.it .c{text-align:center}.it .r{text-align:right;white-space:nowrap;font-size:6.9pt}
 table.it tr.sec td{font-weight:700;background:#f2f2f2}
 .subh{font-weight:700;font-style:italic;text-decoration:underline}
-.det{padding-left:2mm}
+.det{padding-left:2mm}.det.disc{font-style:italic;font-weight:700;color:#c2410c}
 .lump{vertical-align:top!important;font-weight:700}
 tr.tot td{font-weight:700;background:#f7f7f7}
 tr.grand td{background:#ececec;font-size:9.2pt}
