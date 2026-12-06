@@ -563,6 +563,7 @@ Q.rowHtml=function(r,sub){
     b.push(icBtn('rev','Buat Revisi',`Q.revise('${id}')`));
     if(r.status==='Terkirim')b.push(icBtn('win','Menang',`Q.setStatus('${id}','Menang')`,'green'),icBtn('lose','Kalah',`Q.setStatus('${id}','Kalah')`,'orange'));
     if(r.status==='Terkirim'&&['Admin','Director'].includes(USER?.role))b.push(icBtn('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`));
+    if(['Menang','Kalah','Batal'].includes(r.status)&&['Admin','Director'].includes(USER?.role))b.push(icBtn('undo','Kembalikan ke Terkirim (salah klik)',`Q.setStatus('${id}','Terkirim')`));
     if(r.status!=='Batal')b.push(icBtn('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,'red'));
   }
   if(!sub)b.push(icBtn('copy','Salin jadi quotation baru',`Q.copy('${id}')`));
@@ -587,7 +588,8 @@ Q.setStatus=async function(id,s){
     Menang:'Tandai quotation ini MENANG? (customer setuju / kirim PO — proyek lanjut)',Kalah:'Tandai quotation ini KALAH? (proyek tidak lanjut)',
     Batal:'Tandai quotation ini BATAL?\nQuotation tetap tersimpan sebagai jejak rekam (dicoret), tidak dihapus.',
     Draft:'Buka kembali ke DRAFT?\nPakai ini HANYA kalau quotation ternyata belum benar-benar dikirim ke customer (mis. salah klik Terkirim).\nSetelah itu bisa diedit lagi atau dibatalkan.'}[s];
-  if(!confirm(r.number+'\n\n'+msg))return;
+  const m2=(s==='Terkirim'&&r.status!=='Draft')?`Kembalikan status dari ${r.status.toUpperCase()} ke TERKIRIM?\nPakai ini kalau tadi salah klik. Isi quotation tetap dikunci; kalau perlu diedit, pakai Revisi.`:msg;
+  if(!confirm(r.number+'\n\n'+m2))return;
   try{await api.status(id,s);toast('Status diubah jadi '+s);Q.list();}catch(e){toast(e.message,1);}
 };
 Q.revise=async function(id){
