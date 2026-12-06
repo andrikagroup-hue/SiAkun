@@ -321,7 +321,7 @@ const api={
 // Daftar penanda tangan (kode sales). Kode baru yang pernah dipakai otomatis tersimpan & muncul di pilihan.
 let SIGNERS=SALES.map(s=>({...s}));
 let STAMP='';
-async function loadStamp(){try{STAMP=await rpc('siakun_setting_get',{p_session_token:token(),p_key:'company_stamp'})||'';}catch(e){console.warn('stamp',e);}}
+async function loadStamp(){try{STAMP=await solidInk(await rpc('siakun_setting_get',{p_session_token:token(),p_key:'company_stamp'})||'');}catch(e){console.warn('stamp',e);}}
 const canAdmin=()=>['Admin','Director'].includes(USER?.role);
 async function loadSigners(){try{const r=await api.signers();if(Array.isArray(r)&&r.length)SIGNERS=r;}catch(e){console.warn('signers',e);}}
 const signerOf=code=>SIGNERS.find(s=>s.code===String(code||'').toUpperCase());
@@ -551,7 +551,7 @@ Q.edit=async function(id,preset){
   Q.editing={id:id||null,row:r,doc:r?clone(r.data):(preset||newDoc())};
   const d=Q.editing.doc;d.sections=d.sections||[];d.terms=d.terms||[];d.signer=d.signer||newDoc().signer;
   Q.editing.locked=!!r&&r.status!=='Draft';
-  if(!Q.editing.locked&&d.signer.stamp===undefined){d.signer.stamp=STAMP;d.signer.show_stamp=true;}
+  if(!Q.editing.locked&&(d.signer.stamp===undefined||d.signer.stamp)){if(d.signer.stamp===undefined)d.signer.show_stamp=true;d.signer.stamp=STAMP;}
   Q.renum();
   $('#page-title').textContent=r?(Q.editing.locked?'Lihat ':'Edit ')+r.number:'Quotation Baru';
   Q.renderEditor();
@@ -701,6 +701,17 @@ Q.secHtml=function(s,si,L){
     <span class="tot" id="sectot-${si}"></span>
   </div></div>`;
 };
+// Pekatkan tinta cap: piksel berwarna dibuat penuh (tidak pudar), hanya pinggiran halus yang semi-transparan
+async function solidInk(src){
+  if(!src)return src;
+  try{
+    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});
+    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
+    const px=x.getImageData(0,0,c.width,c.height),a=px.data;
+    for(let i=0;i<a.length;i+=4){if(a[i+3]>25){a[i+3]=Math.min(255,a[i+3]*2.2);a[i]=a[i]*.82;a[i+1]=a[i+1]*.82;a[i+2]=Math.min(255,a[i+2]*.95);}}
+    x.putImageData(px,0,0);return c.toDataURL('image/png');
+  }catch(e){return src;}
+}
 // potong area transparen di pinggir supaya gambar pas di tengah (TTD & cap)
 function trimCanvas(c){
   const x=c.getContext('2d'),w=c.width,h=c.height,a=x.getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;
@@ -719,7 +730,7 @@ async function cleanImage(file,maxW,maxH){
 }
 Q.uploadStamp=async function(input){
   const f=input.files&&input.files[0];if(!f)return;
-  try{const out=await cleanImage(f,500,500);
+  try{const out=await solidInk(await cleanImage(f,500,500));
     await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:out});
     STAMP=out;Q.editing.doc.signer.stamp=out;Q.editing.doc.signer.show_stamp=true;Q.editing.dirty=true;Q.renderEditor();toast('Cap perusahaan tersimpan');
   }catch(e){toast(e.message||'Gagal upload cap',1);}
@@ -867,7 +878,7 @@ table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt}
 .sig .gap{height:18mm;position:relative}
 .sig .sigbox{position:relative;display:inline-block;min-width:45mm;height:18mm}
 .sig .sigbox .sg{height:18mm;max-width:60mm;object-fit:contain;position:relative;z-index:1;display:block}
-.sig .stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:30mm;width:30mm;object-fit:contain;opacity:.9;z-index:2}
+.sig .stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:30mm;width:30mm;object-fit:contain;opacity:1;z-index:2;mix-blend-mode:multiply;filter:saturate(1.4) contrast(1.15)}
 .sig .nm{text-decoration:underline}
 .wm{position:fixed;top:45%;left:0;right:0;text-align:center;font-size:90pt;color:rgba(220,38,38,.09);font-weight:800;transform:rotate(-25deg);pointer-events:none}
 @media print{html,body{background:#fff}.sheet{margin:0;box-shadow:none}}
