@@ -404,7 +404,7 @@ async function boot(){
 //  QUOTATION — hitung
 // =====================================================================
 const DEFAULT_TERMS=[
-  {label:'',value:['Prices exclude VAT 11% (PPN)']},
+  {label:'',value:['Prices exclude VAT (PPN)']},
   {label:'Franco',value:['']},
   {label:'Delivery Time',value:['']},
   {label:'Warranty',value:['1 (One) Year']},
@@ -417,7 +417,7 @@ function newDoc(){
   const s=signerOf('RS')||SALES[0];
   return{date:today(),sales_code:'RS',subject:'',to:'',attn:'',salutation:'Dear Sir/Madam,',
     intro:'With reference to your inquiry, we are pleased to submit our quotation as follows.\nPlease find below our detailed quotation for your kind consideration and review.',
-    vat:'exclude',vat_rate:11,sections:[{roman:'I',title:'',rows:[blankItem()]}],terms:clone(DEFAULT_TERMS),
+    vat:'exclude',vat_rate:11,vat_method:'dpp',sections:[{roman:'I',title:'',rows:[blankItem()]}],terms:clone(DEFAULT_TERMS),
     closing:'Thank you for your kind attention and consideration. We look forward to the opportunity to work with you.',
     signer:{company:'PT. ANDRIKA MITRA SOLUSI',name:s.name,title:s.title,phone:s.phone,sig:(signerOf('RS')||{}).signature||'',show_sig:true,stamp:STAMP,show_stamp:true}};
 }
@@ -442,8 +442,15 @@ function secTotal(sec){
 }
 function docTotals(d){
   let m=0,l=0;const secs=(d.sections||[]).map(s=>{const t=secTotal(s);m+=t.m;l+=t.l;return t;});
-  const sub=m+l, vat=d.vat==='include'?Math.round(sub*n0(d.vat_rate||11)/100):0;
-  return{secs,m,l,sub,vat,grand:sub+vat};
+  // PPN: 'dpp' = cara Coretax (PMK 131/2024): DPP Nilai Lain = 11/12 x harga, PPN = 12% x DPP
+  //      dibulatkan ke rupiah penuh (<0,50 ke bawah, >=0,50 ke atas — PER-11/PJ/2025 pasal 129)
+  //      tanpa vat_method (quotation lama) = PPN 11% sederhana, supaya angka dokumen lama tidak berubah
+  const sub=m+l;let vat=0,dpp=0;
+  if(d.vat==='include'){
+    if(d.vat_method==='dpp'){dpp=Math.round(sub*11/12);vat=Math.round(dpp*12/100);}
+    else vat=Math.round(sub*n0(d.vat_rate||11)/100);
+  }
+  return{secs,m,l,sub,dpp,vat,grand:sub+vat};
 }
 // nomor item urut per bagian, mulai lagi dari 1 setiap ada judul kecil (seperti di Q-190)
 function autoNumber(sec){let k=0;sec.rows.forEach(r=>{if(r.type==='heading')k=0;else r.no=String(++k);});}
@@ -573,13 +580,13 @@ Q.set=function(path,val){
     else{d.signer.name='';d.signer.title='';d.signer.sig='';toast('Kode baru "'+code+'" — isi nama & jabatan di bagian Tanda Tangan. Setelah disimpan, kode ini otomatis jadi pilihan.');}
     Q.renderEditor();Q.refreshNumber();return;}
   if(path==='date')Q.refreshNumber();
-  if(path==='vat'){const t=d.terms.find(t=>/VAT|PPN/i.test(t.value.join(' '))&&!t.label);if(t)t.value=[val==='include'?'Prices include VAT 11% (PPN)':'Prices exclude VAT 11% (PPN)'];Q.renderEditor();return;}
+  if(path==='vat'){const t=d.terms.find(t=>/VAT|PPN/i.test(t.value.join(' '))&&!t.label);if(t)t.value=[val==='include'?'Prices include VAT (PPN)':'Prices exclude VAT (PPN)'];if(val==='include'&&!d.vat_method)d.vat_method='dpp';Q.renderEditor();return;}
   Q.updateTotals();
 };
 Q.updateTotals=function(){
   const t=docTotals(Q.editing.doc);
   t.secs.forEach((s,i)=>{const el=document.getElementById('sectot-'+i);if(el)el.textContent=`Sub Total ${ROMAN[i]||''}: Material ${idr(s.m)} · Jasa ${idr(s.l)}`;});
-  const tb=$('#totbar');if(tb)tb.innerHTML=`<span>Material: <b>${idr(t.m)}</b></span><span>Jasa: <b>${idr(t.l)}</b></span>${t.vat?`<span>PPN ${Q.editing.doc.vat_rate||11}%: <b>${idr(t.vat)}</b></span>`:''}<span>GRAND TOTAL: <b style="color:var(--orange)">${idr(t.grand)}</b></span>`;
+  const tb=$('#totbar');if(tb)tb.innerHTML=`<span>Material: <b>${idr(t.m)}</b></span><span>Jasa: <b>${idr(t.l)}</b></span>${t.vat?(t.dpp?`<span>DPP Nilai Lain (11/12): <b>${idr(t.dpp)}</b></span><span>PPN 12%: <b>${idr(t.vat)}</b></span>`:`<span>PPN ${Q.editing.doc.vat_rate||11}%: <b>${idr(t.vat)}</b></span>`):''}<span>GRAND TOTAL: <b style="color:var(--orange)">${idr(t.grand)}</b></span>`;
   // jumlah per baris
   Q.editing.doc.sections.forEach((s,si)=>{const cov=lumpMap(s.rows);s.rows.forEach((r,ri)=>{
     if(r.type!=='item')return;const a=itemAmt(r);
@@ -604,7 +611,7 @@ Q.renderEditor=function(){
       <div><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' placeholder="Mr./Mrs. …"')}</div>
       <div><label class="hint">PPN</label><select class="inp" ${dis} onchange="Q.set('vat',this.value)">
         <option value="exclude" ${d.vat!=='include'?'selected':''}>Harga belum termasuk PPN</option>
-        <option value="include" ${d.vat==='include'?'selected':''}>Tambah baris PPN 11%</option></select></div>
+        <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'Tambah baris PPN 11% (cara lama)':'Tambah PPN (DPP 11/12 × 12%, sesuai Coretax)'}</option></select></div>
       <div class="span4"><label class="hint">Perihal (Subject)</label>${inp('subject',d.subject,dis+' placeholder="mis. Watermist Genset System"')}</div>
       <div><label class="hint">Salam pembuka</label>${inp('salutation',d.salutation,dis)}</div>
       <div class="span3"><label class="hint">Kalimat pembuka</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
@@ -832,7 +839,8 @@ Q.printHtml=function(d,number,status){
     if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
   });
   body+=`<tr class="tot"><td colspan="8" class="r">TOTAL</td><td class="r">${tmoney(T.m)}</td><td class="r">${tmoney(T.l)}</td></tr>`;
-  if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
+  if(T.vat&&T.dpp)body+=`<tr class="tot"><td colspan="8" class="r">DPP NILAI LAIN (11/12 × TOTAL)</td><td class="r" colspan="2">${esc('IDR '+fmt(T.dpp))}</td></tr><tr class="tot"><td colspan="8" class="r">PPN 12% × DPP NILAI LAIN</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
+  else if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   body+=`<tr class="tot grand"><td colspan="8" class="r">GRAND TOTAL</td><td class="r" colspan="2">${esc('IDR '+fmt(T.grand))}</td></tr>`;
   const terms=(d.terms||[]).map((t,i)=>{const v=t.value.filter(x=>x!=='');
     return t.label?`<tr><td class="tn">${i+1}</td><td class="tl">${esc(t.label)}</td><td class="tc">:</td><td class="tv">${v.map((x,k)=>k===0?`<b>${esc(x)}</b>`:esc(x)).join('<br>')}</td></tr>`
