@@ -703,7 +703,7 @@ Q.secHtml=function(s,si,L){
     return`<div class="row ${inl?'inlump':''}">
       <div class="no">${esc(r.no)}</div>
       <div class="c-desc">${lab('Deskripsi')}<textarea class="inp" rows="2" placeholder="Nama barang / pekerjaan" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea>
-        <textarea class="inp" rows="${Math.max(1,(r.details||[]).length)}" style="margin-top:4px;font-size:12px;color:#475569" placeholder="Rincian tambahan (opsional, 1 baris = 1 poin)" ${dis} oninput="Q.editing.doc.${P}.details=this.value?this.value.split('\\n'):[]">${esc((r.details||[]).join('\n'))}</textarea></div>
+        <textarea class="inp" rows="${Math.max(1,(r.details||[]).length)}" style="margin-top:4px;font-size:12px;color:#475569" placeholder="Rincian tambahan (opsional, 1 baris = 1 poin)" ${dis} oninput="Q.editing.doc.sections[${si}].rows[${ri}].details=this.value?this.value.split('\\n'):[]">${esc((r.details||[]).join('\n'))}</textarea></div>
       <div>${lab('P/N')}${inp(P+'.pn',r.pn,dis)}</div>
       <div>${lab('Brand')}${inp(P+'.brand',r.brand,dis)}</div>
       <div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
@@ -714,7 +714,7 @@ Q.secHtml=function(s,si,L){
       <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>
       ${ctl}
       ${inl?'':`<div class="lumpbox"><label><input type="checkbox" ${r.lump?'checked':''} ${dis} onchange="Q.toggleLump(${si},${ri},this.checked)"> Borongan</label>
-        ${r.lump?`untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} oninput="Q.editing.doc.${P}.lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
+        ${r.lump?`untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} oninput="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
         Material ${num(P+'.lump.mat',r.lump.mat,dis)} Jasa ${num(P+'.lump.lab',r.lump.lab,dis)}`:`<span class="hint">harga total sekaligus untuk beberapa item</span>`}</div>`}
     </div>`;}).join('')}
   <div class="sec-f">
