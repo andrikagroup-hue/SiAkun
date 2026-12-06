@@ -432,16 +432,26 @@ function lumpMap(rows){
   return cover;
 }
 function itemAmt(r){return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
-function secTotal(sec){
+// Total borongan: otomatis = jumlah (qty x harga) semua item di kelompoknya, kecuali diisi manual.
+// Dokumen lama hasil impor memakai total borongan aslinya (manual).
+function lumpIsManual(r,legacy){return r.lump.manual===true||(r.lump.manual===undefined&&legacy);}
+function lumpTotal(rows,start,legacy){
+  const r=rows[start];if(lumpIsManual(r,legacy))return{m:n0(r.lump.mat),l:n0(r.lump.lab)};
+  let left=n0(r.lump.span),m=0,l=0;
+  for(let i=start;i<rows.length&&left>0;i++){if(rows[i].type!=='item')continue;const a=itemAmt(rows[i]);m+=a.m;l+=a.l;left--;}
+  return{m,l};
+}
+function secTotal(sec,legacy){
   let m=0,l=0;const cov=lumpMap(sec.rows);
   sec.rows.forEach((r,i)=>{
     if(r.type!=='item'||cov.has(i))return;
-    if(r.lump){m+=n0(r.lump.mat);l+=n0(r.lump.lab);}else{const a=itemAmt(r);m+=a.m;l+=a.l;}
+    if(r.lump){const t=lumpTotal(sec.rows,i,legacy);m+=t.m;l+=t.l;}else{const a=itemAmt(r);m+=a.m;l+=a.l;}
   });
   return{m,l};
 }
 function docTotals(d){
-  let m=0,l=0;const secs=(d.sections||[]).map(s=>{const t=secTotal(s);m+=t.m;l+=t.l;return t;});
+  const legacy=String(d.note||'').startsWith('Diimpor');
+  let m=0,l=0;const secs=(d.sections||[]).map(s=>{const t=secTotal(s,legacy);m+=t.m;l+=t.l;return t;});
   // PPN: 'dpp' = cara Coretax (PMK 131/2024): DPP Nilai Lain = 11/12 x harga, PPN = 12% x DPP
   //      dibulatkan ke rupiah penuh (<0,50 ke bawah, >=0,50 ke atas — PER-11/PJ/2025 pasal 129)
   //      tanpa vat_method (quotation lama) = PPN 11% sederhana, supaya angka dokumen lama tidak berubah
@@ -597,7 +607,8 @@ Q.updateTotals=function(){
   Q.editing.doc.sections.forEach((s,si)=>{const cov=lumpMap(s.rows);s.rows.forEach((r,ri)=>{
     if(r.type!=='item')return;const a=itemAmt(r);
     const em=document.getElementById(`am-${si}-${ri}`),el=document.getElementById(`al-${si}-${ri}`);
-    if(em)em.textContent=cov.has(ri)?'(borongan)':(r.lump?'':fmt(a.m));if(el)el.textContent=cov.has(ri)?'':(r.lump?'':fmt(a.l));
+    if(em)em.textContent=fmt(a.m);if(el)el.textContent=fmt(a.l);
+    if(r.lump){const lt=document.getElementById(`lt-${si}-${ri}`);if(lt){const t=lumpTotal(s.rows,ri,String(Q.editing.doc.note||'').startsWith('Diimpor'));lt.textContent=`Material ${fmt(t.m)} · Jasa ${fmt(t.l)}`;}}
   });});
 };
 const inp=(path,val,attrs='')=>`<input class="inp" value="${esc(val)}" ${attrs} oninput="Q.set('${path}',this.value)">`;
@@ -708,14 +719,18 @@ Q.secHtml=function(s,si,L){
       <div>${lab('Brand')}${inp(P+'.brand',r.brand,dis)}</div>
       <div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
       <div>${lab('Unit')}${inp(P+'.unit',r.unit,dis)}</div>
-      <div>${lab('Harga Material')}${inl||r.lump?'<div class="hint" style="padding-top:8px">—</div>':num(P+'.up_mat',r.up_mat,dis)}</div>
-      <div>${lab('Harga Jasa')}${inl||r.lump?'<div class="hint" style="padding-top:8px">—</div>':num(P+'.up_lab',r.up_lab,dis)}</div>
+      <div>${lab('Harga Material')}${num(P+'.up_mat',r.up_mat,dis)}</div>
+      <div>${lab('Harga Jasa')}${num(P+'.up_lab',r.up_lab,dis)}</div>
       <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
       <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>
       ${ctl}
       ${inl?'':`<div class="lumpbox"><label><input type="checkbox" ${r.lump?'checked':''} ${dis} onchange="Q.toggleLump(${si},${ri},this.checked)"> Borongan</label>
-        ${r.lump?`untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} oninput="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
-        Material ${num(P+'.lump.mat',r.lump.mat,dis)} Jasa ${num(P+'.lump.lab',r.lump.lab,dis)}`:`<span class="hint">harga total sekaligus untuk beberapa item</span>`}</div>`}
+        ${r.lump?(()=>{const man=lumpIsManual(r,String(Q.editing.doc.note||'').startsWith('Diimpor'));const t=lumpTotal(s.rows,ri,String(Q.editing.doc.note||'').startsWith('Diimpor'));
+          return`untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} onchange="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
+          ${man?`Total Material ${num(P+'.lump.mat',r.lump.mat,dis)} Jasa ${num(P+'.lump.lab',r.lump.lab,dis)}`
+               :`Total: <b id="lt-${si}-${ri}">Material ${fmt(t.m)} · Jasa ${fmt(t.l)}</b> <span class="hint">(otomatis dari harga item)</span>`}
+          <label style="font-size:12px"><input type="checkbox" ${man?'checked':''} ${dis} onchange="Q.lumpManual(${si},${ri},this.checked)"> isi total manual</label>`;})()
+          :`<span class="hint">harga total sekaligus untuk beberapa item — harga satuan tidak dicetak</span>`}</div>`}
     </div>`;}).join('')}
   <div class="sec-f">
     ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ Item</button><button class="btn btn-sm" onclick="Q.addRow(${si},'heading')">＋ Judul kecil</button>`}
@@ -788,7 +803,8 @@ Q.mvSec=function(si,d){const a=Q.editing.doc.sections,j=si+d;if(j<0||j>=a.length
 Q.addRow=function(si,t){const s=Q.editing.doc.sections[si];s.rows.push(t==='item'?blankItem():{type:'heading',text:''});Q.renum();Q.renderEditor();};
 Q.delRow=function(si,ri){Q.editing.doc.sections[si].rows.splice(ri,1);Q.renum();Q.renderEditor();};
 Q.mvRow=function(si,ri,d){const a=Q.editing.doc.sections[si].rows,j=ri+d;if(j<0||j>=a.length)return;[a[ri],a[j]]=[a[j],a[ri]];Q.renum();Q.renderEditor();};
-Q.toggleLump=function(si,ri,on){const r=Q.editing.doc.sections[si].rows[ri];if(on){const a=itemAmt(r);r.lump={span:2,mat:a.m,lab:a.l};}else delete r.lump;Q.renderEditor();};
+Q.lumpManual=function(si,ri,on){const rows=Q.editing.doc.sections[si].rows,r=rows[ri];if(on){const t=lumpTotal(rows,ri,false);r.lump.mat=t.m;r.lump.lab=t.l;r.lump.manual=true;}else r.lump.manual=false;Q.renderEditor();};
+Q.toggleLump=function(si,ri,on){const r=Q.editing.doc.sections[si].rows[ri];if(on){r.lump={span:2,mat:0,lab:0,manual:false};}else delete r.lump;Q.renderEditor();};
 Q.renum=function(){if(Q.editing.locked)return;Q.editing.doc.sections.forEach((s,i)=>{s.roman=ROMAN[i]||'';autoNumber(s);});};
 Q.validate=function(d){
   if(!d.to.trim())return'Kolom "Kepada (To)" belum diisi.';
@@ -836,20 +852,22 @@ Q.printHtml=function(d,number,status){
   const T=docTotals(d);const base=location.href.replace(/[^/]*$/,'');
   const nl=s=>esc(s).replace(/\n/g,'<br>');
   const money=v=>n0(v)?esc(fmt(v)):'';const tmoney=v=>n0(v)?esc(fmt(v)):'-';
-  let body='';
+  let body='';const legacy=String(d.note||'').startsWith('Diimpor');
   d.sections.forEach((s,si)=>{
     const cov=lumpMap(s.rows);
     if(s.title)body+=`<tr class="sec"><td class="c">${esc(s.roman||ROMAN[si]||'')}</td><td colspan="9"><b>${esc(s.title)}</b></td></tr>`;
     s.rows.forEach((r,ri)=>{
-      if(r.type==='heading'){body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td><td></td><td></td>${Q._lumpGap(s,ri,cov)}</tr>`;return;}
+      if(r.type==='heading'){const inb=Q._inLump(s.rows,ri,cov);body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td>${inb?(legacy?'<td></td><td></td>':''):'<td></td><td></td><td></td><td></td>'}</tr>`;return;}
       const det=(r.details||[]).filter(x=>x!=='').map(x=>`<div class="det">${esc(x)}</div>`).join('');
       let amt='';
       if(cov.has(ri))amt='';
-      else if(r.lump){const span=Q._lumpRows(s.rows,ri);amt=`<td class="r lump" rowspan="${span}">${money(r.lump.mat)}</td><td class="r lump" rowspan="${span}">${money(r.lump.lab)}</td>`;}
+      else if(r.lump){const span=Q._lumpRows(s.rows,ri),lt=lumpTotal(s.rows,ri,legacy);amt=`<td class="r lump" rowspan="${span}">${money(lt.m)}</td><td class="r lump" rowspan="${span}">${money(lt.l)}</td>`;}
       else{const a=itemAmt(r);amt=`<td class="r">${money(a.m)}</td><td class="r">${money(a.l)}</td>`;}
       // item borongan: harga satuan disembunyikan, cukup total borongannya (dokumen lama hasil impor tetap seperti aslinya)
-      const legacy=String(d.note||'').startsWith('Diimpor');
-      const up=(!legacy&&(cov.has(ri)||r.lump))?'<td></td><td></td>':`<td class="r">${money(r.up_mat)}</td><td class="r">${money(r.up_lab)}</td>`;
+      let up;
+      if(!legacy&&cov.has(ri))up='';
+      else if(!legacy&&r.lump){const span=Q._lumpRows(s.rows,ri);up=`<td rowspan="${span}"></td><td rowspan="${span}"></td>`;}
+      else up=`<td class="r">${money(r.up_mat)}</td><td class="r">${money(r.up_lab)}</td>`;
       body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}${det}</td><td class="c">${esc(r.pn)}</td><td class="c">${esc(r.brand)}</td><td class="c">${r.qty||r.qty===0?esc(r.qty):''}</td><td class="c">${esc(r.unit)}</td>${up}${amt}</tr>`;
     });
     if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
@@ -948,6 +966,12 @@ Q._lumpRows=function(rows,start){
   let left=n0(rows[start].lump.span),cnt=0;
   for(let i=start;i<rows.length&&left>0;i++){cnt++;if(rows[i].type==='item')left--;}
   return cnt;
+};
+// apakah baris (judul kecil) ri berada di dalam blok borongan
+Q._inLump=function(rows,ri,cov){
+  for(let i=ri-1;i>=0;i--){const r=rows[i];if(r.type!=='item')continue;
+    const o=r.lump?i:(cov.has(i)?cov.get(i):-1);if(o<0)return false;return o+Q._lumpRows(rows,o)>ri;}
+  return false;
 };
 Q._lumpGap=function(s,ri,cov){
   // judul kecil yang berada di dalam blok borongan tidak butuh sel jumlah (sudah ditutup rowspan)
