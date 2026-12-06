@@ -434,6 +434,8 @@ function lumpMap(rows){
 function itemAmt(r){return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
 // Total borongan: otomatis = jumlah (qty x harga) semua item di kelompoknya, kecuali diisi manual.
 // Dokumen lama hasil impor memakai total borongan aslinya (manual).
+// teks syarat PPN selalu ikut setelan PPN (12% cara Coretax)
+function syncVatTerm(d){const t=(d.terms||[]).find(t=>!t.label&&/VAT|PPN/i.test((t.value||[]).join(' ')));if(t)t.value=[d.vat==='include'?'Prices include VAT 12% (PPN)':'Prices exclude VAT (PPN)'];}
 function lumpIsManual(r,legacy){return r.lump.manual===true||(r.lump.manual===undefined&&legacy);}
 function lumpTotal(rows,start,legacy){
   const r=rows[start];if(lumpIsManual(r,legacy))return{m:n0(r.lump.mat),l:n0(r.lump.lab)};
@@ -534,7 +536,7 @@ Q.rowHtml=function(r,sub){
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
-  const dr=Draft.get();if(!dr)return;if(dr.doc)dr.doc.vat_method='dpp';
+  const dr=Draft.get();if(!dr)return;if(dr.doc){dr.doc.vat_method='dpp';syncVatTerm(dr.doc);}
   if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('Quotation itu sudah tidak Draft, isian tidak bisa dilanjutkan.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
   else Q.edit(null,dr.doc);
   Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Simpan Draft');
@@ -573,7 +575,7 @@ Q.edit=async function(id,preset){
   Q.editing={id:id||null,row:r,doc:r?clone(r.data):(preset||newDoc())};
   const d=Q.editing.doc;d.sections=d.sections||[];d.terms=d.terms||[];d.signer=d.signer||newDoc().signer;
   Q.editing.locked=!!r&&r.status!=='Draft';
-  if(!Q.editing.locked)d.vat_method='dpp'; // quotation yang masih bisa diedit selalu pakai cara Coretax
+  if(!Q.editing.locked){d.vat_method='dpp';syncVatTerm(d);} // quotation yang masih bisa diedit selalu pakai cara Coretax
   if(!Q.editing.locked&&(d.signer.stamp===undefined||d.signer.stamp)){if(d.signer.stamp===undefined)d.signer.show_stamp=true;d.signer.stamp=STAMP;}
   Q.renum();
   $('#page-title').textContent=r?(Q.editing.locked?'Lihat ':'Edit ')+r.number:'Quotation Baru';
@@ -596,7 +598,7 @@ Q.set=function(path,val){
     else{d.signer.name='';d.signer.title='';d.signer.sig='';toast('Kode baru "'+code+'" — isi nama & jabatan di bagian Tanda Tangan. Setelah disimpan, kode ini otomatis jadi pilihan.');}
     Q.renderEditor();Q.refreshNumber();return;}
   if(path==='date')Q.refreshNumber();
-  if(path==='vat'){const t=d.terms.find(t=>/VAT|PPN/i.test(t.value.join(' '))&&!t.label);if(t)t.value=[val==='include'?'Prices include VAT (PPN)':'Prices exclude VAT (PPN)'];if(val==='include'&&!d.vat_method)d.vat_method='dpp';Q.renderEditor();return;}
+  if(path==='vat'){d.vat=val;if(val==='include')d.vat_method='dpp';syncVatTerm(d);Q.renderEditor();return;}
   Q.updateTotals();
 };
 Q.updateTotals=function(){
@@ -873,6 +875,8 @@ Q.printHtml=function(d,number,status){
     if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
   });
   body+=`<tr class="tot"><td colspan="8" class="r">TOTAL</td><td class="r">${tmoney(T.m)}</td><td class="r">${tmoney(T.l)}</td></tr>`;
+  // material & jasa sama-sama ada → tampilkan total gabungannya, biar dasar diskon/PPN jelas
+  if(T.m&&T.l&&(T.disc||T.vat))body+=`<tr class="tot"><td colspan="8" class="r">TOTAL MATERIAL + LABOUR</td><td class="r" colspan="2">${esc('IDR '+fmt(T.sub))}</td></tr>`;
   if(T.disc)body+=`<tr class="tot"><td colspan="8" class="r">DISCOUNT${d.disc_type==='percent'?' '+esc(String(d.disc_value).replace('.',','))+'%':''}</td><td class="r" colspan="2">${esc('IDR '+fmt(T.disc))}</td></tr><tr class="tot"><td colspan="8" class="r">TOTAL SETELAH DISKON</td><td class="r" colspan="2">${esc('IDR '+fmt(T.net))}</td></tr>`;
   if(T.vat&&T.dpp)body+=`<tr class="tot"><td colspan="8" class="r">DPP NILAI LAIN</td><td class="r" colspan="2">${esc('IDR '+fmt(T.dpp))}</td></tr><tr class="tot"><td colspan="8" class="r">PPN 12 %</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   else if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
