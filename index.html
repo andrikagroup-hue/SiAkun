@@ -847,7 +847,9 @@ Q.printHtml=function(d,number,status){
       if(cov.has(ri))amt='';
       else if(r.lump){const span=Q._lumpRows(s.rows,ri);amt=`<td class="r lump" rowspan="${span}">${money(r.lump.mat)}</td><td class="r lump" rowspan="${span}">${money(r.lump.lab)}</td>`;}
       else{const a=itemAmt(r);amt=`<td class="r">${money(a.m)}</td><td class="r">${money(a.l)}</td>`;}
-      const up=`<td class="r">${money(r.up_mat)}</td><td class="r">${money(r.up_lab)}</td>`;
+      // item borongan: harga satuan disembunyikan, cukup total borongannya (dokumen lama hasil impor tetap seperti aslinya)
+      const legacy=String(d.note||'').startsWith('Diimpor');
+      const up=(!legacy&&(cov.has(ri)||r.lump))?'<td></td><td></td>':`<td class="r">${money(r.up_mat)}</td><td class="r">${money(r.up_lab)}</td>`;
       body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}${det}</td><td class="c">${esc(r.pn)}</td><td class="c">${esc(r.brand)}</td><td class="c">${r.qty||r.qty===0?esc(r.qty):''}</td><td class="c">${esc(r.unit)}</td>${up}${amt}</tr>`;
     });
     if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
