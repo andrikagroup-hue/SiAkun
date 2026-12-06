@@ -95,7 +95,7 @@ table.list .num{font-weight:700;color:var(--ink);white-space:nowrap}
 table.list .r{text-align:right;white-space:nowrap}
 .badge{display:inline-block;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
 .st-Draft{background:#f1f5f9;color:#475569}.st-Terkirim{background:#dbeafe;color:#1d4ed8}
-.st-Diterima{background:#dcfce7;color:#15803d}.st-Ditolak{background:#fee2e2;color:#b91c1c}
+.st-Menang{background:#dcfce7;color:#15803d}.st-Kalah{background:#fee2e2;color:#b91c1c}
 .st-Batal{background:#f3f4f6;color:#6b7280;text-decoration:line-through}.st-Direvisi{background:#fef3c7;color:#92400e}
 .rev{font-size:10.5px;background:#fff7ed;color:var(--orange);border:1px solid #fed7aa;padding:1px 6px;border-radius:5px;margin-left:6px;font-weight:700}
 .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -242,7 +242,7 @@ const SALES=[{code:'RS',name:"Siti Sa'diah Azzahra (Ratu)",title:'Business Devel
              {code:'FH',name:'Faldi Haris, S.T.',title:'B2B Marketing',phone:''},
              {code:'JD',name:'Juan Daniel',title:'Exclusive Marketing',phone:''}];
 const ROMAN=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
-const STATUSES=['Draft','Terkirim','Diterima','Ditolak','Batal','Direvisi'];
+const STATUSES=['Draft','Terkirim','Menang','Kalah','Batal','Direvisi'];
 const MENU=[
   {h:'PENJUALAN'},
   {id:'quotation',ic:'📑',t:'Quotation'},
@@ -320,6 +320,9 @@ const api={
 };
 // Daftar penanda tangan (kode sales). Kode baru yang pernah dipakai otomatis tersimpan & muncul di pilihan.
 let SIGNERS=SALES.map(s=>({...s}));
+let STAMP='';
+async function loadStamp(){try{STAMP=await rpc('siakun_setting_get',{p_session_token:token(),p_key:'company_stamp'})||'';}catch(e){console.warn('stamp',e);}}
+const canAdmin=()=>['Admin','Director'].includes(USER?.role);
 async function loadSigners(){try{const r=await api.signers();if(Array.isArray(r)&&r.length)SIGNERS=r;}catch(e){console.warn('signers',e);}}
 const signerOf=code=>SIGNERS.find(s=>s.code===String(code||'').toUpperCase());
 
@@ -394,7 +397,7 @@ async function boot(){
   const isOwner=String(USER.username).toLowerCase()==='ratu'&&USER.role==='Admin';
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();
   $('#u-name').textContent=USER.name||USER.username;$('#u-role').textContent=(isOwner?'Owner':USER.role)+' · '+USER.username;
-  renderNav();await loadSigners();Q.list();
+  renderNav();await Promise.all([loadSigners(),loadStamp()]);Q.list();
 }
 
 // =====================================================================
@@ -416,7 +419,7 @@ function newDoc(){
     intro:'With reference to your inquiry, we are pleased to submit our quotation as follows.\nPlease find below our detailed quotation for your kind consideration and review.',
     vat:'exclude',vat_rate:11,sections:[{roman:'I',title:'',rows:[blankItem()]}],terms:clone(DEFAULT_TERMS),
     closing:'Thank you for your kind attention and consideration. We look forward to the opportunity to work with you.',
-    signer:{company:'PT. ANDRIKA MITRA SOLUSI',name:s.name,title:s.title,phone:s.phone,sig:(signerOf('RS')||{}).signature||'',show_sig:true}};
+    signer:{company:'PT. ANDRIKA MITRA SOLUSI',name:s.name,title:s.title,phone:s.phone,sig:(signerOf('RS')||{}).signature||'',show_sig:true,stamp:STAMP,show_stamp:true}};
 }
 // Tandai item yang termasuk harga borongan (lump sum) dari item sebelumnya
 function lumpMap(rows){
@@ -464,7 +467,7 @@ Q.renderList=function(){
     .filter(g=>!f||g.some(r=>(r.number+' '+r.customer+' '+r.subject).toLowerCase().includes(f)));
   const latest=Object.values(groups).map(g=>g.sort((a,b)=>b.rev-a.rev)[0]);
   const cnt=s=>latest.filter(r=>r.status===s).length;
-  const won=latest.filter(r=>r.status==='Diterima').reduce((a,r)=>a+n0(r.grand_total),0);
+  const won=latest.filter(r=>r.status==='Menang').reduce((a,r)=>a+n0(r.grand_total),0);
   const dr=Draft.get();
   const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">📝 Ada isian quotation <b>${esc(dr.number||'baru')}</b>${dr.doc?.to?' untuk '+esc(dr.doc.to):''} yang belum tersimpan (${new Date(dr.at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
     <span style="flex:1"></span><button class="btn btn-sm btn-pri" onclick="Q.restoreDraft()">Lanjutkan</button><button class="btn btn-sm" onclick="if(confirm('Buang isian yang belum tersimpan?')){Draft.clear();Q.renderList();}">Buang</button></div>`:'';
@@ -472,8 +475,8 @@ Q.renderList=function(){
   <div class="stats">
     <div class="stat"><div class="l">Total Quotation</div><div class="v">${latest.length}</div></div>
     <div class="stat" style="border-top-color:#3b82f6"><div class="l">Terkirim</div><div class="v">${cnt('Terkirim')}</div></div>
-    <div class="stat" style="border-top-color:#16a34a"><div class="l">Diterima (PO)</div><div class="v">${cnt('Diterima')}</div></div>
-    <div class="stat" style="border-top-color:#e8510a"><div class="l">Nilai Diterima</div><div class="v" style="font-size:16px">Rp ${fmt(won)}</div></div>
+    <div class="stat" style="border-top-color:#16a34a"><div class="l">Menang</div><div class="v">${cnt('Menang')}</div></div>
+    <div class="stat" style="border-top-color:#e8510a"><div class="l">Nilai Menang</div><div class="v" style="font-size:16px">Rp ${fmt(won)}</div></div>
   </div>
   <div class="toolbar">
     <input class="inp" placeholder="🔍 Cari nomor, customer, perihal…" value="${esc(Q.filter)}" oninput="Q.filter=this.value;Q.renderList();this.focus();this.setSelectionRange(this.value.length,this.value.length)">
@@ -494,7 +497,9 @@ Q.rowHtml=function(r,sub){
     r.rev?`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">↩ Batalkan Revisi</button>`:`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">🗑 Hapus</button>`);}
   else if(r.status!=='Direvisi'){
     b.push(`<button class="btn btn-sm" onclick="Q.revise('${r.id}')">📝 Revisi</button>`);
-    if(r.status==='Terkirim')b.push(`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Diterima')">✅ Diterima</button>`,`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Ditolak')">✖ Ditolak</button>`);
+    if(r.status==='Terkirim')b.push(`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Menang')">🏆 Menang</button>`,`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Kalah')">✖ Kalah</button>`);
+    if(r.status!=='Batal')b.push(`<button class="btn btn-sm btn-danger" onclick="Q.setStatus('${r.id}','Batal')">🚫 Batal</button>`);
+    if(r.status==='Terkirim'&&['Admin','Director'].includes(USER?.role))b.push(`<button class="btn btn-sm" title="Kalau ternyata belum benar-benar dikirim ke customer" onclick="Q.setStatus('${r.id}','Draft')">↩ Buka ke Draft</button>`);
   }
   if(!sub)b.push(`<button class="btn btn-sm" title="Salin jadi quotation baru" onclick="Q.copy('${r.id}')">⧉</button>`);
   return`<tr class="${sub?'sub':''}">
@@ -515,7 +520,9 @@ Q.restoreDraft=function(){
 Q.setStatus=async function(id,s){
   const r=Q.byId(id);
   const msg={Terkirim:'Tandai quotation ini sudah dikirim ke customer?\nSetelah ini isinya dikunci. Kalau mau diubah, pakai Revisi.',
-    Diterima:'Tandai quotation ini DITERIMA (customer sudah kirim PO)?',Ditolak:'Tandai quotation ini DITOLAK?'}[s];
+    Menang:'Tandai quotation ini MENANG? (customer setuju / kirim PO — proyek lanjut)',Kalah:'Tandai quotation ini KALAH? (proyek tidak lanjut)',
+    Batal:'Tandai quotation ini BATAL?\nQuotation tetap tersimpan sebagai jejak rekam (dicoret), tidak dihapus.',
+    Draft:'Buka kembali ke DRAFT?\nPakai ini HANYA kalau quotation ternyata belum benar-benar dikirim ke customer (mis. salah klik Terkirim).\nSetelah itu bisa diedit lagi atau dibatalkan.'}[s];
   if(!confirm(r.number+'\n\n'+msg))return;
   try{await api.status(id,s);toast('Status diubah jadi '+s);Q.list();}catch(e){toast(e.message,1);}
 };
@@ -544,6 +551,7 @@ Q.edit=async function(id,preset){
   Q.editing={id:id||null,row:r,doc:r?clone(r.data):(preset||newDoc())};
   const d=Q.editing.doc;d.sections=d.sections||[];d.terms=d.terms||[];d.signer=d.signer||newDoc().signer;
   Q.editing.locked=!!r&&r.status!=='Draft';
+  if(!Q.editing.locked&&d.signer.stamp===undefined){d.signer.stamp=STAMP;d.signer.show_stamp=true;}
   Q.renum();
   $('#page-title').textContent=r?(Q.editing.locked?'Lihat ':'Edit ')+r.number:'Quotation Baru';
   Q.renderEditor();
@@ -553,7 +561,8 @@ Q.edit=async function(id,preset){
 Q.refreshNumber=async function(){
   const d=Q.editing?.doc;if(!d||Q.editing.id)return;
   const el=$('#q-number');if(el)el.textContent='…';
-  try{const n=await api.next(d.sales_code,d.date);if(el&&Q.editing&&!Q.editing.id)el.textContent=n+'  (otomatis)';}catch(e){if(el)el.textContent='(otomatis saat disimpan)';}
+  try{const n=await api.next(d.sales_code,d.date);if(Q.editing&&!Q.editing.id){Q.editing.nextNumber=n;const e2=$('#q-number');if(e2)e2.textContent=n+'  (otomatis)';}}
+  catch(e){const e2=$('#q-number');if(e2)e2.textContent='(otomatis saat disimpan)';}
 };
 Q.set=function(path,val){
   const d=Q.editing.doc;const ks=path.split('.');let o=d;ks.slice(0,-1).forEach(k=>o=o[k]);o[ks.at(-1)]=val;
@@ -588,7 +597,7 @@ Q.renderEditor=function(){
   <div class="card">
     <h3>Informasi Quotation</h3>
     <div class="grid g4">
-      <div class="span2"><label class="hint">Nomor</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):'…'}</div></div>
+      <div class="span2"><label class="hint">Nomor</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (otomatis)':'…')}</div></div>
       <div><label class="hint">Tanggal</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
       <div><label class="hint">Kode Sales (pilih / ketik baru)</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
       <div class="span2"><label class="hint">Kepada (To)</label>${inp('to',d.to,dis+' placeholder="PT …"')}</div>
@@ -636,6 +645,16 @@ Q.renderEditor=function(){
         </div>
         <div class="hint" style="margin-top:6px">Foto/scan TTD di kertas putih juga bisa — latar putih otomatis dibuat transparan. TTD tersimpan untuk kode ${esc(d.sales_code||'-')} dan otomatis dipakai di quotation berikutnya.</div>
       </div>
+      <div class="span3"><label class="hint">Cap digital perusahaan</label>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <div style="width:120px;height:120px;border:1.5px dashed var(--bdr);border-radius:9px;display:flex;align-items:center;justify-content:center;background:#fff">
+            ${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:110px">`:'<span class="hint" style="text-align:center">Belum ada cap</span>'}</div>
+          ${!L&&canAdmin()?`<label class="btn btn-sm">📤 Upload Cap<input type="file" accept="image/*" hidden onchange="Q.uploadStamp(this)"></label>
+            ${STAMP?`<button class="btn btn-sm btn-danger" onclick="Q.removeStamp()">Hapus Cap</button>`:''}`:''}
+          <label style="font-size:13px"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked"> Tampilkan cap di cetakan</label>
+        </div>
+        <div class="hint" style="margin-top:6px">Satu cap untuk semua quotation AMS${canAdmin()?'':' (yang bisa ganti cap hanya Admin/Owner)'}. Foto/scan cap di kertas putih juga bisa — latar putih otomatis dibuang. Cap ikut tersimpan di tiap quotation (jejak rekam).</div>
+      </div>
     </div>
   </div>
 
@@ -681,6 +700,26 @@ Q.secHtml=function(s,si,L){
     ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ Item</button><button class="btn btn-sm" onclick="Q.addRow(${si},'heading')">＋ Judul kecil</button>`}
     <span class="tot" id="sectot-${si}"></span>
   </div></div>`;
+};
+async function cleanImage(file,maxW,maxH){
+  const url=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(file);});
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('File bukan gambar'));i.src=url;});
+  const sc=Math.min(1,maxW/img.width,maxH/img.height),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
+  const px=x.getImageData(0,0,w,h),a=px.data;
+  for(let i=0;i<a.length;i+=4){const l=Math.min(a[i],a[i+1],a[i+2]);if(l>215)a[i+3]=0;else if(l>170)a[i+3]=Math.round(a[i+3]*(215-l)/45);}
+  x.putImageData(px,0,0);return c.toDataURL('image/png');
+}
+Q.uploadStamp=async function(input){
+  const f=input.files&&input.files[0];if(!f)return;
+  try{const out=await cleanImage(f,500,500);
+    await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:out});
+    STAMP=out;Q.editing.doc.signer.stamp=out;Q.editing.doc.signer.show_stamp=true;Q.editing.dirty=true;Q.renderEditor();toast('Cap perusahaan tersimpan');
+  }catch(e){toast(e.message||'Gagal upload cap',1);}
+};
+Q.removeStamp=async function(){
+  if(!confirm('Hapus cap digital perusahaan?\nQuotation lama yang sudah tersimpan tetap memakai cap lamanya.'))return;
+  try{await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:''});STAMP='';Q.editing.doc.signer.stamp='';Q.renderEditor();toast('Cap dihapus');}catch(e){toast(e.message,1);}
 };
 Q.uploadSig=async function(input){
   const f=input.files&&input.files[0];if(!f)return;
@@ -740,7 +779,7 @@ Q.save=async function(){
 Q.preview=function(id){const r=Q.byId(id);Q.openPrint(r.data,r.number,r.customer,r.status);};
 Q.previewDoc=function(){
   const E=Q.editing;Q.renum();
-  const num=E.row?E.row.number:($('#q-number')?.textContent||'').replace(/\s*\(otomatis\)\s*$/,'');
+  const num=E.row?E.row.number:(E.nextNumber||'');
   Q.openPrint(E.doc,num||'(nomor otomatis)',E.doc.to,E.row?.status||'Draft');
 };
 Q.fileName=(num,cust,attn)=>(num.replace(/\//g,'-')+'_'+(cust||'')+(attn&&attn!=='-'?' ('+attn+')':'')).replace(/[\\/:*?"<>|]/g,'').trim();
@@ -818,7 +857,8 @@ table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt}
 .close{margin-top:4mm}
 .sig{margin-top:5mm;page-break-inside:avoid}
 .sig .co{font-weight:800;font-family:'Plus Jakarta Sans',Arial}
-.sig .gap{height:18mm}
+.sig .gap{height:18mm;position:relative}
+.sig .stamp{position:absolute;left:22mm;top:-6mm;height:30mm;width:30mm;object-fit:contain;opacity:.92}
 .sig .nm{text-decoration:underline}
 .wm{position:fixed;top:45%;left:0;right:0;text-align:center;font-size:90pt;color:rgba(220,38,38,.09);font-weight:800;transform:rotate(-25deg);pointer-events:none}
 @media print{html,body{background:#fff}.sheet{margin:0;box-shadow:none}}
@@ -849,7 +889,7 @@ table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt}
     <div class="ct">COMMERCIAL TERMS</div>
     <table class="terms">${terms}</table>
     <div class="close">${nl(d.closing)}</div>
-    <div class="sig"><div class="co">${esc(d.signer?.company||'PT. ANDRIKA MITRA SOLUSI')}</div><div>Best regards,</div><div class="gap">${d.signer?.sig&&d.signer?.show_sig!==false?`<img src="${d.signer.sig}" style="height:18mm;max-width:60mm;object-fit:contain">`:''}</div>
+    <div class="sig"><div class="co">${esc(d.signer?.company||'PT. ANDRIKA MITRA SOLUSI')}</div><div>Best regards,</div><div class="gap">${d.signer?.sig&&d.signer?.show_sig!==false?`<img src="${d.signer.sig}" style="height:18mm;max-width:60mm;object-fit:contain;position:relative;z-index:2">`:''}${d.signer?.stamp&&d.signer?.show_stamp!==false?`<img class="stamp" src="${d.signer.stamp}">`:''}</div>
       <div class="nm">${esc(d.signer?.name)}</div><div>${esc(d.signer?.title)}</div><div>${esc(d.signer?.phone)}</div></div>
   </td></tr></tbody></table>
 </div></body></html>`;
