@@ -519,7 +519,7 @@ Q.rowHtml=function(r,sub){
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
-  const dr=Draft.get();if(!dr)return;
+  const dr=Draft.get();if(!dr)return;if(dr.doc)dr.doc.vat_method='dpp';
   if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('Quotation itu sudah tidak Draft, isian tidak bisa dilanjutkan.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
   else Q.edit(null,dr.doc);
   Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Simpan Draft');
@@ -558,6 +558,7 @@ Q.edit=async function(id,preset){
   Q.editing={id:id||null,row:r,doc:r?clone(r.data):(preset||newDoc())};
   const d=Q.editing.doc;d.sections=d.sections||[];d.terms=d.terms||[];d.signer=d.signer||newDoc().signer;
   Q.editing.locked=!!r&&r.status!=='Draft';
+  if(!Q.editing.locked)d.vat_method='dpp'; // quotation yang masih bisa diedit selalu pakai cara Coretax
   if(!Q.editing.locked&&(d.signer.stamp===undefined||d.signer.stamp)){if(d.signer.stamp===undefined)d.signer.show_stamp=true;d.signer.stamp=STAMP;}
   Q.renum();
   $('#page-title').textContent=r?(Q.editing.locked?'Lihat ':'Edit ')+r.number:'Quotation Baru';
