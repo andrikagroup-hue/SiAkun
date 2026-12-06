@@ -642,8 +642,8 @@ Q.renderEditor=function(){
 
   <div class="card">
     <h3>Commercial Terms</h3>
-    ${d.terms.map((t,ti)=>`<div class="term"><div class="n">${ti+1}</div>
-      <input class="inp" placeholder="Judul (boleh kosong)" value="${esc(t.label)}" ${dis} oninput="Q.editing.doc.terms[${ti}].label=this.value">
+    ${(()=>{let n=0,pl=false;return d.terms.map(t=>{if(!t.label&&pl)return'↳';n++;pl=!!t.label;return n;});})().map((num,ti)=>[num,d.terms[ti],ti]).map(([num,t,ti])=>`<div class="term"><div class="n" title="${num==='↳'?'Lanjutan term di atasnya (karena judulnya kosong)':''}">${num}</div>
+      <input class="inp" placeholder="Judul (boleh kosong)" value="${esc(t.label)}" ${dis} oninput="Q.editing.doc.terms[${ti}].label=this.value" onchange="Q.renderEditor()">
       <textarea class="inp tv" rows="${Math.max(1,t.value.length)}" ${dis} oninput="Q.editing.doc.terms[${ti}].value=this.value.split('\\n')">${esc(t.value.join('\n'))}</textarea>
       ${L?'<span></span>':`<button class="ib" title="Hapus" onclick="Q.editing.doc.terms.splice(${ti},1);Q.renderEditor()">✕</button>`}</div>`).join('')}
     ${L?'':`<button class="btn btn-sm" onclick="Q.editing.doc.terms.push({label:'',value:['']});Q.renderEditor()">＋ Tambah Term</button>`}
@@ -857,9 +857,13 @@ Q.printHtml=function(d,number,status){
   if(T.vat&&T.dpp)body+=`<tr class="tot"><td colspan="8" class="r">DPP NILAI LAIN</td><td class="r" colspan="2">${esc('IDR '+fmt(T.dpp))}</td></tr><tr class="tot"><td colspan="8" class="r">PPN 12 %</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   else if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   body+=`<tr class="tot grand"><td colspan="8" class="r">GRAND TOTAL</td><td class="r" colspan="2">${esc('IDR '+fmt(T.grand))}</td></tr>`;
-  const terms=(d.terms||[]).map((t,i)=>{const v=t.value.filter(x=>x!=='');
-    return t.label?`<tr><td class="tn">${i+1}</td><td class="tl">${esc(t.label)}</td><td class="tc">:</td><td class="tv">${v.map((x,k)=>k===0?`<b>${esc(x)}</b>`:esc(x)).join('<br>')}</td></tr>`
-      :`<tr><td class="tn">${i+1}</td><td colspan="3">${v.map(esc).join('<br>')}</td></tr>`;}).join('');
+  // Term tanpa judul yang letaknya setelah term berjudul = lanjutan (sejajar di bawah isi term sebelumnya, tanpa nomor)
+  let tno=0,prevLabeled=false;
+  const terms=(d.terms||[]).map(t=>{const v=t.value.filter(x=>x!=='');
+    if(!t.label&&prevLabeled)return`<tr><td class="tn"></td><td class="tl"></td><td class="tc"></td><td class="tv"><b>${v.map(esc).join('<br>')}</b></td></tr>`;
+    tno++;prevLabeled=!!t.label;
+    return t.label?`<tr><td class="tn">${tno}</td><td class="tl">${esc(t.label)}</td><td class="tc">:</td><td class="tv">${v.map((x,k)=>k===0?`<b>${esc(x)}</b>`:esc(x)).join('<br>')}</td></tr>`
+      :`<tr><td class="tn">${tno}</td><td colspan="3">${v.map(esc).join('<br>')}</td></tr>`;}).join('');
   const draft=status==='Draft'?'<div class="wm">DRAFT</div>':'';
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(number)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
