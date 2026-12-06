@@ -498,7 +498,7 @@ Q.rowHtml=function(r,sub){
   }
   if(!sub)b.push(`<button class="btn btn-sm" title="Salin jadi quotation baru" onclick="Q.copy('${r.id}')">⧉</button>`);
   return`<tr class="${sub?'sub':''}">
-    <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:(sub?'<span class="rev" style="background:#f1f5f9;color:#64748b;border-color:#e2e8f0">Asli</span>':'')}</td>
+    <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
     <td data-l="Tanggal">${fmtDate(r.doc_date)}</td>
     <td><div style="font-weight:600">${esc(r.customer)}</div><div class="hint">${esc(r.subject)}</div></td>
     <td class="r" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
