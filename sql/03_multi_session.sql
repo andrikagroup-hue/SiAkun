@@ -13,3 +13,13 @@ begin
     execute d;
   end if;
 end $do$;
+
+-- Revisi ingat status sebelumnya; batal revisi mengembalikan status persis seperti semula
+do $do$ declare d text; begin
+  d:=pg_get_functiondef('public.siakun_q_revise'::regproc);
+  d:=replace(d,'jsonb_set(o.data,''{date}'',to_jsonb(d::text))','jsonb_set(jsonb_set(o.data,''{date}'',to_jsonb(d::text)),''{_prev_status}'',to_jsonb(o.status))');
+  execute d;
+  d:=pg_get_functiondef('public.siakun_q_delete'::regproc);
+  d:=replace(d,'set status=''Terkirim'' where','set status=coalesce(nullif(r.data->>''_prev_status'',''''),''Terkirim'') where');
+  execute d;
+end $do$;

@@ -483,8 +483,7 @@ Q.renderList=function(){
   <div class="card" style="padding:0;overflow:hidden">
   ${list.length?`<table class="list"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Customer / Perihal</th><th class="r">Grand Total</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(g=>{const r=g[0];const k=r.year+'-'+r.base_no;return Q.rowHtml(r,false)+
-    (g.length>1?`<tr class="sub"><td colspan="6"><span class="link" onclick="Q.open['${k}']=!Q.open['${k}'];Q.renderList()">${Q.open[k]?'▾':'▸'} Riwayat revisi (${g.length-1})</span></td></tr>`+
-      (Q.open[k]?g.slice(1).map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
+    g.slice(1).map(x=>Q.rowHtml(x,true)).join('');}).join('')}
   </tbody></table>`:`<div class="empty">${Q.rows.length?'Tidak ada yang cocok dengan pencarian.':'Belum ada quotation. Klik <b>＋ Buat Quotation</b>.'}</div>`}
   </div>`;
 };
@@ -492,14 +491,14 @@ Q.rowHtml=function(r,sub){
   const b=[`<button class="btn btn-sm" onclick="Q.preview('${r.id}')">👁 Lihat/Cetak</button>`];
   if(r.status==='Draft'){b.push(`<button class="btn btn-sm" onclick="Q.edit('${r.id}')">✏️ Edit</button>`,
     `<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Terkirim')">📤 Terkirim</button>`,
-    `<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">🗑</button>`);}
+    r.rev?`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">↩ Batalkan Revisi</button>`:`<button class="btn btn-sm btn-danger" onclick="Q.remove('${r.id}')">🗑 Hapus</button>`);}
   else if(r.status!=='Direvisi'){
     b.push(`<button class="btn btn-sm" onclick="Q.revise('${r.id}')">📝 Revisi</button>`);
     if(r.status==='Terkirim')b.push(`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Diterima')">✅ Diterima</button>`,`<button class="btn btn-sm" onclick="Q.setStatus('${r.id}','Ditolak')">✖ Ditolak</button>`);
   }
   if(!sub)b.push(`<button class="btn btn-sm" title="Salin jadi quotation baru" onclick="Q.copy('${r.id}')">⧉</button>`);
   return`<tr class="${sub?'sub':''}">
-    <td class="num" data-l="Nomor">${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
+    <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:(sub?'<span class="rev" style="background:#f1f5f9;color:#64748b;border-color:#e2e8f0">Asli</span>':'')}</td>
     <td data-l="Tanggal">${fmtDate(r.doc_date)}</td>
     <td><div style="font-weight:600">${esc(r.customer)}</div><div class="hint">${esc(r.subject)}</div></td>
     <td class="r" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
@@ -527,8 +526,10 @@ Q.revise=async function(id){
 };
 Q.remove=async function(id){
   const r=Q.byId(id);
-  if(!confirm(`Hapus Draft ${r.number}?\nIni tidak bisa dibatalkan.`))return;
-  try{await api.del(id);toast('Draft dihapus');Q.list();}catch(e){toast(e.message,1);}
+  const msg=r.rev?`Batalkan revisi ${r.number}?\n\nDraft Rev.${r.rev} ini dihapus, dan versi sebelumnya kembali aktif dengan status semula.`
+                 :`Hapus Draft ${r.number}?\nIni tidak bisa dibatalkan.`;
+  if(!confirm(msg))return;
+  try{await api.del(id);if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}toast(r.rev?'Revisi dibatalkan':'Draft dihapus');Q.list(true);}catch(e){toast(e.message,1);}
 };
 Q.copy=function(id){
   const r=Q.byId(id);const d=clone(r.data);d.date=today();delete d.rev;delete d.note;
@@ -641,6 +642,7 @@ Q.renderEditor=function(){
   <div class="stick">
     <button class="btn" onclick="Q.list()">← Kembali</button>
     <button class="btn" onclick="Q.previewDoc()">👁 Preview / Cetak</button>
+    ${!L&&E.row?.rev?`<button class="btn btn-danger" onclick="Q.remove('${E.row.id}')">↩ Batalkan Revisi</button>`:''}
     ${L?'':`<button class="btn btn-pri" id="btn-save" onclick="Q.save()">💾 Simpan Draft</button>`}
   </div>`;
   Q.updateTotals();
