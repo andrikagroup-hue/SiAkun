@@ -1010,7 +1010,10 @@ Q.sharePdf=async function(r){
   try{file=new File([await Q.makePdf(d,r.number,r.status)],name,{type:'application/pdf'});}
   catch(e){busy.remove();return toast('Gagal membuat PDF: '+(e.message||e),1);}
   busy.remove();
-  const data={files:[file],title:name.replace(/\.pdf$/,''),text:`${r.number} — ${d.subject||''}`};
+  const {msg,subj}=Q.sendMsg(r);
+  const data={files:[file],title:subj,text:msg};
+  const em=(Q.sendContacts()[String(d.to||'').trim().toLowerCase()]||{}).email;
+  if(em){try{await navigator.clipboard.writeText(em);toast('Email klien ('+em+') sudah disalin — tinggal Paste (Ctrl+V) di kolom To.');}catch(e){}}
   if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
     toast('Browser ini belum bisa Share file — PDF sudah di-download, lampirkan lewat Email/WhatsApp.');
@@ -1028,13 +1031,17 @@ Q.sharePdf=async function(r){
 };
 
 Q.sendContacts=()=>{try{return JSON.parse(localStorage.getItem('siakun_contacts_v1')||'{}');}catch(e){return{};}};
-Q.sendPanel=function(r,downloaded){
+Q.sendMsg=function(r){
   const d=r.data||{},s=d.signer||{},T=docTotals(d);
-  const ck=String(d.to||'').trim().toLowerCase(),saved=Q.sendContacts()[ck]||{};
   const attn=String(d.attn||'').replace(/\s*\(.*?\)\s*/g,' ').trim();
   const greet=attn&&attn!=='-'?attn:'Bapak/Ibu';
-  const msg=`Dengan hormat, ${greet},\n\nBersama ini kami kirimkan penawaran harga dari PT Andrika Mitra Solusi:\nNo. : ${r.number}\nPerihal : ${d.subject||'-'}\nNilai : IDR ${fmt(T.grand)}${T.vat?' (termasuk PPN)':''}\n\nFile penawaran (PDF) terlampir. Apabila ada yang ingin ditanyakan atau didiskusikan, kami siap membantu.\n\nTerima kasih.\n\nHormat kami,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`;
-  const subj=`Quotation ${r.number} - ${d.subject||''}`.trim();
+  return{subj:`Quotation ${r.number} - ${d.subject||''}`.trim(),
+    msg:`Dengan hormat, ${greet},\n\nBersama ini kami kirimkan penawaran harga dari PT Andrika Mitra Solusi:\nNo. : ${r.number}\nPerihal : ${d.subject||'-'}\nNilai : IDR ${fmt(T.grand)}${T.vat?' (termasuk PPN)':''}\n\nFile penawaran (PDF) terlampir. Apabila ada yang ingin ditanyakan atau didiskusikan, kami siap membantu.\n\nTerima kasih.\n\nHormat kami,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`};
+};
+Q.sendPanel=function(r,downloaded){
+  const d=r.data||{};
+  const ck=String(d.to||'').trim().toLowerCase(),saved=Q.sendContacts()[ck]||{};
+  const {msg,subj}=Q.sendMsg(r);
   const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
   p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
    <div class="sendbody">
