@@ -160,6 +160,7 @@ table.list .r{text-align:right;white-space:nowrap}
 .modal .mh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bdr)}
 .modal .mh b{flex:1;font-size:14px}
 .modal iframe{flex:1;border:0;background:#e2e8f0}
+.btn-share{background:#25D366!important;color:#fff!important;border-color:#25D366!important;font-weight:700;display:inline-flex;align-items:center;gap:6px}
 .modal .sendbox{max-width:640px;height:auto;max-height:92vh}
 .sendbody{overflow:auto;padding:4px 18px 16px}
 .sstep{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid #f1f5f9}.sstep:last-child{border-bottom:0}
@@ -563,7 +564,7 @@ const ICON={
 const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
 Q.rowHtml=function(r,sub){
   const id=r.id,b=[icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)];
-  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Kirim ke Klien',`Q.sendStart('${id}')`,'blue'),
+  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Share ke klien',`Q.sendStart('${id}')`,'blue'),
     r.rev?icBtn('undo','Batalkan Revisi',`Q.remove('${id}')`,'red'):icBtn('trash','Hapus',`Q.remove('${id}')`,'red'));}
   else if(r.status!=='Direvisi'){
     b.push(icBtn('rev','Buat Revisi',`Q.revise('${id}')`));
@@ -936,7 +937,7 @@ Q.openPrint=function(d,number,cust,status,id){
   const canSend=!!id&&status!=='Direvisi'&&status!=='Batal';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
-    ${canSend?`<button class="btn btn-sm" id="ps" style="border-color:var(--pri);color:var(--pri);font-weight:700">📤 Kirim ke Klien</button>`:''}
+    ${canSend?`<button class="btn btn-sm btn-share" id="ps">${SHARE_IC} Share</button>`:''}
     <button class="btn btn-pri btn-sm" id="pp">🖨 Cetak / Simpan PDF</button><button class="btn btn-sm" id="pc">Tutup</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
@@ -955,11 +956,77 @@ Q.sendStart=async function(id,modal){
     if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}
     await Q.list(true);
   }
-  modal?.remove();
   const r2=Q.byId(id)||r;
-  Q.openPrint(r2.data,r2.number,r2.customer,r2.status,id);
-  Q.sendPanel(r2);
+  if(r.status==='Draft'||!modal){modal?.remove();Q.openPrint(r2.data,r2.number,r2.customer,r2.status,id);}
+  Q.sharePdf(r2);
 };
+const SHARE_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg>';
+// Muat library PDF sekali saja (dipakai hanya saat Share)
+Q.loadPdfLibs=()=>Q._libs||(Q._libs=Promise.all([
+  ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas],
+  ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf]
+].map(([src,ok])=>ok()?1:new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{Q._libs=null;rej(new Error('Library PDF gagal dimuat, cek koneksi internet.'));};document.head.appendChild(s);}))));
+// Buat file PDF A4 dari tampilan cetak: kop & footer di tiap halaman, potongan halaman tidak membelah baris tabel
+Q.makePdf=async function(d,number,status){
+  await Q.loadPdfLibs();
+  const W=794,H=1123,MM=W/210,TOP=Math.round(30*MM),BOT=Math.round(24*MM),AREA=H-TOP-BOT,S=2;
+  const fr=document.createElement('iframe');fr.style.cssText=`position:fixed;left:-3000px;top:0;width:${W}px;height:${H}px;border:0;visibility:hidden`;
+  fr.srcdoc=Q.printHtml(d,number,status).replace('</style>','.hd,.ft,.wm{display:none!important}html,body{background:#fff!important}.sheet{margin:0!important;box-shadow:none!important;min-height:0!important}.sp-top,.sp-bot{height:0!important}</style>');
+  document.body.appendChild(fr);
+  try{
+    await new Promise(r=>fr.onload=r);const doc=fr.contentDocument;
+    if(doc.fonts?.ready)await doc.fonts.ready;
+    await Promise.all([...doc.images].map(i=>i.complete?0:new Promise(r=>i.onload=i.onerror=r)));
+    const sheet=doc.querySelector('.sheet'),top0=sheet.getBoundingClientRect().top;
+    const brk=new Set();
+    doc.querySelectorAll('.page>tbody>tr>td>*:not(.sig), table.it tr, table.info tr, table.terms tr, .sig').forEach(el=>brk.add(Math.ceil(el.getBoundingClientRect().bottom-top0)));
+    const cuts=[...brk].sort((a,b)=>a-b),total=Math.ceil(sheet.scrollHeight);
+    const cv=await html2canvas(sheet,{scale:S,backgroundColor:'#fff',useCORS:true,windowWidth:W,width:W,height:total});
+    const loadImg=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src;});
+    const [logo,foot]=await Promise.all([loadImg('assets/ams-logo.png'),loadImg('assets/ams-footer.png')]);
+    const {jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'pt',format:'a4',compress:true});
+    const pw=pdf.internal.pageSize.getWidth(),ph=pdf.internal.pageSize.getHeight();
+    let y=0,first=true;
+    while(y<total-2){
+      const end=cuts.filter(c=>c>y+20&&c<=y+AREA).pop()||Math.min(y+AREA,total);
+      const pg=document.createElement('canvas');pg.width=W*S;pg.height=H*S;const g=pg.getContext('2d');
+      g.fillStyle='#fff';g.fillRect(0,0,pg.width,pg.height);
+      g.drawImage(cv,0,y*S,cv.width,(end-y)*S,0,TOP*S,cv.width,(end-y)*S);
+      if(logo){const lh=24*MM,lw=logo.width*lh/logo.height;g.drawImage(logo,(W-13*MM-lw)*S,((30*MM-lh)/2)*S,lw*S,lh*S);}
+      if(foot){const fh=foot.height*W/foot.width;g.drawImage(foot,0,(H-fh)*S,W*S,fh*S);}
+      if(!first)pdf.addPage();first=false;
+      pdf.addImage(pg.toDataURL('image/jpeg',0.9),'JPEG',0,0,pw,ph);
+      y=end;
+    }
+    return pdf.output('blob');
+  }finally{fr.remove();}
+};
+Q.sharePdf=async function(r){
+  const d=r.data||{},name=Q.fileName(r.number,d.to,d.attn)+'.pdf';
+  const busy=document.createElement('div');busy.className='modal';busy.style.zIndex=80;
+  busy.innerHTML='<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>Menyiapkan PDF…</b><div class="hint" style="margin-top:6px">'+esc(name)+'</div></div>';
+  document.body.appendChild(busy);
+  let file;
+  try{file=new File([await Q.makePdf(d,r.number,r.status)],name,{type:'application/pdf'});}
+  catch(e){busy.remove();return toast('Gagal membuat PDF: '+(e.message||e),1);}
+  busy.remove();
+  const data={files:[file],title:name.replace(/\.pdf$/,''),text:`${r.number} — ${d.subject||''}`};
+  if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
+    toast('Browser ini belum bisa Share file — PDF sudah di-download, lampirkan lewat Email/WhatsApp.');
+    return Q.sendPanel(r);
+  }
+  const go=async()=>{try{await navigator.share(data);}catch(e){if(e?.name==='AbortError')return;throw e;}};
+  try{await go();}
+  catch(e){ // jeda membuat PDF kadang membuat browser minta klik ulang
+    const ov=document.createElement('div');ov.className='modal';ov.style.zIndex=80;
+    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF siap dibagikan</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
+      <button class="btn btn-share" id="shn">${SHARE_IC} Share sekarang</button> <button class="btn" id="shx">Batal</button></div>`;
+    document.body.appendChild(ov);ov.querySelector('#shx').onclick=()=>ov.remove();
+    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){toast('Tidak bisa share: '+(err.message||err),1);}};
+  }
+};
+
 Q.sendContacts=()=>{try{return JSON.parse(localStorage.getItem('siakun_contacts_v1')||'{}');}catch(e){return{};}};
 Q.sendPanel=function(r){
   const d=r.data||{},s=d.signer||{},T=docTotals(d);
@@ -969,7 +1036,7 @@ Q.sendPanel=function(r){
   const msg=`Dengan hormat, ${greet},\n\nBersama ini kami kirimkan penawaran harga dari PT Andrika Mitra Solusi:\nNo. : ${r.number}\nPerihal : ${d.subject||'-'}\nNilai : IDR ${fmt(T.grand)}${T.vat?' (termasuk PPN)':''}\n\nFile penawaran (PDF) terlampir. Apabila ada yang ingin ditanyakan atau didiskusikan, kami siap membantu.\n\nTerima kasih.\n\nHormat kami,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`;
   const subj=`Quotation ${r.number} - ${d.subject||''}`.trim();
   const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
-  p.innerHTML=`<div class="box sendbox"><div class="mh"><b>📤 Kirim ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
+  p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
    <div class="sendbody">
     <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">Simpan PDF-nya dulu</div>
       <div class="hint">Nama file otomatis: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — di jendela cetak pilih <b>Save as PDF / Simpan sebagai PDF</b>.</div>
