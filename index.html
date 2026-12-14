@@ -160,6 +160,11 @@ table.list .r{text-align:right;white-space:nowrap}
 .modal .mh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bdr)}
 .modal .mh b{flex:1;font-size:14px}
 .modal iframe{flex:1;border:0;background:#e2e8f0}
+.modal .sendbox{max-width:640px;height:auto;max-height:92vh}
+.sendbody{overflow:auto;padding:4px 18px 16px}
+.sstep{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid #f1f5f9}.sstep:last-child{border-bottom:0}
+.sstep textarea{font-size:13px;line-height:1.45}
+.sbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.sbtns .btn{flex:1;min-width:130px;justify-content:center}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 16px;border-radius:10px;font-size:13px;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.show{opacity:1}#toast.bad{background:#b91c1c}
 .loading{padding:40px;text-align:center;color:var(--muted)}
@@ -193,7 +198,7 @@ table.list .r{text-align:right;white-space:nowrap}
   .row [data-l]>input:before{content:attr(data-l)}
   .row .mlab{display:block;font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin-bottom:2px}
   .term{grid-template-columns:24px 1fr 30px}.term .tv{grid-column:2/3}
-  .modal{padding:0}.modal .box{height:100vh;border-radius:0}
+  .modal{padding:0}.modal .box{height:100vh;border-radius:0}.modal .mh{flex-wrap:wrap}.modal .mh b{flex-basis:100%}.modal .sendbox{height:100vh;max-height:100vh}
 }
 @media (min-width:901px){.mlab{display:none}}
 </style>
@@ -558,7 +563,7 @@ const ICON={
 const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
 Q.rowHtml=function(r,sub){
   const id=r.id,b=[icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)];
-  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Tandai Terkirim',`Q.setStatus('${id}','Terkirim')`,'blue'),
+  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Kirim ke Klien',`Q.sendStart('${id}')`,'blue'),
     r.rev?icBtn('undo','Batalkan Revisi',`Q.remove('${id}')`,'red'):icBtn('trash','Hapus',`Q.remove('${id}')`,'red'));}
   else if(r.status!=='Direvisi'){
     b.push(icBtn('rev','Buat Revisi',`Q.revise('${id}')`));
@@ -919,22 +924,74 @@ Q.save=async function(){
 // =====================================================================
 //  QUOTATION — cetak (format standar AMS, sama seperti Q-190 Rev.3)
 // =====================================================================
-Q.preview=function(id){const r=Q.byId(id);Q.openPrint(r.data,r.number,r.customer,r.status);};
+Q.preview=function(id){const r=Q.byId(id);Q.openPrint(r.data,r.number,r.customer,r.status,id);};
 Q.previewDoc=function(){
   const E=Q.editing;Q.renum();
   const num=E.row?E.row.number:(E.nextNumber||'');
-  Q.openPrint(E.doc,num||'(nomor otomatis)',E.doc.to,E.row?.status||'Draft');
+  Q.openPrint(E.doc,num||'(nomor otomatis)',E.doc.to,E.row?.status||'Draft',E.id||null);
 };
 Q.fileName=(num,cust,attn)=>(num.replace(/\//g,'-')+'_'+(cust||'')+(attn&&attn!=='-'?' ('+attn+')':'')).replace(/[\\/:*?"<>|]/g,'').trim();
-Q.openPrint=function(d,number,cust,status){
+Q.openPrint=function(d,number,cust,status,id){
   const html=Q.printHtml(d,number,status);
+  const canSend=!!id&&status!=='Direvisi'&&status!=='Batal';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
+    ${canSend?`<button class="btn btn-sm" id="ps" style="border-color:var(--pri);color:var(--pri);font-weight:700">📤 Kirim ke Klien</button>`:''}
     <button class="btn btn-pri btn-sm" id="pp">🖨 Cetak / Simpan PDF</button><button class="btn btn-sm" id="pc">Tutup</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
   m.querySelector('#pc').onclick=()=>m.remove();
-  m.querySelector('#pp').onclick=()=>{const t=document.title;document.title=Q.fileName(number,d.to,d.attn);f.contentWindow.document.title=document.title;f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};
+  const doPrint=()=>{const t=document.title;document.title=Q.fileName(number,d.to,d.attn);f.contentWindow.document.title=document.title;f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};
+  m.querySelector('#pp').onclick=doPrint;
+  if(canSend)m.querySelector('#ps').onclick=()=>Q.sendStart(id,m);
+};
+// ---------- Kirim ke klien (Email / WhatsApp) ----------
+Q.sendStart=async function(id,modal){
+  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Simpan Draft dulu sebelum dikirim.',1);
+  const r=Q.byId(id);if(!r)return;
+  if(r.status==='Draft'){
+    if(!confirm(`Kirim ${r.number} ke klien?\n\nQuotation akan ditandai TERKIRIM dan isinya dikunci (tulisan DRAFT hilang dari PDF).\nKalau nanti perlu diubah, pakai Revisi.`))return;
+    try{await api.status(id,'Terkirim');}catch(e){return toast(e.message,1);}
+    if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}
+    await Q.list(true);
+  }
+  modal?.remove();
+  const r2=Q.byId(id)||r;
+  Q.openPrint(r2.data,r2.number,r2.customer,r2.status,id);
+  Q.sendPanel(r2);
+};
+Q.sendContacts=()=>{try{return JSON.parse(localStorage.getItem('siakun_contacts_v1')||'{}');}catch(e){return{};}};
+Q.sendPanel=function(r){
+  const d=r.data||{},s=d.signer||{},T=docTotals(d);
+  const ck=String(d.to||'').trim().toLowerCase(),saved=Q.sendContacts()[ck]||{};
+  const attn=String(d.attn||'').replace(/\s*\(.*?\)\s*/g,' ').trim();
+  const greet=attn&&attn!=='-'?attn:'Bapak/Ibu';
+  const msg=`Dengan hormat, ${greet},\n\nBersama ini kami kirimkan penawaran harga dari PT Andrika Mitra Solusi:\nNo. : ${r.number}\nPerihal : ${d.subject||'-'}\nNilai : IDR ${fmt(T.grand)}${T.vat?' (termasuk PPN)':''}\n\nFile penawaran (PDF) terlampir. Apabila ada yang ingin ditanyakan atau didiskusikan, kami siap membantu.\n\nTerima kasih.\n\nHormat kami,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`;
+  const subj=`Quotation ${r.number} - ${d.subject||''}`.trim();
+  const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
+  p.innerHTML=`<div class="box sendbox"><div class="mh"><b>📤 Kirim ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
+   <div class="sendbody">
+    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">Simpan PDF-nya dulu</div>
+      <div class="hint">Nama file otomatis: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — di jendela cetak pilih <b>Save as PDF / Simpan sebagai PDF</b>.</div>
+      <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px">⬇ Simpan PDF</button></div></div>
+    <div class="sstep"><div class="dpn">2</div><div style="flex:1"><div class="dpt">Tujuan</div>
+      <div class="g2" style="margin-top:6px"><div><label class="hint">Email klien</label><input class="inp" id="sem" type="email" placeholder="nama@perusahaan.com" value="${esc(saved.email||'')}"></div>
+      <div><label class="hint">No. WhatsApp klien</label><input class="inp" id="swa" inputmode="tel" placeholder="0812…" value="${esc(saved.wa||'')}"></div></div>
+      <label class="hint" style="display:block;margin-top:8px">Pesan (boleh diubah)</label><textarea class="inp" id="smsg" rows="9">${esc(msg)}</textarea></div></div>
+    <div class="sstep"><div class="dpn">3</div><div style="flex:1"><div class="dpt">Kirim lewat</div>
+      <div class="sbtns"><button class="btn" id="sgm">✉️ Gmail</button><button class="btn" id="sml">📧 Aplikasi Email</button><button class="btn" id="swb" style="background:#25D366;color:#fff;border-color:#25D366">💬 WhatsApp</button></div>
+      <div class="hint" style="margin-top:8px">⚠️ Lampirkan file PDF dari langkah 1 (biasanya di folder <b>Downloads</b>) sebelum tekan kirim — browser tidak bisa melampirkan file otomatis.</div></div></div>
+   </div></div>`;
+  document.body.appendChild(p);
+  const $p=q=>p.querySelector(q);
+  $p('#sx').onclick=()=>p.remove();
+  $p('#spdf').onclick=()=>{const pp=[...document.querySelectorAll('.modal #pp')].pop();pp?.click();};
+  const remember=()=>{const all=Q.sendContacts();all[ck]={email:$p('#sem').value.trim(),wa:$p('#swa').value.trim()};try{localStorage.setItem('siakun_contacts_v1',JSON.stringify(all));}catch(e){}};
+  const body=()=>$p('#smsg').value;
+  $p('#sgm').onclick=()=>{remember();window.open('https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent($p('#sem').value.trim())+'&su='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body()),'_blank');};
+  $p('#sml').onclick=()=>{remember();location.href='mailto:'+encodeURIComponent($p('#sem').value.trim()).replace(/%40/g,'@')+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body());};
+  $p('#swb').onclick=()=>{remember();let n=$p('#swa').value.replace(/\D/g,'');if(n.startsWith('0'))n='62'+n.slice(1);else if(n.startsWith('8'))n='62'+n;
+    window.open('https://wa.me/'+(n||'')+'?text='+encodeURIComponent(body()),'_blank');};
 };
 Q.printHtml=function(d,number,status){
   const T=docTotals(d);const base=location.href.replace(/[^/]*$/,'');
