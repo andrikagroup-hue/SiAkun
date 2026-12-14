@@ -1014,7 +1014,7 @@ Q.sharePdf=async function(r){
   if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
     toast('Browser ini belum bisa Share file — PDF sudah di-download, lampirkan lewat Email/WhatsApp.');
-    return Q.sendPanel(r);
+    return Q.sendPanel(r,true);
   }
   const go=async()=>{try{await navigator.share(data);}catch(e){if(e?.name==='AbortError')return;throw e;}};
   try{await go();}
@@ -1028,7 +1028,7 @@ Q.sharePdf=async function(r){
 };
 
 Q.sendContacts=()=>{try{return JSON.parse(localStorage.getItem('siakun_contacts_v1')||'{}');}catch(e){return{};}};
-Q.sendPanel=function(r){
+Q.sendPanel=function(r,downloaded){
   const d=r.data||{},s=d.signer||{},T=docTotals(d);
   const ck=String(d.to||'').trim().toLowerCase(),saved=Q.sendContacts()[ck]||{};
   const attn=String(d.attn||'').replace(/\s*\(.*?\)\s*/g,' ').trim();
@@ -1038,8 +1038,8 @@ Q.sendPanel=function(r){
   const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
   p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
    <div class="sendbody">
-    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">Simpan PDF-nya dulu</div>
-      <div class="hint">Nama file otomatis: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — di jendela cetak pilih <b>Save as PDF / Simpan sebagai PDF</b>.</div>
+    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">${downloaded?'✅ PDF sudah di-download':'Simpan PDF-nya dulu'}</div>
+      <div class="hint">${downloaded?'Cek folder <b>Downloads</b>. Kalau belum ada, klik Simpan PDF.':''} Nama file: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — di jendela cetak pilih <b>Save as PDF / Simpan sebagai PDF</b>.</div>
       <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px">⬇ Simpan PDF</button></div></div>
     <div class="sstep"><div class="dpn">2</div><div style="flex:1"><div class="dpt">Tujuan</div>
       <div class="g2" style="margin-top:6px"><div><label class="hint">Email klien</label><input class="inp" id="sem" type="email" placeholder="nama@perusahaan.com" value="${esc(saved.email||'')}"></div>
