@@ -552,6 +552,7 @@ const ICON={
   lose:'<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9A2 2 0 0 0 4.3 15z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/>',
   x:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
   unlock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+  swap:'<path d="M7 4v16"/><path d="m3 8 4-4 4 4"/><path d="M17 20V4"/><path d="m21 16-4 4-4-4"/>',
   copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
 };
 const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
@@ -566,6 +567,7 @@ Q.rowHtml=function(r,sub){
     if(['Menang','Kalah','Batal'].includes(r.status)&&['Admin','Director'].includes(USER?.role))b.push(icBtn('undo','Kembalikan ke Terkirim (salah klik)',`Q.setStatus('${id}','Terkirim')`));
     if(r.status!=='Batal')b.push(icBtn('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,'red'));
   }
+  if(r.status==='Draft'&&!r.rev&&['Admin','Director'].includes(USER?.role)&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))b.splice(b.length-1,0,icBtn('swap','Tukar nomor dengan draft lain',`Q.swapNo('${id}')`));
   if(!sub)b.push(icBtn('copy','Salin jadi quotation baru',`Q.copy('${id}')`));
   return`<tr class="${sub?'sub':''}">
     <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
@@ -603,6 +605,19 @@ Q.remove=async function(id){
                  :`Hapus Draft ${r.number}?\nIni tidak bisa dibatalkan.`;
   if(!confirm(msg))return;
   try{await api.del(id);if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}toast(r.rev?'Revisi dibatalkan':'Draft dihapus');Q.list(true);}catch(e){toast(e.message,1);}
+};
+// Tukar nomor dua Draft (isi ditukar, nomor tetap) — supaya urutan nomor sesuai urutan tanggal
+Q.swapNo=async function(id){
+  const a=Q.byId(id),others=Q.rows.filter(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===a.year);
+  const pick=prompt(`Tukar nomor ${a.number} (${a.customer}) dengan draft mana?\nKetik nomor urutnya saja, mis. ${others[0].base_no}:\n\n`+others.map(x=>`${x.base_no} — ${x.number} · ${x.customer}`).join('\n'));
+  if(!pick)return;const b=others.find(x=>String(x.base_no)===pick.trim().replace(/^Q-?/i,''));
+  if(!b)return toast('Nomor '+pick+' tidak ada di daftar draft.',1);
+  if(!confirm(`Yakin tukar nomor?\n\n${a.customer}: ${a.number} → nomor ${b.base_no}\n${b.customer}: ${b.number} → nomor ${a.base_no}\n\nIsi, tanggal & kode sales tiap quotation tetap.`))return;
+  try{
+    const da=clone(a.data),db=clone(b.data);da.grand_total=docTotals(da).grand;db.grand_total=docTotals(db).grand;
+    await api.save(a.id,db);await api.save(b.id,da);
+    Draft.clear();toast('Nomor sudah ditukar');Q.list(true);
+  }catch(e){toast(e.message,1);Q.list(true);}
 };
 Q.copy=function(id){
   const r=Q.byId(id);const d=clone(r.data);d.date=today();delete d.rev;delete d.note;
