@@ -185,6 +185,24 @@ table.list .r{text-align:right;white-space:nowrap}
 .hint{font-size:12px;color:var(--muted)}
 .lock{background:#fef3c7;border:1px solid #fde68a;color:#92400e;border-radius:9px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
+/* ---------- KONTAK ---------- */
+.ktabs{display:flex;gap:4px;background:#f1f5f9;border-radius:10px;padding:3px}
+.ktab{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#475569;padding:7px 12px;border-radius:8px;cursor:pointer}
+.ktab span{font-size:11px;color:#94a3b8;margin-left:2px}.ktab.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(15,23,42,.1)}
+table.klist th:nth-child(1){width:auto}table.klist th:nth-child(2){width:190px}table.klist th:nth-child(3){width:170px}table.klist th:nth-child(4){width:150px;text-align:left}table.klist th:nth-child(5){width:120px}table.klist th:nth-child(6){width:150px}
+table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-Customer{background:#dbeafe;color:#1d4ed8}.ct-Supplier{background:#dcfce7;color:#15803d}.ct-Subcon{background:#fef3c7;color:#92400e}
+.tx-pkp{background:#ede9fe;color:#6d28d9}.tx-non{background:#f1f5f9;color:#475569}
+.modal .kbox{max-width:720px;height:auto;max-height:92vh}
+.kbody{overflow:auto;padding:16px 18px}.kfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--bdr)}
+.kf{margin-bottom:12px}.kf>label{display:block;margin-bottom:4px}.kf>label span{font-weight:400}.req{color:var(--danger)}
+.kchips{display:flex;gap:8px;flex-wrap:wrap}.kchip{display:flex;gap:6px;align-items:center;border:1px solid var(--bdr);border-radius:20px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;color:#475569}.kchip.on{background:var(--pri-soft);border-color:var(--pri);color:var(--pri)}
+.kpicrow{display:grid;grid-template-columns:1.3fr 1fr 1fr 1.3fr 28px;gap:6px;margin-bottom:6px}.kpicrow .ib{height:36px;width:28px}
+.ksup{background:#f8fafc;border:1px solid var(--bdr);border-radius:10px;padding:12px 12px 0;margin-bottom:12px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:13.5px}.kv>span{color:var(--muted);font-size:12.5px}.kpic+.kpic{margin-top:6px}
+.cbox{position:relative}.cdrop{display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--bdr);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.16);z-index:30;max-height:300px;overflow:auto;padding:4px}
+.cdrop.open{display:block}.cd-it{padding:8px 10px;border-radius:7px;cursor:pointer;display:flex;flex-direction:column;gap:1px;font-size:13px}.cd-it:hover{background:#f1f5f9}.cd-it .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cd-new{display:block!important;color:var(--pri);font-weight:600;border-top:1px solid #f1f5f9}
+@media (max-width:900px){.kpicrow{grid-template-columns:1fr 1fr}.kpicrow .ib{grid-column:2;justify-self:end}.ktabs{width:100%;overflow:auto}.modal .kbox{height:100vh;max-height:100vh}.kv{grid-template-columns:1fr;gap:2px}}
 /* ---------- MODAL / TOAST ---------- */
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
 .modal .box{background:#fff;border-radius:14px;width:100%;max-width:980px;height:92vh;display:flex;flex-direction:column;overflow:hidden}
@@ -314,7 +332,7 @@ const MENU=[
   {h:'ASET & DATA'},
   {id:'inventaris',ic:'🏷️',t:'Inventaris',soon:1},
   {id:'aset',ic:'🏢',t:'Aset Tetap',soon:1},
-  {id:'kontak',ic:'👥',t:'Kontak',soon:1},
+  {id:'kontak',ic:'👥',t:'Kontak'},
   {id:'produk',ic:'📦',t:'Produk',soon:1},
 ];
 
@@ -444,10 +462,10 @@ let USER=null, PAGE='quotation';
 function renderNav(){
   $('#nav').innerHTML=MENU.map(m=>m.h?`<div class="nav-h">${m.h}</div>`:
     `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t}${m.soon?'<span class="tag">Segera</span>':''}</div>`).join('');
-  const bn=MENU.filter(m=>m.id).slice(0,5);
+  const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t.split(' ')[0]}</div>`).join('');
 }
-function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();}
+function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();}
 async function boot(){
   if(await completeGoogleLogin()){location.replace(location.pathname);return;}
   if(!token()){$('#login').classList.remove('hidden');return;}
@@ -757,8 +775,9 @@ Q.renderEditor=function(){
       <div class="span2"><label class="hint">Nomor</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (otomatis)':'…')}</div></div>
       <div><label class="hint">Tanggal</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
       <div><label class="hint">Kode Sales (pilih / ketik baru)</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
-      <div class="span2"><label class="hint">Kepada (To)</label>${inp('to',d.to,dis+' placeholder="PT …"')}</div>
-      <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' placeholder="Mr./Mrs. …"')}</div>
+      <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">Kepada (To)${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()">＋ Customer baru</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Ketik untuk cari customer dari Kontak…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
+      <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' list="attn-list" placeholder="Mr./Mrs. …"')}<datalist id="attn-list">${Q.attnList()}</datalist></div>
+      ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Alamat customer <span>(tercetak di bawah TO kalau diisi)</span></label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
       <div class="span4"><label class="hint">Perihal (Subject)</label>${inp('subject',d.subject,dis+' placeholder="mis. Watermist Genset System"')}</div>
       <div><label class="hint">Salam pembuka</label>${inp('salutation',d.salutation,dis)}</div>
       <div class="span3"><label class="hint">Kalimat pembuka</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
@@ -1315,7 +1334,7 @@ table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt;font-weight
     <table class="info">
       <tr><td>DATE</td><td>:</td><td>${esc(fmtDateLong(d.date))}</td></tr>
       <tr><td>SUBJECT</td><td>:</td><td>${esc(d.subject)}</td></tr>
-      <tr><td>TO</td><td>:</td><td>${esc(d.to)}</td></tr>
+      <tr><td>TO</td><td>:</td><td>${esc(d.to)}</td></tr>${String(d.to_addr||'').trim()?`<tr><td>ADDRESS</td><td>:</td><td>${nl(String(d.to_addr).trim())}</td></tr>`:''}
       <tr><td>ATTN.</td><td>:</td><td>${esc(d.attn||'-')}</td></tr>
     </table>
     <div class="intro">${esc(d.salutation)}<br>${nl(d.intro)}</div>
@@ -1353,6 +1372,183 @@ Q._lumpGap=function(s,ri,cov){
   return'<td></td><td></td>';
 };
 
+// =====================================================================
+//  KONTAK (Customer / Supplier / Subcon)
+// =====================================================================
+const K={rows:null,tab:'Semua',q:'',f:null};
+const CT_TYPES=['Customer','Supplier','Subcon'];
+const BANKS=['BCA','Mandiri','BNI','BRI','BSI','CIMB Niaga','Permata','Danamon','BTN','OCBC','Panin','Maybank','Mega','Jago','SeaBank','Bank DKI','Bank BJB'];
+const TOPS=[['Cash','Cash'],['7','7 hari'],['14','14 hari'],['30','30 hari']];
+const topLabel=v=>(TOPS.find(t=>t[0]===v)||[0,v])[1]||'';
+const kapi={
+  list:()=>rpc('siakun_contact_list',{p_session_token:token()}),
+  save:(id,data)=>rpc('siakun_contact_save',{p_session_token:token(),p_id:id||null,p_data:data}),
+  del:id=>rpc('siakun_contact_delete',{p_session_token:token(),p_id:id}),
+};
+K.load=async function(){K.rows=await kapi.list()||[];return K.rows;};
+K.ensure=async function(){if(!K.rows){try{await K.load();}catch(e){K.rows=null;throw e;}}return K.rows;};
+K.byId=id=>(K.rows||[]).find(c=>c.id===id);
+K.isSup=f=>(f.types||[]).some(t=>t==='Supplier'||t==='Subcon');
+K.list=async function(){
+  if(Q.editing?.dirty&&!confirm('Ada perubahan quotation yang belum disimpan. Keluar tanpa menyimpan?\n(Isian tetap tersimpan sementara, bisa dilanjutkan dari daftar.)')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;
+  $('#page-title').textContent='Kontak';
+  const c=$('#content');c.innerHTML='<div class="loading">Memuat kontak…</div>';
+  try{await K.load();}catch(e){c.innerHTML=`<div class="card err">Gagal memuat kontak: ${esc(e.message)}</div>`;return;}
+  K.render();
+};
+K.render=function(){
+  const c=$('#content');if(PAGE!=='kontak'||!c)return;
+  const rows=K.rows||[],f=K.q.trim().toLowerCase();
+  const cnt=t=>t==='Semua'?rows.length:rows.filter(r=>(r.types||[]).includes(t)).length;
+  const list=rows.filter(r=>K.tab==='Semua'||(r.types||[]).includes(K.tab))
+    .filter(r=>!f||[r.name,r.npwp,r.address,r.notes,...(r.pics||[]).flatMap(p=>[p.name,p.phone,p.email])].join(' ').toLowerCase().includes(f));
+  c.innerHTML=`
+  <div class="toolbar">
+    <div class="ktabs">${['Semua',...CT_TYPES].map(t=>`<button class="ktab${K.tab===t?' on':''}" onclick="K.tab='${t}';K.render()">${t} <span>${cnt(t)}</span></button>`).join('')}</div>
+    <input class="inp" id="k-q" placeholder="🔍 Cari nama, PIC, no. HP, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <div style="flex:1"></div>
+    <button class="btn btn-pri" onclick="K.edit()">＋ Kontak Baru</button>
+  </div>
+  <div class="card" style="padding:0;overflow:hidden">
+  ${list.length?`<table class="list klist"><thead><tr><th>Nama</th><th>Jenis</th><th>PIC</th><th>No. HP</th><th>Status Pajak</th><th></th></tr></thead><tbody>
+  ${list.map(r=>{const p=(r.pics||[]).filter(x=>x.name||x.phone);const p0=p[0]||{};
+    return`<tr>
+    <td class="cust"><div class="c1" title="${esc(r.name)}">${esc(r.name)}</div>${r.address?`<div class="hint c2" title="${esc(r.address)}">${esc(r.address)}</div>`:''}</td>
+    <td data-l="Jenis">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</td>
+    <td data-l="PIC" class="kc">${esc(p0.name||'-')}${p.length>1?` <span class="hint">+${p.length-1}</span>`:''}</td>
+    <td data-l="No. HP" class="kc">${esc(p0.phone||'-')}</td>
+    <td data-l="Status pajak">${r.tax_status?`<span class="badge ${r.tax_status==='PKP'?'tx-pkp':'tx-non'}">${esc(r.tax_status)}</span>`:'<span class="hint">-</span>'}</td>
+    <td class="actc"><div class="acts">${icBtn('eye','Lihat',`K.view('${r.id}')`)}<button class="actbtn" onclick="K.menu(this,'${r.id}')">Aksi <span class="car">▾</span></button></div></td></tr>`;}).join('')}
+  </tbody></table>`:`<div class="empty">${rows.length?'Tidak ada kontak yang cocok.':'Belum ada kontak. Klik <b>＋ Kontak Baru</b>.'}</div>`}
+  </div>`;
+};
+K.menu=function(btn,id){
+  const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===id)return;}
+  const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id=id;
+  m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();K.edit('${id}')">${svgI('edit')}<span>Edit</span></button><div class="am-sep"></div>
+    <button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();K.remove('${id}')">${svgI('trash')}<span>Hapus</span></button>`;
+  document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
+  m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
+  setTimeout(()=>{const close=e=>{if(e.type==='keydown'&&e.key!=='Escape')return;if(e.type==='mousedown'&&m.contains(e.target))return;m.remove();['mousedown','keydown'].forEach(t=>document.removeEventListener(t,close));removeEventListener('scroll',close,true);};
+    ['mousedown','keydown'].forEach(t=>document.addEventListener(t,close));addEventListener('scroll',close,true);},0);
+};
+K.modal=function(title,body,foot){
+  document.getElementById('kmodal')?.remove();
+  const ov=document.createElement('div');ov.className='modal';ov.id='kmodal';
+  ov.innerHTML=`<div class="box kbox"><div class="mh"><b>${title}</b><button class="btn btn-sm" onclick="K.close()">✕</button></div><div class="kbody">${body}</div>${foot?`<div class="kfoot">${foot}</div>`:''}</div>`;
+  document.body.appendChild(ov);return ov;
+};
+K.close=()=>document.getElementById('kmodal')?.remove();
+K.view=function(id){
+  const r=K.byId(id);if(!r)return;const sup=K.isSup(r);
+  const ln=(l,v)=>`<div class="kv"><span>${l}</span><div>${v?esc(v).replace(/\n/g,'<br>'):'<span class="hint">-</span>'}</div></div>`;
+  const pics=(r.pics||[]).filter(p=>p.name||p.phone||p.email);
+  K.modal(esc(r.name),`
+    <div style="margin-bottom:10px">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</div>
+    ${ln('Status pajak',r.tax_status)}${ln('NPWP',r.npwp)}${ln('Alamat',r.address)}
+    <div class="kv"><span>PIC</span><div>${pics.length?pics.map(p=>`<div class="kpic"><b>${esc(p.name||'-')}</b>${p.title?` · ${esc(p.title)}`:''}<br><span class="hint">${[p.phone,p.email].filter(Boolean).map(esc).join(' · ')||'-'}</span></div>`).join(''):'<span class="hint">-</span>'}</div></div>
+    ${sup?ln('Bank',r.bank_name)+ln('No. rekening',r.bank_account)+ln('Atas nama',r.bank_holder)+ln('Term of Payment',topLabel(r.top)):''}
+    ${ln('Catatan',r.notes)}
+    ${r.used_in?`<div class="hint" style="margin-top:10px">Dipakai di quotation: ${esc(r.used_in)}</div>`:''}`,
+    `<button class="btn" onclick="K.close()">Tutup</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);
+};
+// ---------- Form tambah / edit ----------
+K.edit=function(id,opt={}){
+  const r=id?K.byId(id):null;
+  K.f=r?clone(r):{name:opt.name||'',types:opt.types||['Customer'],tax_status:'',npwp:'',address:'',pics:[],bank_name:'',bank_account:'',bank_holder:'',top:'14',notes:''};
+  if(!K.f.pics.length)K.f.pics=[{name:'',title:'',phone:'',email:''}];
+  K.fid=id||null;K.fopt=opt;
+  K.modal(r?'Edit Kontak':'Kontak Baru',K.formHtml(),`<button class="btn" onclick="K.close()">Batal</button><button class="btn btn-pri" id="k-save" onclick="K.save()">Simpan</button>`);
+  setTimeout(()=>document.getElementById('kf-name')?.focus(),30);
+};
+K.fset=(k,v)=>{K.f[k]=v;};
+K.redraw=function(){const b=document.querySelector('#kmodal .kbody');if(b){const st=b.scrollTop;b.innerHTML=K.formHtml();b.scrollTop=st;}};
+K.formHtml=function(){
+  const f=K.f,sup=K.isSup(f),pkp=f.tax_status==='PKP';
+  const bankOther=f.bank_name&&!BANKS.includes(f.bank_name)||f._bankOther;
+  const topOther=f.top&&!TOPS.some(t=>t[0]===f.top)||f._topOther;
+  const i=(k,ph='',a='')=>`<input class="inp" value="${esc(f[k])}" placeholder="${ph}" ${a} oninput="K.fset('${k}',this.value)">`;
+  return`
+  <div class="kf"><label class="hint">Jenis kontak <b class="req">*</b> <span>(boleh lebih dari satu)</span></label>
+    <div class="kchips">${CT_TYPES.map(t=>`<label class="kchip${f.types.includes(t)?' on':''}"><input type="checkbox" ${f.types.includes(t)?'checked':''} onchange="K.togType('${t}',this.checked)">${t}</label>`).join('')}</div></div>
+  <div class="kf"><label class="hint">Nama perusahaan / perorangan <b class="req">*</b></label>${i('name','PT … / nama orang','id="kf-name"')}</div>
+  <div class="grid g2">
+    <div class="kf"><label class="hint">Status pajak</label><select class="inp" onchange="K.f.tax_status=this.value;K.redraw()">
+      ${[['','— belum diketahui —'],['PKP','PKP'],['Non-PKP','Non-PKP']].map(([v,l])=>`<option value="${v}" ${f.tax_status===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="kf"><label class="hint">NPWP ${pkp?'<b class="req">*</b> (wajib untuk PKP)':''}</label>${i('npwp','16 digit')}</div>
+  </div>
+  <div class="kf"><label class="hint">Alamat</label><textarea class="inp" rows="2" oninput="K.fset('address',this.value)">${esc(f.address)}</textarea></div>
+  <div class="kf"><label class="hint">PIC</label>
+    ${f.pics.map((p,pi)=>`<div class="kpicrow">
+      <input class="inp" placeholder="Nama" value="${esc(p.name)}" oninput="K.f.pics[${pi}].name=this.value">
+      <input class="inp" placeholder="Jabatan" value="${esc(p.title)}" oninput="K.f.pics[${pi}].title=this.value">
+      <input class="inp" placeholder="No. HP" value="${esc(p.phone)}" oninput="K.f.pics[${pi}].phone=this.value">
+      <input class="inp" placeholder="Email" value="${esc(p.email)}" oninput="K.f.pics[${pi}].email=this.value">
+      <button class="ib" title="Hapus PIC" onclick="K.f.pics.splice(${pi},1);if(!K.f.pics.length)K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">✕</button></div>`).join('')}
+    <button class="dtog" onclick="K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">＋ PIC</button></div>
+  ${sup?`<div class="ksup"><div class="hint" style="font-weight:700;margin-bottom:8px">Khusus Supplier / Subcon</div>
+    <div class="grid g2">
+      <div class="kf"><label class="hint">Nama bank</label><select class="inp" onchange="if(this.value==='_o'){K.f._bankOther=1;K.f.bank_name='';}else{K.f._bankOther=0;K.f.bank_name=this.value;}K.redraw()">
+        <option value="" ${!f.bank_name&&!bankOther?'selected':''}>— pilih bank —</option>${BANKS.map(b=>`<option ${f.bank_name===b?'selected':''}>${b}</option>`).join('')}<option value="_o" ${bankOther?'selected':''}>Lainnya…</option></select>
+        ${bankOther?`<input class="inp" style="margin-top:6px" placeholder="Nama bank" value="${esc(f.bank_name)}" oninput="K.fset('bank_name',this.value)">`:''}</div>
+      <div class="kf"><label class="hint">No. rekening</label>${i('bank_account')}</div>
+      <div class="kf"><label class="hint">Atas nama</label>${i('bank_holder')}</div>
+      <div class="kf"><label class="hint">Term of Payment default</label><select class="inp" onchange="if(this.value==='_o'){K.f._topOther=1;K.f.top='';}else{K.f._topOther=0;K.f.top=this.value;}K.redraw()">
+        <option value="" ${!f.top&&!topOther?'selected':''}>— belum ada —</option>${TOPS.map(([v,l])=>`<option value="${v}" ${f.top===v?'selected':''}>${l}</option>`).join('')}<option value="_o" ${topOther?'selected':''}>Lainnya…</option></select>
+        ${topOther?`<input class="inp" style="margin-top:6px" placeholder="mis. 50% DP, 50% setelah barang tiba" value="${esc(f.top)}" oninput="K.fset('top',this.value)">`:''}</div>
+    </div></div>`:''}
+  <div class="kf"><label class="hint">Catatan</label><textarea class="inp" rows="2" oninput="K.fset('notes',this.value)">${esc(f.notes)}</textarea></div>`;
+};
+K.togType=function(t,on){const s=new Set(K.f.types);on?s.add(t):s.delete(t);K.f.types=CT_TYPES.filter(x=>s.has(x));K.redraw();};
+K.save=async function(){
+  const f=K.f;
+  if(!f.name.trim())return toast('Nama kontak wajib diisi.',1);
+  if(!f.types.length)return toast('Pilih minimal satu jenis kontak.',1);
+  if(f.tax_status==='PKP'&&!String(f.npwp||'').trim())return toast('NPWP wajib diisi kalau status pajaknya PKP.',1);
+  const sup=K.isSup(f);
+  const data={name:f.name.trim(),types:f.types,tax_status:f.tax_status,npwp:String(f.npwp||'').trim(),address:f.address||'',
+    pics:f.pics.map(p=>({name:(p.name||'').trim(),title:(p.title||'').trim(),phone:(p.phone||'').trim(),email:(p.email||'').trim()})).filter(p=>p.name||p.title||p.phone||p.email),
+    bank_name:sup?f.bank_name||'':'',bank_account:sup?f.bank_account||'':'',bank_holder:sup?f.bank_holder||'':'',top:sup?f.top||'':'',notes:f.notes||''};
+  const b=$('#k-save');if(b){b.disabled=true;b.textContent='Menyimpan…';}
+  try{
+    const r=await kapi.save(K.fid,data);
+    if(K.rows){const ix=K.rows.findIndex(x=>x.id===r.id);ix>=0?K.rows[ix]=r:K.rows.push(r);K.rows.sort((a,b)=>a.name.toLowerCase().localeCompare(b.name.toLowerCase()));}
+    K.close();toast(K.fid?'Kontak disimpan':'Kontak ditambahkan');
+    if(K.fopt?.onSave)K.fopt.onSave(r);K.render();
+  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Simpan';}}
+};
+K.remove=async function(id){
+  const r=K.byId(id);if(!r)return;
+  if(r.used_in){alert(`${r.name} tidak bisa dihapus karena sudah dipakai di quotation:\n${r.used_in}\n\nQuotation itu jejak rekam, jadi kontaknya harus tetap ada. Kalau ada data yang salah, pakai Edit saja.`);return;}
+  if(!confirm(`Hapus kontak ${r.name}?\nIni tidak bisa dibatalkan.`))return;
+  try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);toast('Kontak dihapus');K.render();}catch(e){toast(e.message,1);}
+};
+// ---------- Kolom "Kepada" di form Quotation: cari dari Kontak (Customer) ----------
+Q.toInput=async function(el){
+  const d=Q.editing?.doc;if(!d)return;
+  if(el.value!==d.to){Q.set('to',el.value);const c=d.contact_id&&K.byId(d.contact_id);if(c&&c.name!==el.value)delete d.contact_id;}
+  const box=$('#to-drop');if(!box)return;
+  if(!K.rows){box.innerHTML='<div class="cd-it hint">Memuat kontak…</div>';box.classList.add('open');try{await K.ensure();}catch(e){box.innerHTML=`<div class="cd-it hint">Gagal memuat kontak</div>`;return;}}
+  const q=el.value.trim().toLowerCase();
+  const cs=K.rows.filter(c=>(c.types||[]).includes('Customer')&&(!q||c.name.toLowerCase().includes(q)||(c.pics||[]).some(p=>(p.name||'').toLowerCase().includes(q)))).slice(0,8);
+  box.innerHTML=cs.map(c=>`<div class="cd-it" onmousedown="event.preventDefault();Q.pickCustomer('${c.id}')"><b>${esc(c.name)}</b><span class="hint">${esc([(c.pics||[])[0]?.name,c.address].filter(Boolean).join(' · '))}</span></div>`).join('')
+    +`<div class="cd-it cd-new" onmousedown="event.preventDefault();Q.newCustomer()">＋ Customer baru${q?` "<b>${esc(el.value.trim())}</b>"`:''}</div>`;
+  box.classList.add('open');
+};
+Q.toClose=()=>$('#to-drop')?.classList.remove('open');
+Q.pickCustomer=function(id){
+  const c=K.byId(id),d=Q.editing?.doc;if(!c||!d)return;
+  const p=(c.pics||[]).find(x=>x.name)||{};
+  d.to=c.name;d.contact_id=c.id;d.to_addr=c.address||'';if(p.name)d.attn=p.name;
+  Q.editing.dirty=true;Draft.save();Q.toClose();Q.renderEditor();
+};
+Q.newCustomer=function(){
+  Q.toClose();const d=Q.editing?.doc;
+  K.edit(null,{types:['Customer'],name:(d?.to||'').trim(),onSave:c=>{if(!K.rows)K.rows=[c];Q.pickCustomer(c.id);}});
+};
+Q.attnList=function(){const d=Q.editing?.doc;const c=d?.contact_id&&K.byId(d.contact_id);return(c?.pics||[]).filter(p=>p.name).map(p=>`<option value="${esc(p.name)}">${esc([p.title,p.phone].filter(Boolean).join(' · '))}</option>`).join('');};
 boot();
 </script>
 </body>
