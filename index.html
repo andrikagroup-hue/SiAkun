@@ -1245,13 +1245,17 @@ Q.printHtml=function(d,number,status){
   if(T.vat&&T.dpp)body+=`<tr class="tot"><td colspan="8" class="r">DPP NILAI LAIN</td><td class="r" colspan="2">${esc('IDR '+fmt(T.dpp))}</td></tr><tr class="tot"><td colspan="8" class="r">PPN 12 %</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   else if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   body+=`<tr class="tot grand"><td colspan="8" class="r">GRAND TOTAL</td><td class="r" colspan="2">${esc('IDR '+fmt(T.grand))}</td></tr>`;
-  // Term tanpa judul yang letaknya setelah term berjudul = lanjutan (sejajar di bawah isi term sebelumnya, tanpa nomor)
-  let tno=0,prevLabeled=false;
-  const terms=(d.terms||[]).map(t=>{const v=t.value.filter(x=>x!=='');
-    if(!t.label&&prevLabeled)return`<tr><td class="tn"></td><td class="tl"></td><td class="tc"></td><td class="tv"><b>${v.map(esc).join('<br>')}</b></td></tr>`;
-    tno++;prevLabeled=!!t.label;
-    return t.label?`<tr><td class="tn">${tno}</td><td class="tl">${esc(t.label)}</td><td class="tc">:</td><td class="tv">${v.map((x,k)=>k===0?`<b>${esc(x)}</b>`:esc(x)).join('<br>')}</td></tr>`
-      :`<tr><td class="tn">${tno}</td><td colspan="3">${v.map(esc).join('<br>')}</td></tr>`;}).join('');
+  // Commercial Terms (standar DPA): semua polos, isi multi-baris rata kiri di bawah baris pertama, tanpa "-",
+  // term kosong tidak dicetak & nomor menyesuaikan. Term tanpa judul setelah term berjudul = lanjutan term itu.
+  const clean=x=>String(x??'').replace(/^\s*[-–•]\s*/,'').trim();
+  const groups=[];
+  (d.terms||[]).forEach(t=>{const v=(t.value||[]).map(clean).filter(x=>x!=='');
+    if(!t.label&&groups.length&&groups.at(-1).label)groups.at(-1).lines.push(...v);
+    else groups.push({label:t.label||'',lines:v});});
+  let tno=0;
+  const terms=groups.filter(g=>g.lines.length).map(g=>{tno++;
+    return g.label?`<tr><td class="tn">${tno}</td><td class="tl">${esc(g.label)}</td><td class="tc">:</td><td class="tv">${g.lines.map(esc).join('<br>')}</td></tr>`
+      :`<tr><td class="tn">${tno}</td><td colspan="3">${g.lines.map(esc).join('<br>')}</td></tr>`;}).join('');
   const draft=status==='Draft'?'<div class="wm">DRAFT</div>':'';
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(number)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -1285,7 +1289,7 @@ tr.tot td{font-weight:700;background:#f7f7f7}
 tr.grand td{background:#ececec;font-size:9.2pt}
 .ct{margin-top:5mm;font-weight:700;color:#e8510a;font-family:'Plus Jakarta Sans',Arial;font-size:9.5pt}
 table.terms{border-collapse:collapse;margin-top:1mm}
-table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt}
+table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt;font-weight:400!important}
 .tn{width:7mm;text-align:right}.tl{width:32mm}.tc{width:3mm}
 .close{margin-top:4mm}
 .sig{margin-top:5mm;page-break-inside:avoid}
