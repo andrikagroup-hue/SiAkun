@@ -1519,11 +1519,14 @@ K.save=async function(){
     if(K.fopt?.onSave)K.fopt.onSave(r);K.render();
   }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Simpan';}}
 };
-K.remove=async function(id){
+K.remove=function(id){
   const r=K.byId(id);if(!r)return;
-  if(r.used_in){alert(`${r.name} tidak bisa dihapus karena sudah dipakai di quotation:\n${r.used_in}\n\nQuotation itu jejak rekam, jadi kontaknya harus tetap ada. Kalau ada data yang salah, pakai Edit saja.`);return;}
-  if(!confirm(`Hapus kontak ${r.name}?\nIni tidak bisa dibatalkan.`))return;
-  try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);toast('Kontak dihapus');K.render();}catch(e){toast(e.message,1);}
+  if(r.used_in){K.modal('Tidak bisa dihapus',`<b>${esc(r.name)}</b> sudah dipakai di quotation:<div style="margin:8px 0;font-weight:600">${esc(r.used_in)}</div><div class="hint">Quotation itu jejak rekam, jadi kontaknya harus tetap ada. Kalau ada data yang salah, pakai <b>Edit</b> saja.</div>`,`<button class="btn" onclick="K.close()">Tutup</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);return;}
+  K.modal('Hapus kontak?',`Hapus kontak <b>${esc(r.name)}</b>?<div class="hint" style="margin-top:6px">Ini tidak bisa dibatalkan.</div>`,`<button class="btn" onclick="K.close()">Batal</button><button class="btn btn-danger" id="k-del" onclick="K.doRemove('${id}')">Hapus</button>`);
+};
+K.doRemove=async function(id){
+  const b=$('#k-del');if(b){b.disabled=true;b.textContent='Menghapus…';}
+  try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);K.close();toast('Kontak dihapus');K.render();}catch(e){K.close();toast(e.message,1);}
 };
 // ---------- Kolom "Kepada" di form Quotation: cari dari Kontak (Customer) ----------
 Q.toInput=async function(el){
