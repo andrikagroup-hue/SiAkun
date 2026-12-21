@@ -141,6 +141,12 @@ table.list .r{text-align:right;white-space:nowrap}
 .row.lot{background:#fffdf7}.row.lot .c-lotdesc{grid-column:3/6}
 .kindsel{font-size:12px!important;font-weight:600;padding:7px 2px 7px 6px!important}
 .row input[type=number]{padding:7px 6px;-moz-appearance:textfield;font-variant-numeric:tabular-nums}.row input[type=number]::-webkit-inner-spin-button,.row input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.kindsel.k-lot{background:#fff7ed;border-color:#fed7aa;color:#c2410c}.kindsel.k-heading{background:#f1f5f9}
+.lotpts{grid-column:3/-1;display:flex;flex-direction:column;gap:5px}
+.lotpts .pt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.lotpts .ptxt{flex:1;min-width:180px;font-size:12.5px;padding:5px 8px}
+.ptp{display:flex;gap:4px;align-items:center}.ptp .inp{width:84px;font-size:12px;padding:5px 6px}.ptp .inp[list]{width:58px}.ptp .inp:first-child{width:54px}
+.ptj{min-width:96px;text-align:right;font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums}
+.lotfoot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:2px}
+.autop{padding:8px 6px;text-align:right;font-size:12.5px;font-weight:600;color:#c2410c;background:#fff7ed;border-radius:7px}
 .pts{margin-top:6px;display:flex;flex-direction:column;gap:4px}.pt{display:flex;gap:6px;align-items:center}.pt .dot{color:var(--muted);width:10px}.pt .inp{font-size:12.5px;padding:5px 8px}
 .addpt{align-self:flex-start;margin-top:2px}
 .dtog{border:1px dashed var(--bdr);background:#fff;border-radius:7px;font:inherit;font-size:12px;font-weight:600;color:#64748b;padding:4px 10px;cursor:pointer}.dtog:hover{color:var(--pri);border-color:var(--pri)}.dtog[disabled]{cursor:default;opacity:.8}
@@ -213,7 +219,7 @@ table.list .r{text-align:right;white-space:nowrap}
   table.list td.r{text-align:left}
   table.list td[data-l]:before{content:attr(data-l)": ";color:var(--muted);font-size:12px}
   .acts{justify-content:flex-start;margin-top:6px}
-  .row,.row.heading{grid-template-columns:1fr 1fr;padding:10px}.row .c-kind,.row.heading .c-htext,.row.lot .c-lotdesc{grid-column:1/-1}.sticktot{width:100%;gap:10px;font-size:12px}
+  .row,.row.heading{grid-template-columns:1fr 1fr;padding:10px}.lotpts{grid-column:1/-1}.autop:before{content:attr(data-l)": ";color:var(--muted);font-weight:500}.row .c-kind,.row.heading .c-htext,.row.lot .c-lotdesc{grid-column:1/-1}.sticktot{width:100%;gap:10px;font-size:12px}
   .row.head{display:none}
   .row .no{text-align:left;grid-column:1/-1;padding:0}
   .row .c-desc{grid-column:1/-1}
@@ -486,7 +492,14 @@ function lumpMap(rows){
   return cover;
 }
 // jumlah per item (sudah dipotong diskon item kalau ada)
-function itemGross(r){return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
+// ----- Lumpsum (Lot): poin rincian, boleh berharga -----
+function lotPts(r){return r.points||(r.details||[]).filter(x=>x!=='').map(t=>({text:t}));}
+function ptQty(p){return p.qty===''||p.qty==null?1:n0(p.qty);}
+function ptPriced(p){return !!(n0(p.up_mat)||n0(p.up_lab)||p.priced);}
+function lotPriced(r){return r.kind==='lot'&&lotPts(r).some(p=>n0(p.up_mat)||n0(p.up_lab));}
+function lotUnit(r){if(!lotPriced(r))return{m:n0(r.up_mat),l:n0(r.up_lab)};let m=0,l=0;lotPts(r).forEach(p=>{m+=ptQty(p)*n0(p.up_mat);l+=ptQty(p)*n0(p.up_lab);});return{m,l};}
+function itemGross(r){if(r.kind==='lot'&&lotPriced(r)){const u=lotUnit(r),q=r.qty===''||r.qty==null?1:n0(r.qty);return{m:q*u.m,l:q*u.l};}
+  return{m:r.amt_mat!=null&&r.amt_mat!==''?n0(r.amt_mat):n0(r.qty)*n0(r.up_mat),l:r.amt_lab!=null&&r.amt_lab!==''?n0(r.amt_lab):n0(r.qty)*n0(r.up_lab)};}
 function itemAmt(r){const g=itemGross(r);return{m:Math.round(g.m*(1-Math.min(100,n0(r.disc_mat))/100)),l:Math.round(g.l*(1-Math.min(100,n0(r.disc_lab))/100))};}
 function discLabel(r){const a=[];if(n0(r.disc_mat))a.push('Material '+String(r.disc_mat).replace('.',',')+'%');if(n0(r.disc_lab))a.push('Labour '+String(r.disc_lab).replace('.',',')+'%');return a.length?'Discount '+a.join(' · '):'';}
 // Total borongan: otomatis = jumlah (qty x harga) semua item di kelompoknya, kecuali diisi manual.
@@ -862,13 +875,30 @@ Q.secHtml=function(s,si,L){
       <div>${lab('Harga Jasa')}${num(P+'.up_lab',r.up_lab,dis)}</div>
       <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
       <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>`;
-    if(lot){const pts=r.details||[];
+    if(lot){if(!r.points){r.points=lotPts(r);r.details=[];}const pts=r.points,priced=lotPriced(r);
+      const pin=(k,f,v,ph,w)=>`<input class="inp" ${f==='unit'?'list="unit-list"':'type="number" step="any" inputmode="decimal" style="text-align:right"'} value="${v===''||v==null?'':esc(v)}" placeholder="${ph}" ${dis} oninput="Q.setPt(${si},${ri},${k},'${f}',this.value)">`;
       return`<div class="row lot">
       <div class="no">${esc(r.no)}</div>${kindSel(r,ri)}
-      <div class="c-desc c-lotdesc">${lab('Deskripsi')}<textarea class="inp" rows="1" placeholder="mis. Preliminary Cost Include:" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea>
-        <div class="pts">${pts.map((p,k)=>`<div class="pt"><span class="dot">•</span><input class="inp" value="${esc(p)}" placeholder="Poin rincian (tanpa harga)" ${dis} oninput="${R}.details[${k}]=this.value;Q.markDirty()">${L?'':`<button class="ib" title="Hapus poin" onclick="${R}.details.splice(${k},1);Q.renderEditor()">✕</button>`}</div>`).join('')}
-        ${L?'':`<button class="btn btn-sm addpt" onclick="Q.addPoint(${si},${ri})">＋ tambah poin</button>`}</div></div>
-      ${money}${ctl}
+      <div class="c-desc c-lotdesc">${lab('Deskripsi')}<textarea class="inp" rows="1" placeholder="mis. Preliminary Cost Include:" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea></div>
+      <div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
+      <div>${lab('Unit')}${inp(P+'.unit',r.unit,dis+' list="unit-list"')}</div>
+      ${priced?`<div class="autop" id="lum-${si}-${ri}" data-l="Harga Material">${fmt(lotUnit(r).m)}</div><div class="autop" id="lul-${si}-${ri}" data-l="Harga Jasa">${fmt(lotUnit(r).l)}</div>`
+        :`<div>${lab('Harga Material')}${num(P+'.up_mat',r.up_mat,dis)}</div><div>${lab('Harga Jasa')}${num(P+'.up_lab',r.up_lab,dis)}</div>`}
+      <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
+      <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>
+      ${ctl}
+      <div class="lotpts">
+        ${pts.map((pt,k)=>{const pp=ptPriced(pt);return`<div class="pt ${pp?'priced':''}"><span class="dot">•</span>
+          <input class="inp ptxt" value="${esc(pt.text||'')}" placeholder="Poin rincian" ${dis} oninput="Q.setPt(${si},${ri},${k},'text',this.value)">
+          ${pp?`<span class="ptp">${pin(k,'qty',pt.qty,'Qty')}${pin(k,'unit',pt.unit,'Unit')}${pin(k,'up_mat',pt.up_mat,'Hrg Material')}${pin(k,'up_lab',pt.up_lab,'Hrg Jasa')}
+              <span class="ptj" id="pj-${si}-${ri}-${k}">${fmt(ptQty(pt)*(n0(pt.up_mat)+n0(pt.up_lab)))}</span></span>`
+            :(L?'':`<button class="dtog" onclick="Q.setPt(${si},${ri},${k},'priced',true,1)">＋ harga</button>`)}
+          ${L?'':`<button class="ib" title="Hapus poin" onclick="Q.delPt(${si},${ri},${k})">✕</button>`}</div>`;}).join('')}
+        <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})">＋ tambah poin</button>`}
+          <label class="hint">Cetak harga: <select class="inp" style="width:auto;display:inline-block;padding:4px 6px;font-size:12px" ${dis} onchange="Q.set('${P}.lot_print',this.value);Q.renderEditor()">
+            <option value="total" ${r.lot_print!=='detail'?'selected':''}>Total saja (lumpsum)</option><option value="detail" ${r.lot_print==='detail'?'selected':''}>Rinci per poin</option></select></label>
+          ${priced?'<span class="hint">Harga Lot = jumlah semua poin (otomatis)</span>':''}</div>
+      </div>
       ${r.lump?Q.lumpBox(s,si,ri,r,P,dis):''}</div>`;}
     const hasDisc=n0(r.disc_mat)||n0(r.disc_lab),dk=si+'-'+ri,dOpen=(Q.editing.dopen||{})[dk]||hasDisc;
     const showDisc=dmode==='item'||hasDisc;
@@ -901,20 +931,30 @@ Q.lumpBox=function(s,si,ri,r,P,dis){
     <label style="font-size:12px"><input type="checkbox" ${man?'checked':''} ${dis} onchange="Q.lumpManual(${si},${ri},this.checked)"> isi total manual</label>
     ${dis?'':`<button class="btn btn-sm" onclick="Q.toggleLump(${si},${ri},false)">Lepas borongan</button>`}</div>`;
 };
+Q.setPt=function(si,ri,k,f,v,rerender){const r=Q.editing.doc.sections[si].rows[ri];const p=(r.points=r.points||lotPts(r))[k];
+  const wasPriced=lotPriced(r);
+  if(f==='text'||f==='unit')p[f]=v;else if(f==='priced')p.priced=true;else p[f]=v===''?'':Number(v);
+  if(f==='priced'&&p.qty==null){p.qty=1;p.unit=p.unit||'Ea';}
+  Q.markDirty();
+  if(rerender||wasPriced!==lotPriced(r))return Q.renderEditor();
+  const j=document.getElementById(`pj-${si}-${ri}-${k}`);if(j)j.textContent=fmt(ptQty(p)*(n0(p.up_mat)+n0(p.up_lab)));
+  const u=lotUnit(r),um=document.getElementById(`lum-${si}-${ri}`),ul=document.getElementById(`lul-${si}-${ri}`);if(um)um.textContent=fmt(u.m);if(ul)ul.textContent=fmt(u.l);
+  Q.updateTotals();};
+Q.delPt=function(si,ri,k){const r=Q.editing.doc.sections[si].rows[ri];(r.points=r.points||lotPts(r)).splice(k,1);Q.markDirty();Q.renderEditor();};
 Q.markDirty=function(){if(Q.editing){Q.editing.dirty=true;try{Draft.save&&Draft.save();}catch(e){}}};
 const TERM_LABELS=[['','— (tanpa judul)'],['Franco','Franco'],['Payment Terms','Payment'],['Delivery Time','Delivery'],['Quotation Validity','Validity'],['Warranty','Warranty'],['VAT','VAT'],['Provisions','Provisions']];
 Q.termLabel=function(ti,v){const t=Q.editing.doc.terms[ti];if(v==='__other'){t._other=true;if(TERM_LABELS.some(o=>o[0]===t.label))t.label='';}else{delete t._other;t.label=v;}Q.markDirty();Q.renderEditor();};
-Q.addPoint=function(si,ri){const r=Q.editing.doc.sections[si].rows[ri];(r.details=r.details||[]).push('');Q.markDirty();Q.renderEditor();
+Q.addPoint=function(si,ri){const r=Q.editing.doc.sections[si].rows[ri];(r.points=r.points||lotPts(r)).push({text:''});Q.markDirty();Q.renderEditor();
   setTimeout(()=>{const els=document.querySelectorAll(`.sec:nth-of-type(${si+1}) .pts`);},0);};
 Q.setKind=function(si,ri,k){
   const rows=Q.editing.doc.sections[si].rows,r=rows[ri];
   if(k==='heading'){if(r.type==='heading')return;
-    if((r.pn||r.brand||n0(r.up_mat)||n0(r.up_lab)||(r.details||[]).some(x=>x))&&!confirm('Ubah jadi Judul kecil? Harga, P/N, Brand dan poin rincian baris ini akan dihapus.')){Q.renderEditor();return;}
+    if((r.pn||r.brand||n0(r.up_mat)||n0(r.up_lab)||(r.details||[]).some(x=>x)||(r.points||[]).some(p=>p.text||ptPriced(p)))&&!confirm('Ubah jadi Judul kecil? Harga, P/N, Brand dan poin rincian baris ini akan dihapus.')){Q.renderEditor();return;}
     rows[ri]={type:'heading',text:r.desc||''};}
   else{let it=r.type==='heading'?Object.assign(blankItem(),{desc:r.text||''}):r;
     if(k==='lot'){it.kind='lot';delete it.disc_mat;delete it.disc_lab;if((!it.unit||it.unit==='Ea')&&(n0(it.qty)<=1)){it.qty=1;it.unit='Lot';}
-      if(!(it.details||[]).length)it.details=[''];}
-    else{delete it.kind;}
+      if(!it.points){it.points=(it.details||[]).filter(x=>x).map(t=>({text:t}));it.details=[];}if(!it.points.length)it.points=[{text:''}];}
+    else{if(it.kind==='lot'&&it.points){if(lotPriced(it)){const u=lotUnit(it);it.up_mat=u.m;it.up_lab=u.l;}it.details=it.points.map(p=>p.text||'').filter(x=>x);delete it.points;delete it.lot_print;}delete it.kind;}
     rows[ri]=it;}
   Q.renum();Q.markDirty();Q.renderEditor();
 };
@@ -1177,7 +1217,14 @@ Q.printHtml=function(d,number,status){
     if(s.title)body+=`<tr class="sec"><td class="c">${esc(s.roman||ROMAN[si]||'')}</td><td colspan="9"><b>${esc(s.title)}</b></td></tr>`;
     s.rows.forEach((r,ri)=>{
       if(r.type==='heading'){const inb=Q._inLump(s.rows,ri,cov);body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td>${inb?(legacy?'<td></td><td></td>':''):'<td></td><td></td><td></td><td></td>'}</tr>`;return;}
-      const det=(r.details||[]).filter(x=>x!=='').map(x=>`<div class="det">${esc(x)}</div>`).join('')+(discLabel(r)?`<div class="det disc">${esc(discLabel(r))}</div>`:'');
+      if(r.kind==='lot'&&r.lot_print==='detail'&&lotPriced(r)){ // Lumpsum dicetak rinci per poin
+        body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}</td><td></td><td></td><td class="c">${n0(r.qty)!==1&&r.qty!==''&&r.qty!=null?esc(r.qty):''}</td><td class="c">${n0(r.qty)!==1&&r.qty!==''&&r.qty!=null?esc(r.unit):''}</td><td></td><td></td><td></td><td></td></tr>`;
+        lotPts(r).forEach(pt=>{if(!pt.text&&!ptPriced(pt))return;const pr=n0(pt.up_mat)||n0(pt.up_lab);const q=ptQty(pt);
+          body+=pr?`<tr class="ptrow"><td></td><td><div class="det">${esc(pt.text)}</div></td><td></td><td></td><td class="c">${esc(q)}</td><td class="c">${esc(pt.unit||'')}</td><td class="r">${money(n0(pt.up_mat))}</td><td class="r">${money(n0(pt.up_lab))}</td><td class="r">${money(q*n0(pt.up_mat))}</td><td class="r">${money(q*n0(pt.up_lab))}</td></tr>`
+                  :`<tr class="ptrow"><td></td><td><div class="det">${esc(pt.text)}</div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;});
+        return;}
+      const detSrc=r.kind==='lot'?lotPts(r).map(p=>p.text||''):(r.details||[]);
+      const det=detSrc.filter(x=>x!=='').map(x=>`<div class="det">${esc(x)}</div>`).join('')+(discLabel(r)?`<div class="det disc">${esc(discLabel(r))}</div>`:'');
       let amt='';
       if(cov.has(ri))amt='';
       else if(r.lump){const span=Q._lumpRows(s.rows,ri),lt=lumpTotal(s.rows,ri,legacy);amt=`<td class="r lump" rowspan="${span}">${money(lt.m)}</td><td class="r lump" rowspan="${span}">${money(lt.l)}</td>`;}
@@ -1186,7 +1233,7 @@ Q.printHtml=function(d,number,status){
       let up;
       if(!legacy&&cov.has(ri))up='';
       else if(!legacy&&r.lump){const span=Q._lumpRows(s.rows,ri);up=`<td rowspan="${span}"></td><td rowspan="${span}"></td>`;}
-      else up=`<td class="r">${money(r.up_mat)}</td><td class="r">${money(r.up_lab)}</td>`;
+      else{const u=r.kind==='lot'?lotUnit(r):{m:r.up_mat,l:r.up_lab};up=`<td class="r">${money(u.m)}</td><td class="r">${money(u.l)}</td>`;}
       body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}${det}</td><td class="c">${r.kind==='lot'?'':esc(r.pn)}</td><td class="c">${r.kind==='lot'?'':esc(r.brand)}</td><td class="c">${r.qty||r.qty===0?esc(r.qty):''}</td><td class="c">${esc(r.unit)}</td>${up}${amt}</tr>`;
     });
     if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
