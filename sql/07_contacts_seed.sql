@@ -1,0 +1,29 @@
+-- Data awal Kontak (Supplier/Subcon proyek Watermist TDT + Tekasi, dan Customer dari quotation)
+-- Aman dijalankan ulang: nama yang sudah ada dilewati.
+insert into public.siakun_contacts(name,types,tax_status,npwp,address,pics,bank_name,bank_account,bank_holder,top,notes,created_by,updated_by) values
+('Arene Services Pte Ltd',array['Supplier'],'','','No. 1 Tampines North Drive 1, #2-18 T-Space Building, Singapore 528559','[{"name": "Mrs. Radin Siti Hariyani", "title": "", "phone": "+65 9747 9552", "email": ""}]'::jsonb,'','','','Back to back','Perusahaan Singapura — GST No. 201202149G (tidak punya NPWP Indonesia).','seed','seed'),
+('PT Sumber Karya Kasih',array['Supplier'],'PKP','0849681739416000','Signature Park Grande Unit M06, Jl. MT Haryono Kav. 20, Kel. Cawang, Kec. Kramat Jati, Jakarta Timur 13630','[{"name": "Ibu Priskiana Tri Astuti", "title": "", "phone": "+62 813-8118-6274", "email": "sales@sumberkaryakasih.com"}]'::jsonb,'BCA','1980988887','PT. Sumber Karya Kasih','50% DP, 50% Material On Site','BCA cabang Daan Mogot. Email admin: admin@sumberkaryakasih.com, telp 021-38831011.','seed','seed'),
+('PT Graha Anugrah Elektrindo',array['Supplier'],'PKP','0019346733046000','Komplek Harco Mangga Dua Plaza Blok K No. 1, Jl. Mangga Dua Raya, Sawah Besar, Jakarta Pusat 10730','[{"name": "Bapak Ritchie", "title": "", "phone": "021-600 1212", "email": "sales.notifier@graha-pt.co.id"}, {"name": "Bu Adhe", "title": "Pembayaran / invoice", "phone": "", "email": ""}]'::jsonb,'BCA','693-026-8681','PT. Graha Anugrah Elektrindo','','Rekening lain: Bank Mandiri 120-00-121268-22. Fax 021-600 1222. No. telp Pak Ritchie = telp kantor.','seed','seed'),
+('PT Azfidh Pujhafizh Mulia',array['Supplier'],'PKP','0617087549004000','Jl. Logam 2, Komplek PIK Blok A No. 88, Penggilingan, Cakung, Jakarta Timur 13940','[{"name": "Bapak Abdul Azis", "title": "", "phone": "0858 1150 9968 / 0812 908 3081", "email": "azfidh.pm@gmail.com"}]'::jsonb,'Mandiri','1660004052825','PT. Azfidh Pujhafizh Mulia','','Workshop: Blok A No. 114-115, 88-89. Telp kantor 021 4682 0890, HP lain 0821 2493 3912.','seed','seed'),
+('Ladang Engineering',array['Supplier'],'Non-PKP','','Gedung Harco Glodok Lt. 5 A32, Jakarta','[{"name": "Bapak Kukuh Nurrachman R.", "title": "", "phone": "0815-5833-8383 / 0878-4751-7238", "email": "nurrachmankukuh@gmail.com"}]'::jsonb,'BCA','5885016291','Kukuh Nurrachman R','','Ada Surat Pernyataan Non-PKP.','seed','seed'),
+('PT Jaya Sukses Utama',array['Supplier'],'PKP','0312996150413000','Green Sedayu Bizpark DM16/77, Jl. Daan Mogot KM18, Kalideres, Jakarta Barat 11840','[{"name": "Ibu Dina", "title": "", "phone": "0811-1052-1393", "email": "dina.jsu25@gmail.com"}]'::jsonb,'BCA','7010334777','PT. Jaya Sukses Utama','','BCA cabang Metro Permata. Telp kantor 021 54317464 / 54317790.','seed','seed'),
+('PT Aryaguna Prima Jaya',array['Supplier'],'PKP','0752851832047000','Jl. Pluit Karang Utara Blok H1S No. 92, Jakarta Utara 14450','[{"name": "Bapak Jimmy", "title": "", "phone": "", "email": ""}]'::jsonb,'BCA','6370-336-880','PT. Aryaguna Prima Jaya','Cash','BCA KCP Muara Karang 2. Rekening lain: Bank Mandiri (Cab. Pantai Indah Selatan) 168-000-150-2887. Alamat di faktur pajak: Jl. Pantai Indah Selatan I Blok DB No. 10, Kapuk Muara, Penjaringan, Jakarta Utara 14460.','seed','seed'),
+('PT Pancaran Gemilang Solusindo',array['Supplier'],'PKP','0434817250453000','Puri Bintaro PB 43 No. 8, Bintaro Jaya Sektor 9, Sawah Baru, Ciputat, Tangerang Selatan, Banten 15413','[{"name": "Bapak Ali", "title": "", "phone": "0811-1056-8007", "email": "sales@pancaran.id"}]'::jsonb,'BCA','006.968.7999','PT Pancaran Gemilang Solusindo','','BCA cabang SCBD.','seed','seed'),
+('Muhadi',array['Subcon'],'Non-PKP','0963009865124000','Jl. Amal Luhur No. 84 Lk. VIII, Kel. Dwi Kora, Kec. Medan Helvetia, Kota Medan','[{"name": "Bapak Muhadi", "title": "", "phone": "082272690333", "email": ""}, {"name": "Bebi Chandra", "title": "Pengawas / Mandor", "phone": "082186962237", "email": ""}]'::jsonb,'Jago','103489285148','Muhadi','','Subcon perorangan (labour instalasi). Tidak dikenakan PPN; PPh 21 dipotong AMS.','seed','seed'),
+('PT Teknologi Asia Internusa',array['Supplier'],'PKP','0137709473017000','Menara 165 Lt. 14 Unit E, Jl. TB Simatupang Kav. 1, Cilandak Timur, Pasar Minggu, Jakarta Selatan 12560','[{"name": "Ms. Miki", "title": "", "phone": "083875913261", "email": ""}]'::jsonb,'BCA','0688818811','Teknologi Asia Internusa','Cash','Tekasi. No. rekening dibaca dari bukti transfer BSI 16 Nov 2026 (scan).','seed','seed'),
+('Ratu Safety',array['Supplier'],'','','Glodok, Jakarta','[]'::jsonb,'','','','Cash','Toko APD.','seed','seed'),
+('Maxi Print',array['Supplier'],'','','','[]'::jsonb,'','','','','Beli lewat Tokopedia (stiker).','seed','seed')
+on conflict ((lower(btrim(name)))) do nothing;
+
+-- Customer: satu kontak per nama customer di quotation, PIC = Attn dari quotation terbaru
+insert into public.siakun_contacts(name,types,pics,created_by,updated_by)
+select distinct on (lower(btrim(q.customer))) btrim(q.customer), array['Customer'],
+  case when coalesce(btrim(q.data->>'attn'),'') in ('','-') then '[]'::jsonb
+       else jsonb_build_array(jsonb_build_object('name',btrim(q.data->>'attn'),'title','','phone','','email','')) end,
+  'seed','seed'
+from public.siakun_quotations q
+where btrim(coalesce(q.customer,''))<>''
+order by lower(btrim(q.customer)), q.doc_date desc, q.rev desc
+on conflict ((lower(btrim(name)))) do nothing;
+
+select name, types, tax_status, npwp<>'' npwp, address<>'' alamat, jsonb_array_length(pics) pic, bank_account<>'' rek, top from public.siakun_contacts order by types[1], name;
