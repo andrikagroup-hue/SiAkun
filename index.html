@@ -89,7 +89,24 @@ textarea.inp{resize:vertical;min-height:40px;line-height:1.45}
 .stat .v{font-size:20px;font-weight:800;margin-top:4px;color:var(--ink)}
 table.list{width:100%;border-collapse:collapse;background:#fff}
 table.list th{text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--bdr);background:#f8fafc}
-table.list td{padding:11px 12px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+table.list{table-layout:fixed}
+table.list th:nth-child(1){width:280px}table.list th:nth-child(2){width:120px}table.list th:nth-child(4){width:160px;text-align:right}table.list th:nth-child(5){width:110px}table.list th:nth-child(6){width:150px}
+table.list td{padding:0 12px;height:58px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+table.list td.dt{white-space:nowrap}
+table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
+table.list .cust .c1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+table.list tr.revtog td{height:auto;padding:4px 12px 8px;background:#fff}
+.revbtn{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
+.revbtn:hover{color:var(--pri);background:var(--pri-soft)}
+.actbtn{height:32px;padding:0 10px;border:1px solid var(--bdr);background:#fff;border-radius:8px;font:inherit;font-size:12.5px;font-weight:600;color:#334155;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.actbtn:hover{background:#f1f5f9}
+@media(max-width:820px){.actbtn[style*=hidden]{display:none}}.actbtn .car{font-size:10px;color:var(--muted)}
+.actmenu{position:fixed;z-index:60;min-width:220px;background:#fff;border:1px solid var(--bdr);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:6px}
+.am-it{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:8px 10px;border-radius:7px;font:inherit;font-size:13px;color:#1e293b;cursor:pointer;text-align:left}
+.am-it svg{width:16px;height:16px;flex:none;color:#64748b}.am-it:hover{background:#f1f5f9}
+.am-it.danger,.am-it.danger svg{color:var(--danger)}.am-it.danger:hover{background:#fef2f2}
+.am-sep{height:1px;background:var(--bdr);margin:5px 4px}
 table.list tr.sub td{background:#fafafa;color:#64748b;font-size:13px}
 table.list .num{font-weight:700;color:var(--ink);white-space:nowrap}
 table.list .r{text-align:right;white-space:nowrap}
@@ -98,7 +115,7 @@ table.list .r{text-align:right;white-space:nowrap}
 .st-Menang{background:#dcfce7;color:#15803d}.st-Kalah{background:#fee2e2;color:#b91c1c}
 .st-Batal{background:#f3f4f6;color:#6b7280;text-decoration:line-through}.st-Direvisi{background:#fef3c7;color:#92400e}
 .rev{font-size:10.5px;background:#fff7ed;color:var(--orange);border:1px solid #fed7aa;padding:1px 6px;border-radius:5px;margin-left:6px;font-weight:700}
-.acts{display:flex;gap:4px;flex-wrap:nowrap;justify-content:flex-end}
+.acts{display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end;align-items:center}
 .icb{position:relative;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr);background:#fff;border-radius:8px;cursor:pointer;color:#475569;padding:0;transition:background .15s,color .15s,border-color .15s}
 .icb svg{width:16px;height:16px}
 .icb:hover{background:#f1f5f9;color:var(--ink)}
@@ -184,7 +201,7 @@ table.list .r{text-align:right;white-space:nowrap}
   .bnav .bi.active{color:var(--pri)}.bnav .bi.soon{opacity:.4}
   table.list thead{display:none}
   table.list tr{display:block;border-bottom:1px solid var(--bdr);padding:10px 4px}
-  table.list td{display:block;border:0;padding:3px 8px}
+  table.list{table-layout:auto}table.list td{display:block;border:0;padding:3px 8px;height:auto}table.list .cust .c1,table.list .cust .c2{white-space:normal}table.list tr.revtog{padding:0 4px 6px}
   table.list td.r{text-align:left}
   table.list td[data-l]:before{content:attr(data-l)": ";color:var(--muted);font-size:12px}
   .acts{justify-content:flex-start;margin-top:6px}
@@ -541,8 +558,9 @@ Q.renderList=function(){
   </div>
   <div class="card" style="padding:0;overflow:hidden">
   ${list.length?`<table class="list"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Customer / Perihal</th><th class="r">Grand Total</th><th>Status</th><th></th></tr></thead><tbody>
-  ${list.map(g=>{const r=g[0];const k=r.year+'-'+r.base_no;return Q.rowHtml(r,false)+
-    g.slice(1).map(x=>Q.rowHtml(x,true)).join('');}).join('')}
+  ${list.map(g=>{const r=g[0];const k=r.year+'-'+r.base_no;const old=g.slice(1);
+    const open=Q.open[k]||(f&&old.some(x=>(x.number+' '+x.customer+' '+x.subject).toLowerCase().includes(f))&&!r.number.toLowerCase().includes(f));
+    return Q.rowHtml(r,false)+(old.length?`<tr class="revtog"><td colspan="6"><button class="revbtn" onclick="Q.open['${k}']=!${open?'true':'false'};Q.renderList()">${open?'▾':'▸'} ${old.length} revisi sebelumnya</button></td></tr>`+(open?old.map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
   </tbody></table>`:`<div class="empty">${Q.rows.length?'Tidak ada yang cocok dengan pencarian.':'Belum ada quotation. Klik <b>＋ Buat Quotation</b>.'}</div>`}
   </div>`;
 };
@@ -562,26 +580,50 @@ const ICON={
   copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
 };
 const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
-Q.rowHtml=function(r,sub){
-  const id=r.id,b=[icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)];
-  if(r.status==='Draft'){b.push(icBtn('edit','Edit',`Q.edit('${id}')`),icBtn('send','Share ke klien',`Q.sendStart('${id}')`,'blue'),
-    r.rev?icBtn('undo','Batalkan Revisi',`Q.remove('${id}')`,'red'):icBtn('trash','Hapus',`Q.remove('${id}')`,'red'));}
-  else if(r.status!=='Direvisi'){
-    b.push(icBtn('rev','Buat Revisi',`Q.revise('${id}')`));
-    if(r.status==='Terkirim')b.push(icBtn('win','Menang',`Q.setStatus('${id}','Menang')`,'green'),icBtn('lose','Kalah',`Q.setStatus('${id}','Kalah')`,'orange'));
-    if(r.status==='Terkirim'&&['Admin','Director'].includes(USER?.role))b.push(icBtn('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`));
-    if(['Menang','Kalah','Batal'].includes(r.status)&&['Admin','Director'].includes(USER?.role))b.push(icBtn('undo','Kembalikan ke Terkirim (salah klik)',`Q.setStatus('${id}','Terkirim')`));
-    if(r.status!=='Batal')b.push(icBtn('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,'red'));
+// Daftar aksi per baris (sesuai status). danger:true = merah & paling bawah
+Q.rowActions=function(r,sub){
+  const id=r.id,A=[],admin=['Admin','Director'].includes(USER?.role);
+  const add=(ic,label,js,danger)=>A.push({ic,label,js,danger:!!danger});
+  if(r.status==='Draft'){
+    add('edit','Edit',`Q.edit('${id}')`);
+    add('send','Kirim / Share ke klien',`Q.sendStart('${id}')`);
+    if(!r.rev&&admin&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))add('swap','Tukar nomor dengan draft lain',`Q.swapNo('${id}')`);
+    if(!sub)add('copy','Salin jadi quotation baru',`Q.copy('${id}')`);
+    r.rev?add('undo','Batalkan revisi',`Q.remove('${id}')`,1):add('trash','Hapus draft',`Q.remove('${id}')`,1);
+  }else if(r.status!=='Direvisi'){
+    add('rev','Buat revisi',`Q.revise('${id}')`);
+    if(r.status==='Terkirim'){add('win','Tandai Menang',`Q.setStatus('${id}','Menang')`);add('lose','Tandai Kalah',`Q.setStatus('${id}','Kalah')`);}
+    if(r.status==='Terkirim'&&admin)add('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`);
+    if(['Menang','Kalah','Batal'].includes(r.status)&&admin)add('undo','Kembalikan ke Terkirim',`Q.setStatus('${id}','Terkirim')`);
+    if(!sub)add('copy','Salin jadi quotation baru',`Q.copy('${id}')`);
+    if(r.status!=='Batal')add('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,1);
   }
-  if(r.status==='Draft'&&!r.rev&&['Admin','Director'].includes(USER?.role)&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))b.splice(b.length-1,0,icBtn('swap','Tukar nomor dengan draft lain',`Q.swapNo('${id}')`));
-  if(!sub)b.push(icBtn('copy','Salin jadi quotation baru',`Q.copy('${id}')`));
+  return A.filter(a=>!a.danger).concat(A.filter(a=>a.danger));
+};
+const svgI=ic=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg>`;
+Q.menu=function(btn,id,sub){
+  const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===id)return;}
+  const r=Q.byId(id),acts=Q.rowActions(r,sub);if(!acts.length)return;
+  const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id=id;
+  let html='',sep=false;
+  acts.forEach(a=>{if(a.danger&&!sep&&html){html+='<div class="am-sep"></div>';sep=true;}
+    html+=`<button class="am-it${a.danger?' danger':''}" onclick="document.getElementById('actmenu')?.remove();${a.js}">${svgI(a.ic)}<span>${esc(a.label)}</span></button>`;});
+  m.innerHTML=html;document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
+  const top=(b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6;
+  m.style.top=top+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
+  setTimeout(()=>{const close=e=>{if(e.type==='keydown'&&e.key!=='Escape')return;if(e.type==='mousedown'&&m.contains(e.target))return;m.remove();['mousedown','keydown'].forEach(t=>document.removeEventListener(t,close));removeEventListener('scroll',close,true);removeEventListener('resize',close);};
+    ['mousedown','keydown'].forEach(t=>document.addEventListener(t,close));addEventListener('scroll',close,true);addEventListener('resize',close);},0);
+};
+Q.rowHtml=function(r,sub){
+  const id=r.id,has=Q.rowActions(r,sub).length;
   return`<tr class="${sub?'sub':''}">
     <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
-    <td data-l="Tanggal">${fmtDate(r.doc_date)}</td>
-    <td><div style="font-weight:600">${esc(r.customer)}</div><div class="hint">${esc(r.subject)}</div></td>
-    <td class="r" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
-    <td><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
-    <td><div class="acts">${b.join('')}</div></td></tr>`;
+    <td class="dt" data-l="Tanggal">${fmtDate(r.doc_date)}</td>
+    <td class="cust"><div class="c1" title="${esc(r.customer)}">${esc(r.customer)}</div><div class="hint c2" title="${esc(r.subject)}">${esc(r.subject)}</div></td>
+    <td class="r amt" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
+    <td class="stc"><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
+    <td class="actc"><div class="acts">${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
