@@ -12,9 +12,13 @@ function get(string $url): ?string {
   $r = curl_exec($ch); $c = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
   return ($c === 200 && $r !== false) ? $r : null;
 }
-$info = get("https://api.github.com/repos/$repo/commits/$branch");
-if ($info === null) { echo "github tidak bisa dihubungi\n"; exit(1); }
-$sha = json_decode($info, true)['sha'] ?? ''; if (!preg_match('/^[0-9a-f]{40}$/', $sha)) exit(1);
+// Commit terbaru: lewat git smart-HTTP (tidak kena batas API GitHub yang dibagi dengan pengguna lain di IP hosting).
+// Cadangan: API GitHub.
+$sha = '';
+$refs = get("https://github.com/$repo.git/info/refs?service=git-upload-pack");
+if ($refs && preg_match('/([0-9a-f]{40}) refs\/heads\/' . preg_quote($branch, '/') . '\n/', $refs, $m)) $sha = $m[1];
+if ($sha === '') { $info = get("https://api.github.com/repos/$repo/commits/$branch"); if ($info) $sha = json_decode($info, true)['sha'] ?? ''; }
+if (!preg_match('/^[0-9a-f]{40}$/', $sha)) { file_put_contents(__DIR__ . '/deploy.log', date('c') . " cannot read latest commit\n", FILE_APPEND); exit(1); }
 $state = __DIR__ . '/deploy.sha';
 if (is_file($state) && trim(file_get_contents($state)) === $sha && !in_array('--force', $argv ?? [], true)) exit(0);
 $files = ['index.html' => 'index.html', 'server/api.php' => 'api.php', 'server/backup-latest.php' => 'backup-latest.php', 'server/htaccess.txt' => '.htaccess',
