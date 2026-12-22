@@ -72,7 +72,9 @@ function do_import(array $src, array $T): array {
 }
 
 if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__) {
-  $src = isset($argv[1]) ? json_decode(file_get_contents($argv[1]), true) : fetch_export();
+  $fresh = in_array('--fresh', $argv, true); $file = null; foreach (array_slice($argv, 1) as $x) if ($x !== '--fresh') $file = $x;
+  $src = $file ? json_decode(file_get_contents($file), true) : fetch_export();
+  if ($fresh) { db()->exec('SET FOREIGN_KEY_CHECKS=0'); foreach (array_keys($T) as $t) db()->exec("DELETE FROM `$t`"); db()->exec('SET FOREIGN_KEY_CHECKS=1'); echo "data lama di MySQL dikosongkan, import ulang dari Supabase\n"; }
   $res = tx(fn() => do_import($src, $T));
   foreach (['siakun_audit_logs' => 'log_id', 'siakun_migration_backups' => 'backup_id'] as $t => $k) { $m = (int)val("SELECT COALESCE(MAX(`$k`),0)+1 FROM `$t`"); db()->exec("ALTER TABLE `$t` AUTO_INCREMENT=$m"); }
   $ok = true; foreach ($res as $t => $c) { if ($c['supabase'] !== $c['mysql']) $ok = false; printf("%-34s supabase=%-5d mysql=%-5d %s\n", $t, $c['supabase'], $c['mysql'], $c['supabase'] === $c['mysql'] ? 'OK' : 'BEDA'); }
