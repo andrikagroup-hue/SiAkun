@@ -3,7 +3,7 @@
 // Butuh di config.php: supabase_url, supabase_key, export_secret.
 declare(strict_types=1);
 putenv('SIAKUN_API_RUN=');
-require getenv('SIAKUN_API_FILE') ?: (is_file(__DIR__ . '/api.php') ? __DIR__ . '/api.php' : dirname(__DIR__) . '/siakun_app/api.php');
+require_once getenv('SIAKUN_API_FILE') ?: (is_file(__DIR__ . '/api.php') ? __DIR__ . '/api.php' : dirname(__DIR__) . '/siakun_app/api.php');
 
 $T = [ // tabel => [kolom => tipe]   t=timestamp, j=json, b=bool, x=apa adanya
   'siakun_app_users' => ['username' => 'x', 'user_id' => 'x', 'password_hash' => 'x', 'role' => 'x', 'name' => 'x', 'is_active' => 'b', 'must_change_password' => 'b', 'created_at' => 't', 'updated_at' => 't', 'google_email' => 'x', 'google_auth_user_id' => 'x', 'google_linked_at' => 't', 'email' => 'x', 'registration_method' => 'x', 'self_registered_at' => 't'],
@@ -29,6 +29,7 @@ $T = [ // tabel => [kolom => tipe]   t=timestamp, j=json, b=bool, x=apa adanya
 function ts($v): ?string { if ($v === null || $v === '') return null; return (new DateTimeImmutable($v))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u'); }
 
 function fetch_export(): array {
+  if (getenv('SIAKUN_EXPORT_FILE')) return json_decode(file_get_contents(getenv('SIAKUN_EXPORT_FILE')), true);
   $c = cfg();
   $ch = curl_init(rtrim($c['supabase_url'], '/') . '/rest/v1/rpc/siakun_export_all');
   curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120,

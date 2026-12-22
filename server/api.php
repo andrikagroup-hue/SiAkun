@@ -38,7 +38,7 @@ function db(): PDO {
 function q(string $sql, array $p = []): PDOStatement { $s = db()->prepare($sql); $s->execute($p); return $s; }
 function one(string $sql, array $p = []): ?array { $r = q($sql, $p)->fetch(); return $r === false ? null : $r; }
 function val(string $sql, array $p = []) { $r = q($sql, $p)->fetchColumn(); return $r === false ? null : $r; }
-function tx(callable $f) { $d = db(); $d->beginTransaction(); try { $r = $f(); $d->commit(); return $r; } catch (Throwable $e) { if ($d->inTransaction()) $d->rollBack(); throw $e; } }
+function tx(callable $f) { $d = db(); if ($d->inTransaction()) return $f(); $d->beginTransaction(); try { $r = $f(); $d->commit(); return $r; } catch (Throwable $e) { if ($d->inTransaction()) $d->rollBack(); throw $e; } }
 
 // ---------- helpers waktu (server Supabase memakai UTC) ----------
 function now6(): string { return (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d H:i:s.u'); }
