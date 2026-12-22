@@ -1,20 +1,21 @@
-# SiAkun — hanya file aplikasi yang boleh dibuka
+# SiAkun — hanya file aplikasi yang boleh dibuka dari internet
 Options -Indexes
 DirectoryIndex index.html
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteCond %{HTTPS} !=on
+RewriteCond %{REQUEST_URI} !^/\.well-known/
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 </IfModule>
-<FilesMatch "^(?!(index\.html|api\.php|backup-latest\.php|favicon\.ico|ams-logo\.png|ams-footer\.png)$).*$">
+<FilesMatch "^(?!(index\.html|api\.php|backup-latest\.php|favicon\.ico|ams-logo\.png|ams-footer\.png)$).+$">
   Require all denied
 </FilesMatch>
-<FilesMatch "^$">
+# sertifikat SSL (AutoSSL) tetap boleh lewat
+<If "%{REQUEST_URI} =~ m#^/\.well-known/#">
   Require all granted
-</FilesMatch>
+</If>
 <IfModule mod_headers.c>
 Header always set X-Content-Type-Options "nosniff"
 Header always set X-Frame-Options "SAMEORIGIN"
 Header always set Referrer-Policy "same-origin"
-Header always set Strict-Transport-Security "max-age=31536000"
 </IfModule>
