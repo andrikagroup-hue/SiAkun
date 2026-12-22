@@ -855,7 +855,7 @@ Q.renderEditor=function(){
             <button class="btn btn-sm" onclick="Q.bulkDisc()">Apply to all items</button></div>`:''}
         </div></div>
         <div class="dpstep"><div class="dpn">2</div><div style="flex:1">
-          <div class="dpt">PPN</div>
+          <div class="dpt">VAT</div>
           <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.set('vat',this.value)">
             <option value="exclude" ${d.vat!=='include'?'selected':''}>Excluding VAT</option>
             <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'VAT 11% (old method)':'Add VAT 12% (tax base 11/12, Coretax)'}</option></select></div>
