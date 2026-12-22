@@ -340,19 +340,20 @@ const SALES=[{code:'RS',name:"Siti Sa'diah Azzahra (Ratu)",title:'Business Devel
              {code:'JD',name:'Juan Daniel',title:'Exclusive Marketing',phone:''}];
 const ROMAN=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
 const STATUSES=['Draft','Terkirim','Menang','Kalah','Batal','Direvisi'];
+const ST_EN={Draft:'Draft',Terkirim:'Sent',Menang:'Won',Kalah:'Lost',Batal:'Cancelled',Direvisi:'Revised'};const stLabel=s=>ST_EN[s]||s;
 const MENU=[
-  {h:'PENJUALAN'},
+  {h:'SALES'},
   {id:'quotation',ic:'📑',t:'Quotation'},
-  {id:'invoice',ic:'🧾',t:'Invoice & Pembayaran',soon:1},
-  {h:'KEUANGAN'},
-  {id:'kas',ic:'🏦',t:'Kas & Bank',soon:1},
-  {id:'coa',ic:'📒',t:'Daftar Akun (CoA)',soon:1},
-  {id:'laporan',ic:'📊',t:'Laporan',soon:1},
-  {h:'ASET & DATA'},
-  {id:'inventaris',ic:'🏷️',t:'Inventaris',soon:1},
-  {id:'aset',ic:'🏢',t:'Aset Tetap',soon:1},
-  {id:'kontak',ic:'👥',t:'Kontak'},
-  {id:'produk',ic:'📦',t:'Produk',soon:1},
+  {id:'invoice',ic:'🧾',t:'Invoices & Payments',soon:1},
+  {h:'FINANCE'},
+  {id:'kas',ic:'🏦',t:'Cash & Bank',soon:1},
+  {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA',soon:1},
+  {id:'laporan',ic:'📊',t:'Reports',soon:1},
+  {h:'ASSETS & DATA'},
+  {id:'inventaris',ic:'🏷️',t:'Inventory',soon:1},
+  {id:'aset',ic:'🏢',t:'Fixed Assets',soon:1},
+  {id:'kontak',ic:'👥',t:'Contacts'},
+  {id:'produk',ic:'📦',t:'Products',soon:1},
 ];
 
 // =====================================================================
@@ -365,7 +366,7 @@ const fmt=v=>new Intl.NumberFormat('id-ID',{minimumFractionDigits:0,maximumFract
 const idr=v=>n0(v)?'IDR '+new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n0(v)):'IDR -';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const fmtDateLong=s=>{if(!s)return'';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).replace(/^(\w+) /,'$1, ');};
-const fmtDate=s=>{if(!s)return'';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'});};
+const fmtDate=s=>{if(!s)return'';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});};
 const clone=o=>JSON.parse(JSON.stringify(o));
 // Simpan sementara isian quotation di browser supaya tidak hilang (sesi habis, tab tertutup, dll.)
 const DRAFT_KEY='siakun_q_draft_v2';
@@ -390,6 +391,28 @@ function storeSession(tok,user){
   else{sessionStorage.setItem(AUTH_TOKEN_KEY,tok);sessionStorage.setItem(SESSION_KEY,JSON.stringify(user));}
 }
 function clearSession(){[AUTH_TOKEN_KEY,SESSION_KEY].forEach(k=>sessionStorage.removeItem(k));[TRUSTED_AUTH_TOKEN_KEY,TRUSTED_SESSION_KEY].forEach(k=>localStorage.removeItem(k));}
+// Pesan error dari server (bahasa Indonesia) diterjemahkan ke bahasa Inggris untuk tampilan
+const ERR_EN=[
+  [/^Quotation tidak ditemukan$/,'Quotation not found'],
+  [/^Quotation (.+) sudah (.+), tidak bisa diubah\. Buat revisi\.$/,(m,a,b)=>`Quotation ${a} is already ${stLabel(b)} and cannot be changed. Create a revision.`],
+  [/^Status tidak valid$/,'Invalid status'],
+  [/^Quotation ini sudah digantikan revisi berikutnya$/,'This quotation has been replaced by a newer revision'],
+  [/^Hanya Admin yang bisa membuka kembali ke Draft$/,'Only an Admin can reopen as Draft'],
+  [/^Masih Draft — langsung edit saja, tidak perlu revisi$/,'Still a Draft — edit it directly, no revision needed'],
+  [/^Hanya Draft yang boleh dihapus$/,'Only drafts can be deleted'],
+  [/^Kode sales harus huruf saja.*$/,'Sales code must be letters only (1-5), e.g. RS, FH, AA'],
+  [/^Gambar TTD terlalu besar$/,'Signature image is too large'],
+  [/^Pengaturan tidak dikenal$/,'Unknown setting'],
+  [/^Gambar terlalu besar$/,'Image is too large'],
+  [/^Nama kontak wajib diisi$/,'Contact name is required'],
+  [/^Pilih minimal satu jenis kontak$/,'Select at least one contact type'],
+  [/^Status pajak tidak valid$/,'Invalid tax status'],
+  [/^NPWP wajib diisi untuk PKP$/,'NPWP is required for PKP'],
+  [/^Kontak dengan nama "(.+)" sudah ada$/,(m,a)=>`A contact named "${a}" already exists`],
+  [/^Kontak tidak ditemukan$/,'Contact not found'],
+  [/^Kontak ini tidak bisa dihapus karena dipakai di quotation: (.+)$/,(m,a)=>`This contact cannot be deleted because it is used in quotation: ${a}`],
+];
+function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))return m.replace(re,to);}return m;}
 async function rpc(fn,body,opt={}){
   const ctrl=new AbortController();const tm=setTimeout(()=>ctrl.abort(),opt.timeout||15000);
   try{
@@ -397,12 +420,12 @@ async function rpc(fn,body,opt={}){
       headers:{'Content-Type':'application/json',apikey:SUPA_KEY,Authorization:'Bearer '+(opt.bearer||SUPA_KEY)},body:JSON.stringify(body||{})});
     const raw=await res.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
     if(!res.ok){
-      const msg=(data&&data.message)||raw||('HTTP '+res.status);
-      if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Sesi kamu sudah habis. Silakan login lagi.\n\nTenang, isian yang sedang kamu kerjakan sudah tersimpan sementara di browser ini. Setelah login, klik "Lanjutkan".');location.reload();}
+      const msg=trErr((data&&data.message)||raw||('HTTP '+res.status));
+      if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Your session has expired. Please log in again.\n\nYour unsaved work is kept in this browser. After logging in, click "Continue".');location.reload();}
       throw new Error(msg);
     }
     return data;
-  }catch(e){if(e.name==='AbortError')throw new Error('Server tidak merespons. Cek koneksi internet lalu coba lagi.');throw e;}
+  }catch(e){if(e.name==='AbortError')throw new Error('The server is not responding. Check your internet connection and try again.');throw e;}
   finally{clearTimeout(tm);}
 }
 const api={
@@ -428,13 +451,13 @@ function showLoginError(m){const e=$('#lg-err');e.textContent=m;e.classList.remo
 async function doLogin(){
   const u=$('#lg-user').value.trim().toLowerCase(),p=$('#lg-pass').value,b=$('#lg-btn');
   $('#lg-err').classList.add('hidden');
-  if(!u||!p)return showLoginError('Username/email dan password wajib diisi.');
+  if(!u||!p)return showLoginError('Username/email and password are required.');
   b.disabled=true;b.textContent='Signing in...';
   try{
     const r=await rpc('siakun_login',{p_username:u,p_password:p},{noSession:true});
-    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'Username/email atau password salah.');
+    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'Wrong username/email or password.');
     storeSession(r.token,r.user);location.reload();
-  }catch(e){showLoginError(e.message||'Login gagal.');$('#lg-pass').value='';}
+  }catch(e){showLoginError(e.message||'Login failed.');$('#lg-pass').value='';}
   finally{b.disabled=false;b.textContent='Login →';}
 }
 $('#lg-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
@@ -442,7 +465,7 @@ $('#lg-user').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lg-pass').fo
 let _gClient=null;
 function gClient(){
   if(_gClient)return _gClient;
-  if(!window.supabase)throw new Error('Google sign-in gagal dimuat. Cek koneksi internet.');
+  if(!window.supabase)throw new Error('Google sign-in failed to load. Check your internet connection.');
   _gClient=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{storageKey:GOOGLE_AUTH_STORAGE_KEY,persistSession:true,autoRefreshToken:false,detectSessionInUrl:true,flowType:'pkce'}});
   return _gClient;
 }
@@ -450,7 +473,7 @@ async function doGoogleLogin(){
   try{$('#lg-google-label').textContent='Opening Google...';
     const {error}=await gClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:APP_URL,queryParams:{prompt:'select_account'}}});
     if(error)throw error;
-  }catch(e){showLoginError(e.message||'Tidak bisa membuka Google.');$('#lg-google-label').textContent='Continue with Google';}
+  }catch(e){showLoginError(e.message||'Could not open Google.');$('#lg-google-label').textContent='Continue with Google';}
 }
 async function completeGoogleLogin(){
   const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,''));
@@ -459,11 +482,11 @@ async function completeGoogleLogin(){
   try{
     const er=q.get('error_description')||h.get('error_description');if(er)throw new Error(er);
     const {data,error}=await gClient().auth.getSession();if(error)throw error;
-    const at=data?.session?.access_token;if(!at)throw new Error('Login Google tidak bisa diverifikasi. Coba lagi.');
+    const at=data?.session?.access_token;if(!at)throw new Error('Google login could not be verified. Please try again.');
     const r=await rpc('siakun_google_login',{},{bearer:at,noSession:true});
-    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'Akun Google ini belum terdaftar di SiAkun.');
+    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'This Google account is not registered in SiAkun.');
     storeSession(r.token,r.user);ok=true;
-  }catch(e){showLoginError(e.message||'Login Google gagal.');}
+  }catch(e){showLoginError(e.message||'Google login failed.');}
   finally{history.replaceState({},document.title,location.pathname);try{await gClient().auth.signOut({scope:'local'});}catch(e){}}
   return ok;
 }
@@ -480,9 +503,9 @@ document.addEventListener('click',()=>$('#umenu')?.classList.remove('open'));
 let USER=null, PAGE='quotation';
 function renderNav(){
   $('#nav').innerHTML=MENU.map(m=>m.h?`<div class="nav-h">${m.h}</div>`:
-    `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t}${m.soon?'<span class="tag">Segera</span>':''}</div>`).join('');
+    `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t}${m.soon?'<span class="tag">Soon</span>':''}</div>`).join('');
   const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
-  $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t.split(' ')[0]}</div>`).join('');
+  $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();}
 async function boot(){
@@ -584,11 +607,11 @@ function autoNumber(sec){let k=0;sec.rows.forEach(r=>{if(r.type==='heading')k=0;
 // =====================================================================
 const Q={rows:[],filter:'',open:{},editing:null};
 Q.list=async function(force){
-  if(!force&&Q.editing?.dirty&&!confirm('Ada perubahan yang belum disimpan. Keluar tanpa menyimpan?\n(Isian tetap tersimpan sementara, bisa dilanjutkan dari daftar.)'))return;
+  if(!force&&Q.editing?.dirty&&!confirm('You have unsaved changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)'))return;
   Q.editing=null;
   $('#page-title').textContent='Quotation';
-  const c=$('#content');c.innerHTML='<div class="loading">Memuat quotation…</div>';
-  try{Q.rows=await api.list()||[];}catch(e){c.innerHTML=`<div class="card err">Gagal memuat data: ${esc(e.message)}</div>`;return;}
+  const c=$('#content');c.innerHTML='<div class="loading">Loading quotations…</div>';
+  try{Q.rows=await api.list()||[];}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
   Q.renderList();
 };
 Q.renderList=function(){
@@ -600,26 +623,26 @@ Q.renderList=function(){
   const cnt=s=>latest.filter(r=>r.status===s).length;
   const won=latest.filter(r=>r.status==='Menang').reduce((a,r)=>a+n0(r.grand_total),0);
   const dr=Draft.get();
-  const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">📝 Ada isian quotation <b>${esc(dr.number||'baru')}</b>${dr.doc?.to?' untuk '+esc(dr.doc.to):''} yang belum tersimpan (${new Date(dr.at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
-    <span style="flex:1"></span><button class="btn btn-sm btn-pri" onclick="Q.restoreDraft()">Lanjutkan</button><button class="btn btn-sm" onclick="if(confirm('Buang isian yang belum tersimpan?')){Draft.clear();Q.renderList();}">Buang</button></div>`:'';
+  const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">📝 Unsaved quotation <b>${esc(dr.number||'new')}</b>${dr.doc?.to?' for '+esc(dr.doc.to):''} (${new Date(dr.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
+    <span style="flex:1"></span><button class="btn btn-sm btn-pri" onclick="Q.restoreDraft()">Continue</button><button class="btn btn-sm" onclick="if(confirm('Discard the unsaved work?')){Draft.clear();Q.renderList();}">Discard</button></div>`:'';
   c.innerHTML=banner+`
   <div class="stats">
     <div class="stat"><div class="l">Total Quotation</div><div class="v">${latest.length}</div></div>
-    <div class="stat" style="border-top-color:#3b82f6"><div class="l">Terkirim</div><div class="v">${cnt('Terkirim')}</div></div>
-    <div class="stat" style="border-top-color:#16a34a"><div class="l">Menang</div><div class="v">${cnt('Menang')}</div></div>
-    <div class="stat" style="border-top-color:#e8510a"><div class="l">Nilai Menang</div><div class="v" style="font-size:16px">Rp ${fmt(won)}</div></div>
+    <div class="stat" style="border-top-color:#3b82f6"><div class="l">Sent</div><div class="v">${cnt('Terkirim')}</div></div>
+    <div class="stat" style="border-top-color:#16a34a"><div class="l">Won</div><div class="v">${cnt('Menang')}</div></div>
+    <div class="stat" style="border-top-color:#e8510a"><div class="l">Won Value</div><div class="v" style="font-size:16px">IDR ${fmt(won)}</div></div>
   </div>
   <div class="toolbar">
-    <input class="inp" placeholder="🔍 Cari nomor, customer, perihal…" value="${esc(Q.filter)}" oninput="Q.filter=this.value;Q.renderList();this.focus();this.setSelectionRange(this.value.length,this.value.length)">
+    <input class="inp" placeholder="🔍 Search number, customer, subject…" value="${esc(Q.filter)}" oninput="Q.filter=this.value;Q.renderList();this.focus();this.setSelectionRange(this.value.length,this.value.length)">
     <div style="flex:1"></div>
-    <button class="btn btn-pri" onclick="Q.edit()">＋ Buat Quotation</button>
+    <button class="btn btn-pri" onclick="Q.edit()">＋ New Quotation</button>
   </div>
   <div class="card" style="padding:0;overflow:hidden">
-  ${list.length?`<table class="list"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Customer / Perihal</th><th class="r">Grand Total</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.length?`<table class="list"><thead><tr><th>Number</th><th>Date</th><th>Customer / Subject</th><th class="r">Grand Total</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(g=>{const r=g[0];const k=r.year+'-'+r.base_no;const old=g.slice(1);
     const open=Q.open[k]||(f&&old.some(x=>(x.number+' '+x.customer+' '+x.subject).toLowerCase().includes(f))&&!r.number.toLowerCase().includes(f));
-    return Q.rowHtml(r,false)+(old.length?`<tr class="revtog"><td colspan="6"><button class="revbtn" onclick="Q.open['${k}']=!${open?'true':'false'};Q.renderList()">${open?'▾':'▸'} ${old.length} revisi sebelumnya</button></td></tr>`+(open?old.map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
-  </tbody></table>`:`<div class="empty">${Q.rows.length?'Tidak ada yang cocok dengan pencarian.':'Belum ada quotation. Klik <b>＋ Buat Quotation</b>.'}</div>`}
+    return Q.rowHtml(r,false)+(old.length?`<tr class="revtog"><td colspan="6"><button class="revbtn" onclick="Q.open['${k}']=!${open?'true':'false'};Q.renderList()">${open?'▾':'▸'} ${old.length} previous revision${old.length>1?'s':''}</button></td></tr>`+(open?old.map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
+  </tbody></table>`:`<div class="empty">${Q.rows.length?'No matching quotations.':'No quotations yet. Click <b>＋ New Quotation</b>.'}</div>`}
   </div>`;
 };
 // ikon garis (gaya Feather) untuk tombol aksi di daftar
@@ -645,18 +668,18 @@ Q.rowActions=function(r,sub){
   const add=(ic,label,js,danger)=>A.push({ic,label,js,danger:!!danger});
   if(r.status==='Draft'){
     add('edit','Edit',`Q.edit('${id}')`);
-    add('wa','Share WhatsApp ke klien',`Q.sendStart('${id}')`);
-    if(!r.rev&&admin&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))add('swap','Tukar nomor dengan draft lain',`Q.swapNo('${id}')`);
-    if(!sub)add('copy','Salin jadi quotation baru',`Q.copy('${id}')`);
-    r.rev?add('undo','Batalkan revisi',`Q.remove('${id}')`,1):add('trash','Hapus draft',`Q.remove('${id}')`,1);
+    add('wa','Share to client (WhatsApp)',`Q.sendStart('${id}')`);
+    if(!r.rev&&admin&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))add('swap','Swap number with another draft',`Q.swapNo('${id}')`);
+    if(!sub)add('copy','Duplicate as new quotation',`Q.copy('${id}')`);
+    r.rev?add('undo','Cancel revision',`Q.remove('${id}')`,1):add('trash','Delete draft',`Q.remove('${id}')`,1);
   }else if(r.status!=='Direvisi'){
-    if(r.status!=='Batal')add('wa','Share WhatsApp ke klien',`Q.sendStart('${id}')`);
-    add('rev','Buat revisi',`Q.revise('${id}')`);
-    if(r.status==='Terkirim'){add('win','Tandai Menang',`Q.setStatus('${id}','Menang')`);add('lose','Tandai Kalah',`Q.setStatus('${id}','Kalah')`);}
-    if(r.status==='Terkirim'&&admin)add('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`);
-    if(['Menang','Kalah','Batal'].includes(r.status)&&admin)add('undo','Kembalikan ke Terkirim',`Q.setStatus('${id}','Terkirim')`);
-    if(!sub)add('copy','Salin jadi quotation baru',`Q.copy('${id}')`);
-    if(r.status!=='Batal')add('x','Batal / Decline',`Q.setStatus('${id}','Batal')`,1);
+    if(r.status!=='Batal')add('wa','Share to client (WhatsApp)',`Q.sendStart('${id}')`);
+    add('rev','Create revision',`Q.revise('${id}')`);
+    if(r.status==='Terkirim'){add('win','Mark as Won',`Q.setStatus('${id}','Menang')`);add('lose','Mark as Lost',`Q.setStatus('${id}','Kalah')`);}
+    if(r.status==='Terkirim'&&admin)add('unlock','Reopen as Draft',`Q.setStatus('${id}','Draft')`);
+    if(['Menang','Kalah','Batal'].includes(r.status)&&admin)add('undo','Revert to Sent',`Q.setStatus('${id}','Terkirim')`);
+    if(!sub)add('copy','Duplicate as new quotation',`Q.copy('${id}')`);
+    if(r.status!=='Batal')add('x','Cancel / Decline',`Q.setStatus('${id}','Batal')`,1);
   }
   return A.filter(a=>!a.danger).concat(A.filter(a=>a.danger));
 };
@@ -678,58 +701,58 @@ Q.menu=function(btn,id,sub){
 Q.rowHtml=function(r,sub){
   const id=r.id,has=Q.rowActions(r,sub).length;
   return`<tr class="${sub?'sub':''}">
-    <td class="num" data-l="Nomor">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
-    <td class="dt" data-l="Tanggal">${fmtDate(r.doc_date)}</td>
+    <td class="num" data-l="Number">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
+    <td class="dt" data-l="Date">${fmtDate(r.doc_date)}</td>
     <td class="cust"><div class="c1" title="${esc(r.customer)}">${esc(r.customer)}</div><div class="hint c2" title="${esc(r.subject)}">${esc(r.subject)}</div></td>
-    <td class="r amt" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
-    <td class="stc"><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
-    <td class="actc"><div class="acts">${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
+    <td class="r amt" data-l="Grand Total">IDR ${fmt(r.grand_total)}</td>
+    <td class="stc"><span class="badge st-${esc(r.status)}">${esc(stLabel(r.status))}</span></td>
+    <td class="actc"><div class="acts">${icBtn('eye','View / Print',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Actions <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Actions <span class="car">▾</span></span>'}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
   const dr=Draft.get();if(!dr)return;if(dr.doc){dr.doc.vat_method='dpp';syncVatTerm(dr.doc);}
-  if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('Quotation itu sudah tidak Draft, isian tidak bisa dilanjutkan.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
+  if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('That quotation is no longer a Draft, so the work cannot be resumed.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
   else Q.edit(null,dr.doc);
-  Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Save Draft');
+  Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Work resumed — remember to click Save Draft');
 };
 Q.setStatus=async function(id,s){
   const r=Q.byId(id);
-  const msg={Terkirim:'Tandai quotation ini sudah dikirim ke customer?\nSetelah ini isinya dikunci. Kalau mau diubah, pakai Revisi.',
-    Menang:'Tandai quotation ini MENANG? (customer setuju / kirim PO — proyek lanjut)',Kalah:'Tandai quotation ini KALAH? (proyek tidak lanjut)',
-    Batal:'Tandai quotation ini BATAL?\nQuotation tetap tersimpan sebagai jejak rekam (dicoret), tidak dihapus.',
-    Draft:'Buka kembali ke DRAFT?\nPakai ini HANYA kalau quotation ternyata belum benar-benar dikirim ke customer (mis. salah klik Terkirim).\nSetelah itu bisa diedit lagi atau dibatalkan.'}[s];
-  const m2=(s==='Terkirim'&&r.status!=='Draft')?`Kembalikan status dari ${r.status.toUpperCase()} ke TERKIRIM?\nPakai ini kalau tadi salah klik. Isi quotation tetap dikunci; kalau perlu diedit, pakai Revisi.`:msg;
+  const msg={Terkirim:'Mark this quotation as sent to the customer?\nIts content will be locked. To change it later, create a revision.',
+    Menang:'Mark this quotation as WON? (customer agreed / sent a PO)',Kalah:'Mark this quotation as LOST? (project not proceeding)',
+    Batal:'Mark this quotation as CANCELLED?\nIt stays on record (struck through) and is not deleted.',
+    Draft:'Reopen as DRAFT?\nUse this ONLY if the quotation was not actually sent to the customer (e.g. Sent was clicked by mistake).\nIt can then be edited or cancelled.'}[s];
+  const m2=(s==='Terkirim'&&r.status!=='Draft')?`Revert status from ${stLabel(r.status).toUpperCase()} to SENT?\nUse this if it was clicked by mistake. The content stays locked; create a revision to edit it.`:msg;
   if(!confirm(r.number+'\n\n'+m2))return;
-  try{await api.status(id,s);toast('Status diubah jadi '+s);Q.list();}catch(e){toast(e.message,1);}
+  try{await api.status(id,s);toast('Status changed to '+stLabel(s));Q.list();}catch(e){toast(e.message,1);}
 };
 Q.revise=async function(id){
   const r=Q.byId(id);
-  if(!confirm(`Buat revisi dari ${r.number}?\n\nVersi sekarang tetap disimpan sebagai jejak rekam (status "Direvisi"), lalu dibuat Rev.${Q.rows.filter(x=>x.year===r.year&&x.base_no===r.base_no).length} sebagai Draft baru.`))return;
-  try{const n=await api.revise(id);toast('Revisi dibuat: '+n.number);await Q.list();Q.edit(n.id);}catch(e){toast(e.message,1);}
+  if(!confirm(`Create a revision of ${r.number}?\n\nThe current version is kept on record (status "Revised") and Rev.${Q.rows.filter(x=>x.year===r.year&&x.base_no===r.base_no).length} is created as a new Draft.`))return;
+  try{const n=await api.revise(id);toast('Revision created: '+n.number);await Q.list();Q.edit(n.id);}catch(e){toast(e.message,1);}
 };
 Q.remove=async function(id){
   const r=Q.byId(id);
-  const msg=r.rev?`Batalkan revisi ${r.number}?\n\nDraft Rev.${r.rev} ini dihapus, dan versi sebelumnya kembali aktif dengan status semula.`
-                 :`Hapus Draft ${r.number}?\nIni tidak bisa dibatalkan.`;
+  const msg=r.rev?`Cancel revision ${r.number}?\n\nThis Draft Rev.${r.rev} will be deleted and the previous version becomes active again with its original status.`
+                 :`Delete Draft ${r.number}?\nThis cannot be undone.`;
   if(!confirm(msg))return;
-  try{await api.del(id);if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}toast(r.rev?'Revisi dibatalkan':'Draft dihapus');Q.list(true);}catch(e){toast(e.message,1);}
+  try{await api.del(id);if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}toast(r.rev?'Revision cancelled':'Draft deleted');Q.list(true);}catch(e){toast(e.message,1);}
 };
 // Tukar nomor dua Draft (isi ditukar, nomor tetap) — supaya urutan nomor sesuai urutan tanggal
 Q.swapNo=async function(id){
   const a=Q.byId(id),others=Q.rows.filter(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===a.year);
-  const pick=prompt(`Tukar nomor ${a.number} (${a.customer}) dengan draft mana?\nKetik nomor urutnya saja, mis. ${others[0].base_no}:\n\n`+others.map(x=>`${x.base_no} — ${x.number} · ${x.customer}`).join('\n'));
+  const pick=prompt(`Swap number ${a.number} (${a.customer}) with which draft?\nType its sequence number only, e.g. ${others[0].base_no}:\n\n`+others.map(x=>`${x.base_no} — ${x.number} · ${x.customer}`).join('\n'));
   if(!pick)return;const b=others.find(x=>String(x.base_no)===pick.trim().replace(/^Q-?/i,''));
-  if(!b)return toast('Nomor '+pick+' tidak ada di daftar draft.',1);
-  if(!confirm(`Yakin tukar nomor?\n\n${a.customer}: ${a.number} → nomor ${b.base_no}\n${b.customer}: ${b.number} → nomor ${a.base_no}\n\nIsi, tanggal & kode sales tiap quotation tetap.`))return;
+  if(!b)return toast('Number '+pick+' is not in the draft list.',1);
+  if(!confirm(`Swap the numbers?\n\n${a.customer}: ${a.number} → number ${b.base_no}\n${b.customer}: ${b.number} → number ${a.base_no}\n\nContent, date and sales code of each quotation stay the same.`))return;
   try{
     const da=clone(a.data),db=clone(b.data);da.grand_total=docTotals(da).grand;db.grand_total=docTotals(db).grand;
     await api.save(a.id,db);await api.save(b.id,da);
-    Draft.clear();toast('Nomor sudah ditukar');Q.list(true);
+    Draft.clear();toast('Numbers swapped');Q.list(true);
   }catch(e){toast(e.message,1);Q.list(true);}
 };
 Q.copy=function(id){
   const r=Q.byId(id);const d=clone(r.data);d.date=today();delete d.rev;delete d.note;
-  Q.edit(null,d);toast('Disalin dari '+r.number+' — nomor baru dibuat otomatis saat disimpan');
+  Q.edit(null,d);toast('Duplicated from '+r.number+' — a new number is assigned when saved');
 };
 
 // =====================================================================
@@ -743,7 +766,7 @@ Q.edit=async function(id,preset){
   if(!Q.editing.locked){d.vat_method='dpp';syncVatTerm(d);} // quotation yang masih bisa diedit selalu pakai cara Coretax
   if(!Q.editing.locked&&(d.signer.stamp===undefined||d.signer.stamp)){if(d.signer.stamp===undefined)d.signer.show_stamp=true;d.signer.stamp=STAMP;}
   Q.renum();
-  $('#page-title').textContent=r?(Q.editing.locked?'Lihat ':'Edit ')+r.number:'Quotation Baru';
+  $('#page-title').textContent=r?(Q.editing.locked?'View ':'Edit ')+r.number:'New Quotation';
   Q.renderEditor();
   if(!r)Q.refreshNumber();
   window.scrollTo(0,0);
@@ -751,8 +774,8 @@ Q.edit=async function(id,preset){
 Q.refreshNumber=async function(){
   const d=Q.editing?.doc;if(!d||Q.editing.id)return;
   const el=$('#q-number');if(el)el.textContent='…';
-  try{const n=await api.next(d.sales_code,d.date);if(Q.editing&&!Q.editing.id){Q.editing.nextNumber=n;const e2=$('#q-number');if(e2)e2.textContent=n+'  (otomatis)';}}
-  catch(e){const e2=$('#q-number');if(e2)e2.textContent='(otomatis saat disimpan)';}
+  try{const n=await api.next(d.sales_code,d.date);if(Q.editing&&!Q.editing.id){Q.editing.nextNumber=n;const e2=$('#q-number');if(e2)e2.textContent=n+'  (auto)';}}
+  catch(e){const e2=$('#q-number');if(e2)e2.textContent='(assigned on save)';}
 };
 Q.set=function(path,val){
   const d=Q.editing.doc;const ks=path.split('.');let o=d;ks.slice(0,-1).forEach(k=>o=o[k]);o[ks.at(-1)]=val;
@@ -760,7 +783,7 @@ Q.set=function(path,val){
     const code=String(val||'').trim().split(/[\s—-]+/)[0].toUpperCase().replace(/[^A-Z]/g,'').slice(0,5);d.sales_code=code;
     const s=signerOf(code);
     if(s){d.signer.name=s.name;d.signer.title=s.title;d.signer.phone=s.phone;d.signer.sig=s.signature||'';}
-    else{d.signer.name='';d.signer.title='';d.signer.sig='';toast('Kode baru "'+code+'" — isi nama & jabatan di bagian Tanda Tangan. Setelah disimpan, kode ini otomatis jadi pilihan.');}
+    else{d.signer.name='';d.signer.title='';d.signer.sig='';toast('New code "'+code+'" — fill in the name & title under Signature. After saving, this code becomes an option.');}
     Q.renderEditor();Q.refreshNumber();return;}
   if(path==='date')Q.refreshNumber();
   if(path==='vat'){d.vat=val;if(val==='include')d.vat_method='dpp';syncVatTerm(d);Q.renderEditor();return;}
@@ -768,11 +791,11 @@ Q.set=function(path,val){
 };
 Q.updateTotals=function(){
   const t=docTotals(Q.editing.doc);
-  t.secs.forEach((s,i)=>{const el=document.getElementById('sectot-'+i);if(el)el.textContent=`Sub Total ${ROMAN[i]||''}: Material ${idr(s.m)} · Jasa ${idr(s.l)}`;});
+  t.secs.forEach((s,i)=>{const el=document.getElementById('sectot-'+i);if(el)el.textContent=`Sub Total ${ROMAN[i]||''}: Material ${idr(s.m)} · Labour ${idr(s.l)}`;});
   const d0=Q.editing.doc,ln=(a,b,c='')=>`<div class="sl ${c}"><span>${a}</span><b>${b}</b></div>`;
-  const tb=$('#totbar');if(tb)tb.innerHTML=ln('Total Material',idr(t.m))+ln('Total Jasa',idr(t.l))+(t.m&&t.l?ln('Material + Jasa',idr(t.sub),'bold'):'')
-    +(t.disc?ln('Diskon'+(d0.disc_type==='percent'?' '+String(d0.disc_value).replace('.',',')+'%':''),'- '+idr(t.disc),'neg')+ln('Setelah diskon',idr(t.net)):'')
-    +(t.vat?(t.dpp?ln('DPP Nilai Lain (11/12)',idr(t.dpp))+ln('PPN 12%',idr(t.vat)):ln('PPN '+(d0.vat_rate||11)+'%',idr(t.vat))):'')
+  const tb=$('#totbar');if(tb)tb.innerHTML=ln('Total Material',idr(t.m))+ln('Total Labour',idr(t.l))+(t.m&&t.l?ln('Material + Labour',idr(t.sub),'bold'):'')
+    +(t.disc?ln('Discount'+(d0.disc_type==='percent'?' '+String(d0.disc_value).replace('.',',')+'%':''),'- '+idr(t.disc),'neg')+ln('After discount',idr(t.net)):'')
+    +(t.vat?(t.dpp?ln('Tax base (11/12)',idr(t.dpp))+ln('VAT 12%',idr(t.vat)):ln('VAT '+(d0.vat_rate||11)+'%',idr(t.vat))):'')
     +ln('GRAND TOTAL',idr(t.grand),'grand');
   const sv=v=>n0(v)?new Intl.NumberFormat('id-ID',{maximumFractionDigits:0}).format(Math.round(n0(v))):'—';
   const st=$('#sticktot');if(st)st.innerHTML=`<div class="stt"><span>Material</span><b><i>IDR</i>${sv(t.m)}</b></div><div class="stt"><span>Labour</span><b><i>IDR</i>${sv(t.l)}</b></div><div class="stt g"><span>Grand Total</span><b><i>IDR</i>${sv(t.grand)}</b></div>`;
@@ -781,7 +804,7 @@ Q.updateTotals=function(){
     if(r.type!=='item')return;const a=itemAmt(r);
     const em=document.getElementById(`am-${si}-${ri}`),el=document.getElementById(`al-${si}-${ri}`);
     if(em)em.textContent=fmt(a.m);if(el)el.textContent=fmt(a.l);
-    if(r.lump){const lt=document.getElementById(`lt-${si}-${ri}`);if(lt){const t=lumpTotal(s.rows,ri,String(Q.editing.doc.note||'').startsWith('Diimpor'));lt.textContent=`Material ${fmt(t.m)} · Jasa ${fmt(t.l)}`;}}
+    if(r.lump){const lt=document.getElementById(`lt-${si}-${ri}`);if(lt){const t=lumpTotal(s.rows,ri,String(Q.editing.doc.note||'').startsWith('Diimpor'));lt.textContent=`Material ${fmt(t.m)} · Labour ${fmt(t.l)}`;}}
   });});
 };
 const inp=(path,val,attrs='')=>`<input class="inp" value="${esc(val)}" ${attrs} oninput="Q.set('${path}',this.value)">`;
@@ -790,58 +813,58 @@ Q.renderEditor=function(){
   const E=Q.editing,d=E.doc,L=E.locked,dis=L?'disabled':'';
   const salesOpts=SIGNERS.map(s=>`<option value="${esc(s.code)}">${esc(s.code)} — ${esc(s.name)}</option>`).join('');
   $('#content').innerHTML=`
-  ${L?`<div class="lock">🔒 Quotation ini sudah <b>${esc(E.row.status)}</b>, jadi isinya dikunci supaya jejak rekamnya aman. Kalau perlu diubah, kembali ke daftar lalu klik <b>📝 Revisi</b>.</div>`:''}
+  ${L?`<div class="lock">🔒 This quotation is <b>${esc(stLabel(E.row.status))}</b>, so its content is locked to keep the record intact. To change it, go back to the list and create a <b>revision</b>.</div>`:''}
   <div class="card">
-    <h3>Informasi Quotation</h3>
+    <h3>Quotation Details</h3>
     <div class="grid g4">
-      <div class="span2"><label class="hint">Nomor</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (otomatis)':'…')}</div></div>
-      <div><label class="hint">Tanggal</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
-      <div><label class="hint">Kode Sales</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
-      <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">Kepada (To)${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()">＋ Customer baru</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Ketik untuk cari customer dari Kontak…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
+      <div class="span2"><label class="hint">Number</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (auto)':'…')}</div></div>
+      <div><label class="hint">Date</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
+      <div><label class="hint">Sales Code</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
+      <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">To${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()">＋ New customer</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Type to search customers in Contacts…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
       <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' list="attn-list" placeholder="Mr./Mrs. …"')}<datalist id="attn-list">${Q.attnList()}</datalist></div>
-      ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Alamat customer</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
-      <div class="span4"><label class="hint">Perihal (Subject)</label>${inp('subject',d.subject,dis+' placeholder="mis. Watermist Genset System"')}</div>
-      <div><label class="hint">Salam pembuka</label>${inp('salutation',d.salutation,dis)}</div>
-      <div class="span3"><label class="hint">Kalimat pembuka</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
+      ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Customer address</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
+      <div class="span4"><label class="hint">Subject</label>${inp('subject',d.subject,dis+' placeholder="e.g. Watermist Genset System"')}</div>
+      <div><label class="hint">Salutation</label>${inp('salutation',d.salutation,dis)}</div>
+      <div class="span3"><label class="hint">Opening paragraph</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
     </div>
   </div>
 
   <div class="card">
-    <h3>Rincian Penawaran</h3>
+    <h3>Items</h3>
     <datalist id="unit-list">${['Ea','Set','Lot','Ls','M','Unit','Pcs'].map(u=>`<option value="${u}">`).join('')}</datalist>
     ${d.sections.map((s,si)=>Q.secHtml(s,si,L)).join('')}
-    ${L?'':`<button class="btn" onclick="Q.addSec()">＋ Tambah Bagian (${ROMAN[d.sections.length]||''})</button>`}
+    ${L?'':`<button class="btn" onclick="Q.addSec()">＋ Add Section (${ROMAN[d.sections.length]||''})</button>`}
   </div>
 
   <div class="card">
-    <h3>Diskon, PPN & Total</h3>
+    <h3>Discount, VAT & Total</h3>
     <div class="dpgrid">
       <div class="dpform">
         <div class="dpstep"><div class="dpn">1</div><div style="flex:1">
-          <div class="dpt">Diskon</div>
+          <div class="dpt">Discount</div>
           <div class="dprow"><select class="inp" style="width:auto" ${dis} onchange="Q.setDiscMode(this.value)">
-            <option value="" ${Q.discMode(d)===''?'selected':''}>Tidak ada</option>
+            <option value="" ${Q.discMode(d)===''?'selected':''}>None</option>
             <option value="item" ${Q.discMode(d)==='item'?'selected':''}>Per item</option>
-            <option value="all" ${Q.discMode(d)==='all'?'selected':''}>Keseluruhan</option></select>
+            <option value="all" ${Q.discMode(d)==='all'?'selected':''}>Overall</option></select>
           ${Q.discMode(d)==='all'?`<select class="inp" style="width:auto" ${dis} onchange="Q.editing.doc.disc_type=this.value;Q.markDirty();Q.renderEditor()">
             <option value="percent" ${d.disc_type!=='amount'?'selected':''}>Persen (%)</option>
             <option value="amount" ${d.disc_type==='amount'?'selected':''}>Nominal (Rp)</option></select>
             <input class="inp" type="number" step="any" min="0" style="width:160px;text-align:right" value="${esc(d.disc_value??'')}" ${dis} oninput="Q.set('disc_value',this.value===''?0:Number(this.value))" placeholder="${d.disc_type==='amount'?'mis. 1000000':'mis. 5'}">`:''}</div>
-          ${Q.discMode(d)==='item'&&!L?`<div class="dprow"><span class="hint">Isi sekaligus:</span><label>Material <input class="inp" id="bulk-dm" type="number" step="any" min="0" max="100" placeholder="%"></label>
-            <label>Jasa <input class="inp" id="bulk-dl" type="number" step="any" min="0" max="100" placeholder="%"></label>
-            <button class="btn btn-sm" onclick="Q.bulkDisc()">Terapkan ke semua item</button></div>`:''}
+          ${Q.discMode(d)==='item'&&!L?`<div class="dprow"><span class="hint">Apply to all:</span><label>Material <input class="inp" id="bulk-dm" type="number" step="any" min="0" max="100" placeholder="%"></label>
+            <label>Labour <input class="inp" id="bulk-dl" type="number" step="any" min="0" max="100" placeholder="%"></label>
+            <button class="btn btn-sm" onclick="Q.bulkDisc()">Apply to all items</button></div>`:''}
         </div></div>
         <div class="dpstep"><div class="dpn">2</div><div style="flex:1">
           <div class="dpt">PPN</div>
           <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.set('vat',this.value)">
-            <option value="exclude" ${d.vat!=='include'?'selected':''}>Tanpa PPN (harga belum termasuk PPN)</option>
-            <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'PPN 11% (cara lama)':'Tambah PPN 12% (DPP 11/12, sesuai Coretax)'}</option></select></div>
+            <option value="exclude" ${d.vat!=='include'?'selected':''}>Excluding VAT</option>
+            <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'VAT 11% (old method)':'Add VAT 12% (tax base 11/12, Coretax)'}</option></select></div>
         </div></div>
         <div class="dpstep"><div class="dpn">3</div><div style="flex:1">
-          <div class="dpt">Cetak harga</div>
+          <div class="dpt">Price display</div>
           <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.editing.doc.price_print=this.value;Q.markDirty();Q.renderEditor()">
-            <option value="" ${d.price_print!=='lumpsum'?'selected':''}>Rinci per item</option>
-            <option value="lumpsum" ${d.price_print==='lumpsum'?'selected':''}>Lumpsum per kelompok</option></select></div>
+            <option value="" ${d.price_print!=='lumpsum'?'selected':''}>Itemised</option>
+            <option value="lumpsum" ${d.price_print==='lumpsum'?'selected':''}>Lump sum per group</option></select></div>
         </div></div>
       </div>
       <div class="sumbox" id="totbar"></div>
@@ -850,32 +873,32 @@ Q.renderEditor=function(){
 
   <div class="card">
     <h3>Commercial Terms</h3>
-    ${(()=>{let n=0,pl=false;return d.terms.map(t=>{if(!t.label&&pl)return'↳';n++;pl=!!t.label;return n;});})().map((num,ti)=>[num,d.terms[ti],ti]).map(([num,t,ti])=>`<div class="term"><div class="n" title="${num==='↳'?'Lanjutan term di atasnya (karena judulnya kosong)':''}">${num}</div>
+    ${(()=>{let n=0,pl=false;return d.terms.map(t=>{if(!t.label&&pl)return'↳';n++;pl=!!t.label;return n;});})().map((num,ti)=>[num,d.terms[ti],ti]).map(([num,t,ti])=>`<div class="term"><div class="n" title="${num==='↳'?'Continuation of the term above (no title)':''}">${num}</div>
       <div>${(()=>{const known=TERM_LABELS.some(o=>o[0]===t.label);const other=!known||t._other;
-        return`<select class="inp" ${dis} onchange="Q.termLabel(${ti},this.value)">${TERM_LABELS.map(o=>`<option value="${esc(o[0])}" ${known&&!t._other&&o[0]===t.label?'selected':''}>${esc(o[1])}</option>`).join('')}<option value="__other" ${other?'selected':''}>Lainnya…</option></select>
-        ${other?`<input class="inp" style="margin-top:4px" placeholder="Judul lainnya" value="${esc(t.label)}" ${dis} oninput="Q.editing.doc.terms[${ti}].label=this.value;Q.markDirty()" onchange="Q.renderEditor()">`:''}`;})()}</div>
+        return`<select class="inp" ${dis} onchange="Q.termLabel(${ti},this.value)">${TERM_LABELS.map(o=>`<option value="${esc(o[0])}" ${known&&!t._other&&o[0]===t.label?'selected':''}>${esc(o[1])}</option>`).join('')}<option value="__other" ${other?'selected':''}>Other…</option></select>
+        ${other?`<input class="inp" style="margin-top:4px" placeholder="Other title" value="${esc(t.label)}" ${dis} oninput="Q.editing.doc.terms[${ti}].label=this.value;Q.markDirty()" onchange="Q.renderEditor()">`:''}`;})()}</div>
       <textarea class="inp tv" rows="${Math.max(1,t.value.length)}" ${dis} oninput="Q.editing.doc.terms[${ti}].value=this.value.split('\\n')">${esc(t.value.join('\n'))}</textarea>
-      ${L?'<span></span>':`<button class="ib" title="Hapus" onclick="Q.editing.doc.terms.splice(${ti},1);Q.renderEditor()">✕</button>`}</div>`).join('')}
-    ${L?'':`<button class="btn btn-sm" onclick="Q.editing.doc.terms.push({label:'',value:['']});Q.renderEditor()">＋ Tambah Term</button>`}
+      ${L?'<span></span>':`<button class="ib" title="Remove" onclick="Q.editing.doc.terms.splice(${ti},1);Q.renderEditor()">✕</button>`}</div>`).join('')}
+    ${L?'':`<button class="btn btn-sm" onclick="Q.editing.doc.terms.push({label:'',value:['']});Q.renderEditor()">＋ Add Term</button>`}
   </div>
 
   <div class="card">
-    <h3>Penutup & Tanda Tangan</h3>
+    <h3>Closing & Signature</h3>
     <div class="grid g3">
-      <div class="span3"><label class="hint">Kalimat penutup</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('closing',this.value)">${esc(d.closing)}</textarea></div>
-      <div><label class="hint">Nama</label>${inp('signer.name',d.signer.name,dis)}</div>
-      <div><label class="hint">Jabatan</label>${inp('signer.title',d.signer.title,dis)}</div>
-      <div><label class="hint">No. HP</label>${inp('signer.phone',d.signer.phone,dis)}</div>
+      <div class="span3"><label class="hint">Closing paragraph</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('closing',this.value)">${esc(d.closing)}</textarea></div>
+      <div><label class="hint">Name</label>${inp('signer.name',d.signer.name,dis)}</div>
+      <div><label class="hint">Title</label>${inp('signer.title',d.signer.title,dis)}</div>
+      <div><label class="hint">Phone</label>${inp('signer.phone',d.signer.phone,dis)}</div>
       <div class="span3"><div class="sigwrap">
         <div class="sigcard">
-          <div class="sighd"><b>Tanda tangan</b>${L?'':`<button class="actbtn" onclick="Q.sigMenu(this,'sig')">Atur <span class="car">▾</span></button>`}</div>
-          <div class="sigimg" style="height:96px">${d.signer.sig?`<img src="${d.signer.sig}" style="max-width:210px;max-height:84px">`:'<span class="hint">Belum ada</span>'}</div>
-          <label class="tgl"><input type="checkbox" ${d.signer.show_sig!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_sig=this.checked;Q.markDirty()"><span class="tsw"></span>Tampil di cetakan</label>
+          <div class="sighd"><b>Signature</b>${L?'':`<button class="actbtn" onclick="Q.sigMenu(this,'sig')">Manage <span class="car">▾</span></button>`}</div>
+          <div class="sigimg" style="height:96px">${d.signer.sig?`<img src="${d.signer.sig}" style="max-width:210px;max-height:84px">`:'<span class="hint">None yet</span>'}</div>
+          <label class="tgl"><input type="checkbox" ${d.signer.show_sig!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_sig=this.checked;Q.markDirty()"><span class="tsw"></span>Show on print</label>
         </div>
         <div class="sigcard">
-          <div class="sighd"><b>Cap perusahaan</b>${!L&&canAdmin()?`<button class="actbtn" onclick="Q.sigMenu(this,'stamp')">Atur <span class="car">▾</span></button>`:''}</div>
-          <div class="sigimg" style="height:96px">${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:88px">`:'<span class="hint">Belum ada</span>'}</div>
-          <label class="tgl"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked;Q.markDirty()"><span class="tsw"></span>Tampil di cetakan</label>
+          <div class="sighd"><b>Company stamp</b>${!L&&canAdmin()?`<button class="actbtn" onclick="Q.sigMenu(this,'stamp')">Manage <span class="car">▾</span></button>`:''}</div>
+          <div class="sigimg" style="height:96px">${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:88px">`:'<span class="hint">None yet</span>'}</div>
+          <label class="tgl"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked;Q.markDirty()"><span class="tsw"></span>Show on print</label>
         </div>
         <input type="file" id="up-sig" accept="image/*" hidden onchange="Q.uploadSig(this)"><input type="file" id="up-stamp" accept="image/*" hidden onchange="Q.uploadStamp(this)">
       </div></div>
@@ -899,46 +922,46 @@ Q.secHtml=function(s,si,L){
   const lab=t=>`<span class="mlab">${t}</span>`;
   const dmode=Q.discMode(d);
   const kindSel=(r,ri)=>{const k=r.type==='heading'?'heading':(r.kind==='lot'?'lot':'item');
-    return`<div class="c-kind">${lab('Jenis')}<select class="inp kindsel k-${k}" ${dis} onchange="Q.setKind(${si},${ri},this.value)">
-      <option value="item" ${k==='item'?'selected':''}>Item rinci</option><option value="lot" ${k==='lot'?'selected':''}>Lumpsum (Lot)</option><option value="heading" ${k==='heading'?'selected':''}>Judul kecil</option></select></div>`;};
+    return`<div class="c-kind">${lab('Type')}<select class="inp kindsel k-${k}" ${dis} onchange="Q.setKind(${si},${ri},this.value)">
+      <option value="item" ${k==='item'?'selected':''}>Item</option><option value="lot" ${k==='lot'?'selected':''}>Lump sum (Lot)</option><option value="heading" ${k==='heading'?'selected':''}>Sub-heading</option></select></div>`;};
   return`<div class="sec">
   <div class="sec-h"><span class="rom">${ROMAN[si]||''}</span>
-    <input class="inp" placeholder="Judul bagian, mis. PRELIMINARY / MATERIAL & INSTALLATION COST" value="${esc(s.title)}" ${dis} oninput="Q.editing.doc.sections[${si}].title=this.value">
-    ${L?'':`<button class="ib" title="Naik" onclick="Q.mvSec(${si},-1)">↑</button><button class="ib" title="Turun" onclick="Q.mvSec(${si},1)">↓</button><button class="ib" title="Hapus bagian" onclick="Q.delSec(${si})">✕</button>`}</div>
-  <div class="row head"><div>No</div><div>Jenis</div><div>Deskripsi / Spesifikasi</div><div>P/N</div><div>Brand</div><div>Qty</div><div>Unit</div><div>Harga Material</div><div>Harga Jasa</div><div style="text-align:right">Jml Material</div><div style="text-align:right">Jml Jasa</div><div></div></div>
+    <input class="inp" placeholder="Section title, e.g. PRELIMINARY / MATERIAL & INSTALLATION COST" value="${esc(s.title)}" ${dis} oninput="Q.editing.doc.sections[${si}].title=this.value">
+    ${L?'':`<button class="ib" title="Move up" onclick="Q.mvSec(${si},-1)">↑</button><button class="ib" title="Move down" onclick="Q.mvSec(${si},1)">↓</button><button class="ib" title="Delete section" onclick="Q.delSec(${si})">✕</button>`}</div>
+  <div class="row head"><div>No</div><div>Type</div><div>Description / Specification</div><div>P/N</div><div>Brand</div><div>Qty</div><div>Unit</div><div>Material Price</div><div>Labour Price</div><div style="text-align:right">Material Amt</div><div style="text-align:right">Labour Amt</div><div></div></div>
   ${s.rows.map((r,ri)=>{
     const P=`sections.${si}.rows.${ri}`,R=`Q.editing.doc.sections[${si}].rows[${ri}]`;
-    const ctl=L?'<div></div>':`<div class="ctl"><button class="ib" title="Naik" onclick="Q.mvRow(${si},${ri},-1)">↑</button><button class="ib" title="Turun" onclick="Q.mvRow(${si},${ri},1)">↓</button><button class="ib" title="Hapus baris" onclick="Q.delRow(${si},${ri})">✕</button></div>`;
-    if(r.type==='heading')return`<div class="row heading"><div class="no">—</div>${kindSel(r,ri)}<div class="c-htext">${lab('Judul kecil')}<input class="inp" style="font-weight:700" placeholder="Judul kecil, mis. Water Mist Equipment" value="${esc(r.text)}" ${dis} oninput="Q.set('${P}.text',this.value)"></div>${ctl}</div>`;
+    const ctl=L?'<div></div>':`<div class="ctl"><button class="ib" title="Move up" onclick="Q.mvRow(${si},${ri},-1)">↑</button><button class="ib" title="Move down" onclick="Q.mvRow(${si},${ri},1)">↓</button><button class="ib" title="Delete row" onclick="Q.delRow(${si},${ri})">✕</button></div>`;
+    if(r.type==='heading')return`<div class="row heading"><div class="no">—</div>${kindSel(r,ri)}<div class="c-htext">${lab('Sub-heading')}<input class="inp" style="font-weight:700" placeholder="Sub-heading, e.g. Water Mist Equipment" value="${esc(r.text)}" ${dis} oninput="Q.set('${P}.text',this.value)"></div>${ctl}</div>`;
     const inl=cov.has(ri),lot=r.kind==='lot';
     const money=`<div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
       <div>${lab('Unit')}${inp(P+'.unit',r.unit,dis+' list="unit-list"')}</div>
-      <div>${lab('Harga Material')}${num(P+'.up_mat',r.up_mat,dis)}</div>
-      <div>${lab('Harga Jasa')}${num(P+'.up_lab',r.up_lab,dis)}</div>
-      <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
-      <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>`;
+      <div>${lab('Material Price')}${num(P+'.up_mat',r.up_mat,dis)}</div>
+      <div>${lab('Labour Price')}${num(P+'.up_lab',r.up_lab,dis)}</div>
+      <div class="amt" id="am-${si}-${ri}" data-l="Material Amt"></div>
+      <div class="amt" id="al-${si}-${ri}" data-l="Labour Amt"></div>`;
     if(lot){if(!r.points){r.points=lotPts(r);r.details=[];}const pts=r.points,priced=lotPriced(r);
       const pin=(k,f,v,ph,w)=>`<input class="inp" ${f==='unit'?'list="unit-list"':'type="number" step="any" inputmode="decimal" style="text-align:right"'} value="${v===''||v==null?'':esc(v)}" placeholder="${ph}" ${dis} oninput="Q.setPt(${si},${ri},${k},'${f}',this.value)">`;
       return`<div class="row lot">
       <div class="no">${esc(r.no)}</div>${kindSel(r,ri)}
-      <div class="c-desc c-lotdesc">${lab('Deskripsi')}<textarea class="inp" rows="1" placeholder="mis. Preliminary Cost Include:" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea></div>
+      <div class="c-desc c-lotdesc">${lab('Description')}<textarea class="inp" rows="1" placeholder="mis. Preliminary Cost Include:" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea></div>
       <div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
       <div>${lab('Unit')}${inp(P+'.unit',r.unit,dis+' list="unit-list"')}</div>
-      ${priced?`<div class="autop" id="lum-${si}-${ri}" data-l="Harga Material">${fmt(lotUnit(r).m)}</div><div class="autop" id="lul-${si}-${ri}" data-l="Harga Jasa">${fmt(lotUnit(r).l)}</div>`
-        :`<div>${lab('Harga Material')}${num(P+'.up_mat',r.up_mat,dis)}</div><div>${lab('Harga Jasa')}${num(P+'.up_lab',r.up_lab,dis)}</div>`}
-      <div class="amt" id="am-${si}-${ri}" data-l="Jml Material"></div>
-      <div class="amt" id="al-${si}-${ri}" data-l="Jml Jasa"></div>
+      ${priced?`<div class="autop" id="lum-${si}-${ri}" data-l="Material Price">${fmt(lotUnit(r).m)}</div><div class="autop" id="lul-${si}-${ri}" data-l="Labour Price">${fmt(lotUnit(r).l)}</div>`
+        :`<div>${lab('Material Price')}${num(P+'.up_mat',r.up_mat,dis)}</div><div>${lab('Labour Price')}${num(P+'.up_lab',r.up_lab,dis)}</div>`}
+      <div class="amt" id="am-${si}-${ri}" data-l="Material Amt"></div>
+      <div class="amt" id="al-${si}-${ri}" data-l="Labour Amt"></div>
       ${ctl}
       <div class="lotpts">
         ${pts.map((pt,k)=>{const pp=ptPriced(pt);return`<div class="pt ${pp?'priced':''}"><span class="dot">•</span>
-          <input class="inp ptxt" value="${esc(pt.text||'')}" placeholder="Poin rincian" ${dis} oninput="Q.setPt(${si},${ri},${k},'text',this.value)">
-          ${pp?`<span class="ptp">${pin(k,'qty',pt.qty,'Qty')}${pin(k,'unit',pt.unit,'Unit')}${pin(k,'up_mat',pt.up_mat,'Hrg Material')}${pin(k,'up_lab',pt.up_lab,'Hrg Jasa')}
+          <input class="inp ptxt" value="${esc(pt.text||'')}" placeholder="Detail point" ${dis} oninput="Q.setPt(${si},${ri},${k},'text',this.value)">
+          ${pp?`<span class="ptp">${pin(k,'qty',pt.qty,'Qty')}${pin(k,'unit',pt.unit,'Unit')}${pin(k,'up_mat',pt.up_mat,'Material')}${pin(k,'up_lab',pt.up_lab,'Labour')}
               <span class="ptj" id="pj-${si}-${ri}-${k}">${fmt(ptQty(pt)*(n0(pt.up_mat)+n0(pt.up_lab)))}</span></span>`
-            :(L?'':`<button class="dtog" onclick="Q.setPt(${si},${ri},${k},'priced',true,1)">＋ harga</button>`)}
-          ${L?'':`<button class="ib" title="Hapus poin" onclick="Q.delPt(${si},${ri},${k})">✕</button>`}</div>`;}).join('')}
-        <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})">＋ tambah poin</button>`}
-          <label class="hint">Cetak harga: <select class="inp" style="width:auto;display:inline-block;padding:4px 6px;font-size:12px" ${dis} onchange="Q.set('${P}.lot_print',this.value);Q.renderEditor()">
-            <option value="total" ${r.lot_print!=='detail'?'selected':''}>Total saja (lumpsum)</option><option value="detail" ${r.lot_print==='detail'?'selected':''}>Rinci per poin</option></select></label>
+            :(L?'':`<button class="dtog" onclick="Q.setPt(${si},${ri},${k},'priced',true,1)">＋ price</button>`)}
+          ${L?'':`<button class="ib" title="Delete point" onclick="Q.delPt(${si},${ri},${k})">✕</button>`}</div>`;}).join('')}
+        <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})">＋ add point</button>`}
+          <label class="hint">Print: <select class="inp" style="width:auto;display:inline-block;padding:4px 6px;font-size:12px" ${dis} onchange="Q.set('${P}.lot_print',this.value);Q.renderEditor()">
+            <option value="total" ${r.lot_print!=='detail'?'selected':''}>Total only (lump sum)</option><option value="detail" ${r.lot_print==='detail'?'selected':''}>Itemised per point</option></select></label>
 </div>
       </div>
       ${r.lump?Q.lumpBox(s,si,ri,r,P,dis):''}</div>`;}
@@ -947,30 +970,30 @@ Q.secHtml=function(s,si,L){
     const legacyDet=(r.details||[]).some(x=>x!=='');
     return`<div class="row ${inl?'inlump':''}">
       <div class="no">${esc(r.no)}</div>${kindSel(r,ri)}
-      <div class="c-desc">${lab('Deskripsi')}<textarea class="inp" rows="2" placeholder="Nama barang / pekerjaan" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea>
-        ${legacyDet?`<textarea class="inp" rows="${Math.max(1,(r.details||[]).length)}" style="margin-top:4px;font-size:12px;color:#475569" placeholder="Rincian tambahan (1 baris = 1 poin)" ${dis} oninput="${R}.details=this.value?this.value.split('\\n'):[];Q.markDirty()">${esc((r.details||[]).join('\n'))}</textarea>`:''}</div>
+      <div class="c-desc">${lab('Description')}<textarea class="inp" rows="2" placeholder="Item / work description" ${dis} oninput="Q.set('${P}.desc',this.value)">${esc(r.desc)}</textarea>
+        ${legacyDet?`<textarea class="inp" rows="${Math.max(1,(r.details||[]).length)}" style="margin-top:4px;font-size:12px;color:#475569" placeholder="Extra details (1 line = 1 point)" ${dis} oninput="${R}.details=this.value?this.value.split('\\n'):[];Q.markDirty()">${esc((r.details||[]).join('\n'))}</textarea>`:''}</div>
       <div>${lab('P/N')}${inp(P+'.pn',r.pn,dis)}</div>
       <div>${lab('Brand')}${inp(P+'.brand',r.brand,dis)}</div>
       ${money}${ctl}
       ${showDisc||r.lump?`<div class="itemopts">
-        ${showDisc?(dOpen?`<div class="discbox"><button class="dtog" onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=false;Q.renderEditor()" ${hasDisc?'disabled title="Kosongkan diskonnya dulu untuk menutup"':''}>▾ Diskon</button>
+        ${showDisc?(dOpen?`<div class="discbox"><button class="dtog" onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=false;Q.renderEditor()" ${hasDisc?'disabled title="Clear the discount first to close"':''}>▾ Discount</button>
           <label>Material <input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_mat)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_mat',this.value===''?0:Number(this.value))"> %</label>
-          <label>Jasa <input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_lab)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_lab',this.value===''?0:Number(this.value))"> %</label></div>`
-          :`<button class="dtog" ${dis} onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=true;Q.renderEditor()">▸ Diskon</button>`):''}
+          <label>Labour <input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_lab)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_lab',this.value===''?0:Number(this.value))"> %</label></div>`
+          :`<button class="dtog" ${dis} onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=true;Q.renderEditor()">▸ Discount</button>`):''}
         ${r.lump?Q.lumpBox(s,si,ri,r,P,dis):''}</div>`:''}
     </div>`;}).join('')}
   <div class="sec-f">
-    ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ Baris baru</button>`}
+    ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ New row</button>`}
     <span class="tot" id="sectot-${si}"></span>
   </div></div>`;
 };
 // Borongan lama (quotation sebelum ada jenis Lumpsum) — tetap bisa dibuka & dicetak sama seperti dulu
 Q.lumpBox=function(s,si,ri,r,P,dis){
   const leg=String(Q.editing.doc.note||'').startsWith('Diimpor'),man=lumpIsManual(r,leg),t=lumpTotal(s.rows,ri,leg);
-  return`<div class="lumpbox"><b>Borongan (format lama)</b> untuk <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} onchange="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> item mulai dari sini ·
-    ${man?`Total Material ${num(P+'.lump.mat',r.lump.mat,dis)} Jasa ${num(P+'.lump.lab',r.lump.lab,dis)}`
-         :`Total: <b id="lt-${si}-${ri}">Material ${fmt(t.m)} · Jasa ${fmt(t.l)}</b>`}
-    <label style="font-size:12px"><input type="checkbox" ${man?'checked':''} ${dis} onchange="Q.lumpManual(${si},${ri},this.checked)"> isi total manual</label>
+  return`<div class="lumpbox"><b>Lump sum (old format)</b> for <input class="inp" type="number" min="1" style="width:70px" value="${esc(r.lump.span)}" ${dis} onchange="Q.editing.doc.sections[${si}].rows[${ri}].lump.span=Math.max(1,Number(this.value)||1);Q.renderEditor()"> items from here ·
+    ${man?`Total Material ${num(P+'.lump.mat',r.lump.mat,dis)} Labour ${num(P+'.lump.lab',r.lump.lab,dis)}`
+         :`Total: <b id="lt-${si}-${ri}">Material ${fmt(t.m)} · Labour ${fmt(t.l)}</b>`}
+    <label style="font-size:12px"><input type="checkbox" ${man?'checked':''} ${dis} onchange="Q.lumpManual(${si},${ri},this.checked)"> enter total manually</label>
     ${dis?'':`<button class="btn btn-sm" onclick="Q.toggleLump(${si},${ri},false)">Lepas borongan</button>`}</div>`;
 };
 Q.setPt=function(si,ri,k,f,v,rerender){const r=Q.editing.doc.sections[si].rows[ri];const p=(r.points=r.points||lotPts(r))[k];
@@ -984,14 +1007,14 @@ Q.setPt=function(si,ri,k,f,v,rerender){const r=Q.editing.doc.sections[si].rows[r
   Q.updateTotals();};
 Q.delPt=function(si,ri,k){const r=Q.editing.doc.sections[si].rows[ri];(r.points=r.points||lotPts(r)).splice(k,1);Q.markDirty();Q.renderEditor();};
 Q.markDirty=function(){if(Q.editing){Q.editing.dirty=true;try{Draft.save&&Draft.save();}catch(e){}}};
-const TERM_LABELS=[['','— (tanpa judul)'],['Franco','Franco'],['Payment Terms','Payment'],['Delivery Time','Delivery'],['Quotation Validity','Validity'],['Warranty','Warranty'],['VAT','VAT'],['Provisions','Provisions']];
+const TERM_LABELS=[['','— (no title)'],['Franco','Franco'],['Payment Terms','Payment'],['Delivery Time','Delivery'],['Quotation Validity','Validity'],['Warranty','Warranty'],['VAT','VAT'],['Provisions','Provisions']];
 Q.termLabel=function(ti,v){const t=Q.editing.doc.terms[ti];if(v==='__other'){t._other=true;if(TERM_LABELS.some(o=>o[0]===t.label))t.label='';}else{delete t._other;t.label=v;}Q.markDirty();Q.renderEditor();};
 Q.addPoint=function(si,ri){const r=Q.editing.doc.sections[si].rows[ri];(r.points=r.points||lotPts(r)).push({text:''});Q.markDirty();Q.renderEditor();
   setTimeout(()=>{const els=document.querySelectorAll(`.sec:nth-of-type(${si+1}) .pts`);},0);};
 Q.setKind=function(si,ri,k){
   const rows=Q.editing.doc.sections[si].rows,r=rows[ri];
   if(k==='heading'){if(r.type==='heading')return;
-    if((r.pn||r.brand||n0(r.up_mat)||n0(r.up_lab)||(r.details||[]).some(x=>x)||(r.points||[]).some(p=>p.text||ptPriced(p)))&&!confirm('Ubah jadi Judul kecil? Harga, P/N, Brand dan poin rincian baris ini akan dihapus.')){Q.renderEditor();return;}
+    if((r.pn||r.brand||n0(r.up_mat)||n0(r.up_lab)||(r.details||[]).some(x=>x)||(r.points||[]).some(p=>p.text||ptPriced(p)))&&!confirm('Change to a sub-heading? The price, P/N, brand and detail points of this row will be removed.')){Q.renderEditor();return;}
     rows[ri]={type:'heading',text:r.desc||''};}
   else{let it=r.type==='heading'?Object.assign(blankItem(),{desc:r.text||''}):r;
     if(k==='lot'){it.kind='lot';delete it.disc_mat;delete it.disc_lab;if((!it.unit||it.unit==='Ea')&&(n0(it.qty)<=1)){it.qty=1;it.unit='Lot';}
@@ -1005,8 +1028,8 @@ Q.discMode=d=>d.disc_mode!==undefined?d.disc_mode:(d.disc_type?'all':((d.section
 Q.setDiscMode=function(m){
   const d=Q.editing.doc,hasItem=d.sections.some(s=>s.rows.some(r=>n0(r.disc_mat)||n0(r.disc_lab)));
   const clearItems=()=>d.sections.forEach(s=>s.rows.forEach(r=>{delete r.disc_mat;delete r.disc_lab;}));
-  if(m!=='item'&&hasItem){if(!confirm('Diskon per item yang sudah diisi akan dihapus. Lanjut?')){Q.renderEditor();return;}clearItems();}
-  if(m!=='all'&&d.disc_type){if(!confirm('Diskon keseluruhan yang sudah diisi akan dihapus. Lanjut?')){Q.renderEditor();return;}d.disc_type='';d.disc_value=0;}
+  if(m!=='item'&&hasItem){if(!confirm('Per-item discounts already entered will be removed. Continue?')){Q.renderEditor();return;}clearItems();}
+  if(m!=='all'&&d.disc_type){if(!confirm('The overall discount already entered will be removed. Continue?')){Q.renderEditor();return;}d.disc_type='';d.disc_value=0;}
   if(m==='all'&&!d.disc_type)d.disc_type='percent';
   d.disc_mode=m;Q.markDirty();Q.renderEditor();
 };
@@ -1030,7 +1053,7 @@ function trimCanvas(c){
 }
 async function cleanImage(file,maxW,maxH){
   const url=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(file);});
-  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('File bukan gambar'));i.src=url;});
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('The file is not an image'));i.src=url;});
   const sc=Math.min(1,maxW/img.width,maxH/img.height),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
   const px=x.getImageData(0,0,w,h),a=px.data;
@@ -1041,8 +1064,8 @@ Q.sigMenu=function(btn,kind){
   const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id==='sig-'+kind)return;}
   const d=Q.editing?.doc;if(!d)return;const has=kind==='sig'?!!d.signer.sig:!!STAMP;
   const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id='sig-'+kind;
-  m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();document.getElementById('up-${kind}').click()">${svgI('rev')}<span>${has?'Ganti':'Upload'}</span></button>`
-    +(has?`<div class="am-sep"></div><button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();${kind==='sig'?'Q.removeSig()':'Q.removeStamp()'}">${svgI('trash')}<span>Hapus</span></button>`:'');
+  m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();document.getElementById('up-${kind}').click()">${svgI('rev')}<span>${has?'Replace':'Upload'}</span></button>`
+    +(has?`<div class="am-sep"></div><button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();${kind==='sig'?'Q.removeSig()':'Q.removeStamp()'}">${svgI('trash')}<span>Delete</span></button>`:'');
   document.body.appendChild(m);
   const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
   m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
@@ -1053,20 +1076,20 @@ Q.uploadStamp=async function(input){
   const f=input.files&&input.files[0];if(!f)return;
   try{const out=await solidInk(await cleanImage(f,500,500));
     await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:out});
-    STAMP=out;Q.editing.doc.signer.stamp=out;Q.editing.doc.signer.show_stamp=true;Q.editing.dirty=true;Q.renderEditor();toast('Cap perusahaan tersimpan');
-  }catch(e){toast(e.message||'Gagal upload cap',1);}
+    STAMP=out;Q.editing.doc.signer.stamp=out;Q.editing.doc.signer.show_stamp=true;Q.editing.dirty=true;Q.renderEditor();toast('Company stamp saved');
+  }catch(e){toast(e.message||'Stamp upload failed',1);}
 };
 Q.removeStamp=async function(){
-  if(!confirm('Hapus cap digital perusahaan?\nQuotation lama yang sudah tersimpan tetap memakai cap lamanya.'))return;
-  try{await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:''});STAMP='';Q.editing.doc.signer.stamp='';Q.renderEditor();toast('Cap dihapus');}catch(e){toast(e.message,1);}
+  if(!confirm('Delete the company stamp?\nSaved quotations keep the stamp they already have.'))return;
+  try{await rpc('siakun_setting_set',{p_session_token:token(),p_key:'company_stamp',p_value:''});STAMP='';Q.editing.doc.signer.stamp='';Q.renderEditor();toast('Stamp deleted');}catch(e){toast(e.message,1);}
 };
 Q.uploadSig=async function(input){
   const f=input.files&&input.files[0];if(!f)return;
-  const d=Q.editing.doc;if(!/^[A-Z]{1,5}$/.test(d.sales_code||''))return toast('Isi kode sales dulu.',1);
-  if(!d.signer.name.trim())return toast('Isi nama penanda tangan dulu.',1);
+  const d=Q.editing.doc;if(!/^[A-Z]{1,5}$/.test(d.sales_code||''))return toast('Enter the sales code first.',1);
+  if(!d.signer.name.trim())return toast('Enter the signer name first.',1);
   try{
     const url=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(f);});
-    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('File bukan gambar'));i.src=url;});
+    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('The file is not an image'));i.src=url;});
     // perkecil + buang latar putih
     const sc=Math.min(1,700/img.width,300/img.height),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
     const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
@@ -1075,43 +1098,43 @@ Q.uploadSig=async function(input){
     x.putImageData(px,0,0);
     const out=trimCanvas(c).toDataURL('image/png');
     await api.saveSigner({code:d.sales_code,name:d.signer.name,title:d.signer.title,phone:d.signer.phone},out);
-    await loadSigners();d.signer.sig=out;d.signer.show_sig=true;Q.renderEditor();toast('TTD tersimpan untuk kode '+d.sales_code);
-  }catch(e){toast(e.message||'Gagal upload TTD',1);}
+    await loadSigners();d.signer.sig=out;d.signer.show_sig=true;Q.renderEditor();toast('Signature saved for code '+d.sales_code);
+  }catch(e){toast(e.message||'Signature upload failed',1);}
 };
 Q.removeSig=async function(){
-  const d=Q.editing.doc;if(!confirm('Hapus TTD digital untuk kode '+d.sales_code+'?'))return;
-  try{await api.saveSigner({code:d.sales_code,name:d.signer.name,title:d.signer.title,phone:d.signer.phone},'');await loadSigners();d.signer.sig='';Q.renderEditor();toast('TTD dihapus');}catch(e){toast(e.message,1);}
+  const d=Q.editing.doc;if(!confirm('Delete the signature for code '+d.sales_code+'?'))return;
+  try{await api.saveSigner({code:d.sales_code,name:d.signer.name,title:d.signer.title,phone:d.signer.phone},'');await loadSigners();d.signer.sig='';Q.renderEditor();toast('Signature deleted');}catch(e){toast(e.message,1);}
 };
 Q.addSec=function(){Q.editing.doc.sections.push({roman:'',title:'',rows:[blankItem()]});Q.renum();Q.renderEditor();};
-Q.delSec=function(si){if(!confirm('Hapus bagian ini beserta semua itemnya?'))return;Q.editing.doc.sections.splice(si,1);Q.renum();Q.renderEditor();};
+Q.delSec=function(si){if(!confirm('Delete this section and all of its items?'))return;Q.editing.doc.sections.splice(si,1);Q.renum();Q.renderEditor();};
 Q.mvSec=function(si,d){const a=Q.editing.doc.sections,j=si+d;if(j<0||j>=a.length)return;[a[si],a[j]]=[a[j],a[si]];Q.renum();Q.renderEditor();};
 Q.addRow=function(si,t){const s=Q.editing.doc.sections[si];s.rows.push(t==='item'?blankItem():{type:'heading',text:''});Q.renum();Q.renderEditor();};
 Q.delRow=function(si,ri){Q.editing.doc.sections[si].rows.splice(ri,1);Q.renum();Q.renderEditor();};
 Q.mvRow=function(si,ri,d){const a=Q.editing.doc.sections[si].rows,j=ri+d;if(j<0||j>=a.length)return;[a[ri],a[j]]=[a[j],a[ri]];Q.renum();Q.renderEditor();};
 Q.bulkDisc=function(clear){const dm=clear?0:n0($('#bulk-dm').value),dl=clear?0:n0($('#bulk-dl').value);
-  if(!clear&&!dm&&!dl){toast('Isi persen diskon Material atau Jasa dulu');return;}
+  if(!clear&&!dm&&!dl){toast('Enter a Material or Labour discount % first');return;}
   Q.editing.doc.sections.forEach(s=>s.rows.forEach(r=>{if(r.type!=='item'||r.kind==='lot')return;if(clear||dm)r.disc_mat=dm;if(clear||dl)r.disc_lab=dl;}));Q.renderEditor();};
 Q.lumpManual=function(si,ri,on){const rows=Q.editing.doc.sections[si].rows,r=rows[ri];if(on){const t=lumpTotal(rows,ri,false);r.lump.mat=t.m;r.lump.lab=t.l;r.lump.manual=true;}else r.lump.manual=false;Q.renderEditor();};
 Q.toggleLump=function(si,ri,on){const r=Q.editing.doc.sections[si].rows[ri];if(on){r.lump={span:2,mat:0,lab:0,manual:false};}else delete r.lump;Q.renderEditor();};
 Q.renum=function(){if(Q.editing.locked)return;Q.editing.doc.sections.forEach((s,i)=>{s.roman=ROMAN[i]||'';autoNumber(s);});};
 Q.validate=function(d){
-  if(!d.to.trim())return'Kolom "Kepada (To)" belum diisi.';
-  if(!d.subject.trim())return'Kolom "Perihal" belum diisi.';
-  if(!d.sections.some(s=>s.rows.some(r=>r.type==='item'&&r.desc.trim())))return'Belum ada item penawaran.';
+  if(!d.to.trim())return'"To" is required.';
+  if(!d.subject.trim())return'"Subject" is required.';
+  if(!d.sections.some(s=>s.rows.some(r=>r.type==='item'&&r.desc.trim())))return'Add at least one item.';
   return'';
 };
 Q.save=async function(){
   const E=Q.editing,d=E.doc;Q.renum();
   const v=Q.validate(d);if(v)return toast(v,1);
-  if(!/^[A-Z]{1,5}$/.test(d.sales_code||''))return toast('Kode sales harus huruf saja (1-5 huruf), mis. RS, FH, AA.',1);
-  if(!d.signer.name.trim())return toast('Nama penanda tangan belum diisi.',1);
+  if(!/^[A-Z]{1,5}$/.test(d.sales_code||''))return toast('Sales code must be letters only (1-5), e.g. RS, FH, AA.',1);
+  if(!d.signer.name.trim())return toast('Signer name is required.',1);
   d.grand_total=docTotals(d).grand;
   try{await api.saveSigner({code:d.sales_code,name:d.signer.name,title:d.signer.title,phone:d.signer.phone});await loadSigners();}catch(e){return toast(e.message,1);}
   const b=$('#btn-save'),bh=b?.innerHTML;if(b){b.disabled=true;b.textContent='Saving…';}
   try{
     const r=await api.save(E.id,d);
     E.dirty=false;Draft.clear();
-    toast((E.id?'Tersimpan: ':'Quotation baru dibuat: ')+r.number);
+    toast((E.id?'Saved: ':'Quotation created: ')+r.number);
     await Q.list(true).then(()=>Q.edit(r.id));
   }catch(e){toast(e.message,1);if(b){b.disabled=false;b.innerHTML=bh;}}
 };
@@ -1131,8 +1154,8 @@ Q.openPrint=function(d,number,cust,status,id){
   const canSend=!!id&&status!=='Direvisi'&&status!=='Batal';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
-    ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share untuk internal (validasi / laporan / minta ACC)">${WA_IC} Share</button>`:''}
-    <button class="btn btn-pri btn-sm" id="pp">🖨 Cetak / Simpan PDF</button><button class="btn btn-sm" id="pc">Tutup</button></div><iframe></iframe></div>`;
+    ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share internally (review / report / approval)">${WA_IC} Share</button>`:''}
+    <button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
   m.querySelector('#pc').onclick=()=>m.remove();
@@ -1144,20 +1167,20 @@ Q.openPrint=function(d,number,cust,status,id){
 // Tidak mengubah status quotation. Untuk menandai TERKIRIM ke klien tetap lewat Aksi ▾ → Kirim / Share ke klien.
 const WA_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.03c-.25.69-1.44 1.32-1.98 1.36-.51.05-.98.24-3.3-.69-2.79-1.1-4.55-3.95-4.69-4.13-.14-.18-1.12-1.49-1.12-2.85 0-1.35.71-2.02.96-2.3.25-.27.55-.34.73-.34l.53.01c.17 0 .4-.06.62.48.25.6.84 2.06.91 2.21.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.36 1.46.29.15.46.12.63-.07.18-.2.73-.85.92-1.14.19-.3.38-.25.65-.15.27.1 1.7.8 2 .95.29.15.49.22.56.34.07.13.07.71-.18 1.4Z"/></svg>';
 Q.waShare=async function(id,btn){
-  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Simpan Draft dulu sebelum di-share.',1);
+  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Save the draft before sharing.',1);
   const r=Q.byId(id);if(!r)return;
   const d=r.data||{},name=Q.fileName(r.number,d.to,d.attn)+'.pdf';
   const title=`Quotation ${r.number}${d.to?' — '+d.to:''}`;
-  const old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='Menyiapkan…';}
+  const old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='Preparing…';}
   let file;
   try{file=new File([await Q.makePdf(d,r.number,r.status)],name,{type:'application/pdf'});}
-  catch(e){if(btn){btn.disabled=false;btn.innerHTML=old;}return toast('Gagal membuat PDF: '+(e.message||e),1);}
+  catch(e){if(btn){btn.disabled=false;btn.innerHTML=old;}return toast('Failed to create PDF: '+(e.message||e),1);}
   if(btn){btn.disabled=false;btn.innerHTML=old;}
   const data={files:[file],title,text:title};
   if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
     // Browser belum bisa share file: download PDF lalu buka WhatsApp untuk dilampirkan
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
-    alert('Browser ini belum bisa kirim file langsung. PDF sudah di-download — WhatsApp akan dibuka, lampirkan file-nya di sana.');
+    alert('This browser cannot share files directly. The PDF has been downloaded — WhatsApp will open; attach the file there.');
     window.open('https://web.whatsapp.com/','_blank');return;
   }
   const go=()=>navigator.share(data);
@@ -1165,18 +1188,18 @@ Q.waShare=async function(id,btn){
   catch(e){
     if(e?.name==='AbortError')return; // jendela share ditutup
     const ov=document.createElement('div');ov.className='modal';ov.style.zIndex=80; // jeda membuat PDF kadang membuat browser minta klik ulang
-    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF siap dibagikan</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
-      <button class="btn btn-share" id="shn">${WA_IC} Share sekarang</button> <button class="btn" id="shx">Batal</button></div>`;
+    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF ready to share</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
+      <button class="btn btn-share" id="shn">${WA_IC} Share now</button> <button class="btn" id="shx">Cancel</button></div>`;
     document.body.appendChild(ov);ov.querySelector('#shx').onclick=()=>ov.remove();
-    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){if(err?.name!=='AbortError')toast('Tidak bisa share: '+(err.message||err),1);}};
+    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){if(err?.name!=='AbortError')toast('Could not share: '+(err.message||err),1);}};
   }
 };
 // ---------- Kirim ke klien (Email / WhatsApp) ----------
 Q.sendStart=async function(id,modal){
-  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Simpan Draft dulu sebelum dikirim.',1);
+  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Save the draft before sending.',1);
   const r=Q.byId(id);if(!r)return;
   if(r.status==='Draft'){
-    if(!confirm(`Kirim ${r.number} ke klien?\n\nQuotation akan ditandai TERKIRIM dan isinya dikunci (tulisan DRAFT hilang dari PDF).\nKalau nanti perlu diubah, pakai Revisi.`))return;
+    if(!confirm(`Send ${r.number} to the client?\n\nThe quotation will be marked SENT and locked (the DRAFT watermark is removed from the PDF).\nTo change it later, create a revision.`))return;
     try{await api.status(id,'Terkirim');}catch(e){return toast(e.message,1);}
     if(Q.editing?.id===id){Q.editing.dirty=false;Draft.clear();}
     await Q.list(true);
@@ -1190,7 +1213,7 @@ const SHARE_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stro
 Q.loadPdfLibs=()=>Q._libs||(Q._libs=Promise.all([
   ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas],
   ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf]
-].map(([src,ok])=>ok()?1:new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{Q._libs=null;rej(new Error('Library PDF gagal dimuat, cek koneksi internet.'));};document.head.appendChild(s);}))));
+].map(([src,ok])=>ok()?1:new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{Q._libs=null;rej(new Error('PDF library failed to load, check your internet connection.'));};document.head.appendChild(s);}))));
 // Buat file PDF A4 dari tampilan cetak: kop & footer di tiap halaman, potongan halaman tidak membelah baris tabel
 Q.makePdf=async function(d,number,status){
   await Q.loadPdfLibs();
@@ -1229,29 +1252,29 @@ Q.makePdf=async function(d,number,status){
 Q.sharePdf=async function(r){
   const d=r.data||{},name=Q.fileName(r.number,d.to,d.attn)+'.pdf';
   const busy=document.createElement('div');busy.className='modal';busy.style.zIndex=80;
-  busy.innerHTML='<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>Menyiapkan PDF…</b><div class="hint" style="margin-top:6px">'+esc(name)+'</div></div>';
+  busy.innerHTML='<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>Preparing PDF…</b><div class="hint" style="margin-top:6px">'+esc(name)+'</div></div>';
   document.body.appendChild(busy);
   let file;
   try{file=new File([await Q.makePdf(d,r.number,r.status)],name,{type:'application/pdf'});}
-  catch(e){busy.remove();return toast('Gagal membuat PDF: '+(e.message||e),1);}
+  catch(e){busy.remove();return toast('Failed to create PDF: '+(e.message||e),1);}
   busy.remove();
   const {msg,subj}=Q.sendMsg(r);
   const data={files:[file],title:subj,text:msg};
   const em=(Q.sendContacts()[String(d.to||'').trim().toLowerCase()]||{}).email;
-  if(em){try{await navigator.clipboard.writeText(em);toast('Email klien ('+em+') sudah disalin — tinggal Paste (Ctrl+V) di kolom To.');}catch(e){}}
+  if(em){try{await navigator.clipboard.writeText(em);toast('Client email ('+em+') copied — paste it (Ctrl+V) into the To field.');}catch(e){}}
   if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
-    toast('Browser ini belum bisa Share file — PDF sudah di-download, lampirkan lewat Email/WhatsApp.');
+    toast('This browser cannot share files — the PDF has been downloaded; attach it via Email/WhatsApp.');
     return Q.sendPanel(r,true);
   }
   const go=async()=>{try{await navigator.share(data);}catch(e){if(e?.name==='AbortError')return;throw e;}};
   try{await go();}
   catch(e){ // jeda membuat PDF kadang membuat browser minta klik ulang
     const ov=document.createElement('div');ov.className='modal';ov.style.zIndex=80;
-    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF siap dibagikan</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
-      <button class="btn btn-share" id="shn">${SHARE_IC} Share sekarang</button> <button class="btn" id="shx">Batal</button></div>`;
+    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF ready to share</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
+      <button class="btn btn-share" id="shn">${SHARE_IC} Share now</button> <button class="btn" id="shx">Cancel</button></div>`;
     document.body.appendChild(ov);ov.querySelector('#shx').onclick=()=>ov.remove();
-    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){toast('Tidak bisa share: '+(err.message||err),1);}};
+    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){toast('Could not share: '+(err.message||err),1);}};
   }
 };
 
@@ -1259,27 +1282,27 @@ Q.sendContacts=()=>{try{return JSON.parse(localStorage.getItem('siakun_contacts_
 Q.sendMsg=function(r){
   const d=r.data||{},s=d.signer||{},T=docTotals(d);
   const attn=String(d.attn||'').replace(/\s*\(.*?\)\s*/g,' ').trim();
-  const greet=attn&&attn!=='-'?attn:'Bapak/Ibu';
+  const greet=attn&&attn!=='-'?attn:'Sir/Madam';
   return{subj:`Quotation ${r.number} - ${d.subject||''}`.trim(),
-    msg:`Dengan hormat, ${greet},\n\nBersama ini kami kirimkan penawaran harga dari PT Andrika Mitra Solusi:\nNo. : ${r.number}\nPerihal : ${d.subject||'-'}\nNilai : IDR ${fmt(T.grand)}${T.vat?' (termasuk PPN)':''}\n\nFile penawaran (PDF) terlampir. Apabila ada yang ingin ditanyakan atau didiskusikan, kami siap membantu.\n\nTerima kasih.\n\nHormat kami,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`};
+    msg:`Dear ${greet},\n\nPlease find attached our quotation from PT Andrika Mitra Solusi:\nNo. : ${r.number}\nSubject : ${d.subject||'-'}\nValue : IDR ${fmt(T.grand)}${T.vat?' (incl. VAT)':''}\n\nShould you have any questions, please do not hesitate to contact us.\n\nThank you.\n\nBest regards,\n${s.name||''}\n${s.title||''}\nPT Andrika Mitra Solusi${s.phone?'\n'+s.phone:''}`};
 };
 Q.sendPanel=function(r,downloaded){
   const d=r.data||{};
   const ck=String(d.to||'').trim().toLowerCase(),saved=Q.sendContacts()[ck]||{};
   const {msg,subj}=Q.sendMsg(r);
   const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
-  p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Tutup</button></div>
+  p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Close</button></div>
    <div class="sendbody">
-    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">${downloaded?'✅ PDF sudah di-download':'Simpan PDF-nya dulu'}</div>
-      <div class="hint">${downloaded?'Cek folder <b>Downloads</b>. Kalau belum ada, klik Simpan PDF.':''} Nama file: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — di jendela cetak pilih <b>Save as PDF / Simpan sebagai PDF</b>.</div>
-      <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px">⬇ Simpan PDF</button></div></div>
+    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">${downloaded?'✅ PDF downloaded':'Save the PDF first'}</div>
+      <div class="hint">${downloaded?'Check your <b>Downloads</b> folder. If it is not there, click Save PDF.':''} File name: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — in the print window choose <b>Save as PDF</b>.</div>
+      <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px">⬇ Save PDF</button></div></div>
     <div class="sstep"><div class="dpn">2</div><div style="flex:1"><div class="dpt">Tujuan</div>
-      <div class="g2" style="margin-top:6px"><div><label class="hint">Email klien</label><input class="inp" id="sem" type="email" placeholder="nama@perusahaan.com" value="${esc(saved.email||'')}"></div>
-      <div><label class="hint">No. WhatsApp klien</label><input class="inp" id="swa" inputmode="tel" placeholder="0812…" value="${esc(saved.wa||'')}"></div></div>
-      <label class="hint" style="display:block;margin-top:8px">Pesan (boleh diubah)</label><textarea class="inp" id="smsg" rows="9">${esc(msg)}</textarea></div></div>
-    <div class="sstep"><div class="dpn">3</div><div style="flex:1"><div class="dpt">Kirim lewat</div>
-      <div class="sbtns"><button class="btn" id="sgm">✉️ Gmail</button><button class="btn" id="sml">📧 Aplikasi Email</button><button class="btn" id="swb" style="background:#25D366;color:#fff;border-color:#25D366">💬 WhatsApp</button></div>
-      <div class="hint" style="margin-top:8px">⚠️ Lampirkan file PDF dari langkah 1 (biasanya di folder <b>Downloads</b>) sebelum tekan kirim — browser tidak bisa melampirkan file otomatis.</div></div></div>
+      <div class="g2" style="margin-top:6px"><div><label class="hint">Client email</label><input class="inp" id="sem" type="email" placeholder="name@company.com" value="${esc(saved.email||'')}"></div>
+      <div><label class="hint">Client WhatsApp</label><input class="inp" id="swa" inputmode="tel" placeholder="0812…" value="${esc(saved.wa||'')}"></div></div>
+      <label class="hint" style="display:block;margin-top:8px">Message (editable)</label><textarea class="inp" id="smsg" rows="9">${esc(msg)}</textarea></div></div>
+    <div class="sstep"><div class="dpn">3</div><div style="flex:1"><div class="dpt">Send via</div>
+      <div class="sbtns"><button class="btn" id="sgm">✉️ Gmail</button><button class="btn" id="sml">📧 Email app</button><button class="btn" id="swb" style="background:#25D366;color:#fff;border-color:#25D366">💬 WhatsApp</button></div>
+      <div class="hint" style="margin-top:8px">⚠️ Attach the PDF from step 1 (usually in <b>Downloads</b>) before sending — the browser cannot attach files automatically.</div></div></div>
    </div></div>`;
   document.body.appendChild(p);
   const $p=q=>p.querySelector(q);
@@ -1448,7 +1471,7 @@ Q._lumpGap=function(s,ri,cov){
 const K={rows:null,tab:'Semua',q:'',f:null};
 const CT_TYPES=['Customer','Supplier','Subcon'];
 const BANKS=['BCA','Mandiri','BNI','BRI','BSI','CIMB Niaga','Permata','Danamon','BTN','OCBC','Panin','Maybank','Mega','Jago','SeaBank','Bank DKI','Bank BJB'];
-const TOPS=[['Cash','Cash'],['7','7 hari'],['14','14 hari'],['30','30 hari']];
+const TOPS=[['Cash','Cash'],['7','7 days'],['14','14 days'],['30','30 days']];
 const topLabel=v=>(TOPS.find(t=>t[0]===v)||[0,v])[1]||'';
 const kapi={
   list:()=>rpc('siakun_contact_list',{p_session_token:token()}),
@@ -1460,11 +1483,11 @@ K.ensure=async function(){if(!K.rows){try{await K.load();}catch(e){K.rows=null;t
 K.byId=id=>(K.rows||[]).find(c=>c.id===id);
 K.isSup=f=>(f.types||[]).some(t=>t==='Supplier'||t==='Subcon');
 K.list=async function(){
-  if(Q.editing?.dirty&&!confirm('Ada perubahan quotation yang belum disimpan. Keluar tanpa menyimpan?\n(Isian tetap tersimpan sementara, bisa dilanjutkan dari daftar.)')){PAGE='quotation';renderNav();return;}
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
   Q.editing=null;
-  $('#page-title').textContent='Kontak';
-  const c=$('#content');c.innerHTML='<div class="loading">Memuat kontak…</div>';
-  try{await K.load();}catch(e){c.innerHTML=`<div class="card err">Gagal memuat kontak: ${esc(e.message)}</div>`;return;}
+  $('#page-title').textContent='Contacts';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading contacts…</div>';
+  try{await K.load();}catch(e){c.innerHTML=`<div class="card err">Failed to load contacts: ${esc(e.message)}</div>`;return;}
   K.render();
 };
 K.render=function(){
@@ -1475,29 +1498,29 @@ K.render=function(){
     .filter(r=>!f||[r.name,r.npwp,r.address,r.notes,...(r.pics||[]).flatMap(p=>[p.name,p.phone,p.email])].join(' ').toLowerCase().includes(f));
   c.innerHTML=`
   <div class="toolbar">
-    <div class="ktabs">${['Semua',...CT_TYPES].map(t=>`<button class="ktab${K.tab===t?' on':''}" onclick="K.tab='${t}';K.render()">${t} <span>${cnt(t)}</span></button>`).join('')}</div>
-    <input class="inp" id="k-q" placeholder="🔍 Cari nama, PIC, no. HP, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <div class="ktabs">${['Semua',...CT_TYPES].map(t=>`<button class="ktab${K.tab===t?' on':''}" onclick="K.tab='${t}';K.render()">${t==='Semua'?'All':t} <span>${cnt(t)}</span></button>`).join('')}</div>
+    <input class="inp" id="k-q" placeholder="🔍 Search name, PIC, phone, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <div style="flex:1"></div>
-    <button class="btn btn-pri" onclick="K.edit()">＋ Kontak Baru</button>
+    <button class="btn btn-pri" onclick="K.edit()">＋ New Contact</button>
   </div>
   <div class="card" style="padding:0;overflow:hidden">
-  ${list.length?`<table class="list klist"><thead><tr><th>Nama</th><th>Jenis</th><th>PIC</th><th>No. HP</th><th>Status Pajak</th><th></th></tr></thead><tbody>
+  ${list.length?`<table class="list klist"><thead><tr><th>Name</th><th>Type</th><th>PIC</th><th>Phone</th><th>Tax Status</th><th></th></tr></thead><tbody>
   ${list.map(r=>{const p=(r.pics||[]).filter(x=>x.name||x.phone);const p0=p[0]||{};
     return`<tr>
     <td class="cust"><div class="c1" title="${esc(r.name)}">${esc(r.name)}</div>${r.address?`<div class="hint c2" title="${esc(r.address)}">${esc(r.address)}</div>`:''}</td>
-    <td data-l="Jenis">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</td>
+    <td data-l="Type">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</td>
     <td data-l="PIC" class="kc">${esc(p0.name||'-')}${p.length>1?` <span class="hint">+${p.length-1}</span>`:''}</td>
-    <td data-l="No. HP" class="kc">${esc(p0.phone||'-')}</td>
-    <td data-l="Status pajak">${r.tax_status?`<span class="badge ${r.tax_status==='PKP'?'tx-pkp':'tx-non'}">${esc(r.tax_status)}</span>`:'<span class="hint">-</span>'}</td>
-    <td class="actc"><div class="acts">${icBtn('eye','Lihat',`K.view('${r.id}')`)}<button class="actbtn" onclick="K.menu(this,'${r.id}')">Aksi <span class="car">▾</span></button></div></td></tr>`;}).join('')}
-  </tbody></table>`:`<div class="empty">${rows.length?'Tidak ada kontak yang cocok.':'Belum ada kontak. Klik <b>＋ Kontak Baru</b>.'}</div>`}
+    <td data-l="Phone" class="kc">${esc(p0.phone||'-')}</td>
+    <td data-l="Tax status">${r.tax_status?`<span class="badge ${r.tax_status==='PKP'?'tx-pkp':'tx-non'}">${esc(r.tax_status)}</span>`:'<span class="hint">-</span>'}</td>
+    <td class="actc"><div class="acts">${icBtn('eye','View',`K.view('${r.id}')`)}<button class="actbtn" onclick="K.menu(this,'${r.id}')">Actions <span class="car">▾</span></button></div></td></tr>`;}).join('')}
+  </tbody></table>`:`<div class="empty">${rows.length?'No matching contacts.':'No contacts yet. Click <b>＋ New Contact</b>.'}</div>`}
   </div>`;
 };
 K.menu=function(btn,id){
   const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===id)return;}
   const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id=id;
   m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();K.edit('${id}')">${svgI('edit')}<span>Edit</span></button><div class="am-sep"></div>
-    <button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();K.remove('${id}')">${svgI('trash')}<span>Hapus</span></button>`;
+    <button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();K.remove('${id}')">${svgI('trash')}<span>Delete</span></button>`;
   document.body.appendChild(m);
   const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
   m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
@@ -1517,12 +1540,12 @@ K.view=function(id){
   const pics=(r.pics||[]).filter(p=>p.name||p.phone||p.email);
   K.modal(esc(r.name),`
     <div style="margin-bottom:10px">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</div>
-    ${ln('Status pajak',r.tax_status)}${ln('NPWP',r.npwp)}${ln('Alamat',r.address)}
+    ${ln('Tax status',r.tax_status)}${ln('NPWP',r.npwp)}${ln('Address',r.address)}
     <div class="kv"><span>PIC</span><div>${pics.length?pics.map(p=>`<div class="kpic"><b>${esc(p.name||'-')}</b>${p.title?` · ${esc(p.title)}`:''}<br><span class="hint">${[p.phone,p.email].filter(Boolean).map(esc).join(' · ')||'-'}</span></div>`).join(''):'<span class="hint">-</span>'}</div></div>
-    ${sup?ln('Bank',r.bank_name)+ln('No. rekening',r.bank_account)+ln('Atas nama',r.bank_holder)+ln('Term of Payment',topLabel(r.top)):''}
-    ${ln('Catatan',r.notes)}
-    ${r.used_in?`<div class="hint" style="margin-top:10px">Dipakai di quotation: ${esc(r.used_in)}</div>`:''}`,
-    `<button class="btn" onclick="K.close()">Tutup</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);
+    ${sup?ln('Bank',r.bank_name)+ln('Account no.',r.bank_account)+ln('Account name',r.bank_holder)+ln('Term of Payment',topLabel(r.top)):''}
+    ${ln('Notes',r.notes)}
+    ${r.used_in?`<div class="hint" style="margin-top:10px">Used in quotation: ${esc(r.used_in)}</div>`:''}`,
+    `<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);
 };
 // ---------- Form tambah / edit ----------
 K.edit=function(id,opt={}){
@@ -1530,7 +1553,7 @@ K.edit=function(id,opt={}){
   K.f=r?clone(r):{name:opt.name||'',types:opt.types||['Customer'],tax_status:'',npwp:'',address:'',pics:[],bank_name:'',bank_account:'',bank_holder:'',top:'14',notes:''};
   if(!K.f.pics.length)K.f.pics=[{name:'',title:'',phone:'',email:''}];
   K.fid=id||null;K.fopt=opt;
-  K.modal(r?'Edit Kontak':'Kontak Baru',K.formHtml(),`<button class="btn" onclick="K.close()">Batal</button><button class="btn btn-pri" id="k-save" onclick="K.save()">Simpan</button>`);
+  K.modal(r?'Edit Contact':'New Contact',K.formHtml(),`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="k-save" onclick="K.save()">Save</button>`);
   setTimeout(()=>document.getElementById('kf-name')?.focus(),30);
 };
 K.fset=(k,v)=>{K.f[k]=v;};
@@ -1541,73 +1564,73 @@ K.formHtml=function(){
   const topOther=f.top&&!TOPS.some(t=>t[0]===f.top)||f._topOther;
   const i=(k,ph='',a='')=>`<input class="inp" value="${esc(f[k])}" placeholder="${ph}" ${a} oninput="K.fset('${k}',this.value)">`;
   return`
-  <div class="kf"><label class="hint">Jenis kontak <b class="req">*</b></label>
+  <div class="kf"><label class="hint">Contact type <b class="req">*</b></label>
     <div class="kchips">${CT_TYPES.map(t=>`<label class="kchip${f.types.includes(t)?' on':''}"><input type="checkbox" ${f.types.includes(t)?'checked':''} onchange="K.togType('${t}',this.checked)">${t}</label>`).join('')}</div></div>
-  <div class="kf"><label class="hint">Nama perusahaan / perorangan <b class="req">*</b></label>${i('name','PT … / nama orang','id="kf-name"')}</div>
+  <div class="kf"><label class="hint">Company / individual name <b class="req">*</b></label>${i('name','PT … / person name','id="kf-name"')}</div>
   <div class="grid g2">
-    <div class="kf"><label class="hint">Status pajak</label><select class="inp" onchange="K.f.tax_status=this.value;K.redraw()">
-      ${[['','— belum diketahui —'],['PKP','PKP'],['Non-PKP','Non-PKP']].map(([v,l])=>`<option value="${v}" ${f.tax_status===v?'selected':''}>${l}</option>`).join('')}</select></div>
-    <div class="kf"><label class="hint">NPWP ${pkp?'<b class="req">*</b>':''}</label>${i('npwp','16 digit')}</div>
+    <div class="kf"><label class="hint">Tax status</label><select class="inp" onchange="K.f.tax_status=this.value;K.redraw()">
+      ${[['','— unknown —'],['PKP','PKP'],['Non-PKP','Non-PKP']].map(([v,l])=>`<option value="${v}" ${f.tax_status===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="kf"><label class="hint">NPWP ${pkp?'<b class="req">*</b>':''}</label>${i('npwp','16 digits')}</div>
   </div>
-  <div class="kf"><label class="hint">Alamat</label><textarea class="inp" rows="2" oninput="K.fset('address',this.value)">${esc(f.address)}</textarea></div>
+  <div class="kf"><label class="hint">Address</label><textarea class="inp" rows="2" oninput="K.fset('address',this.value)">${esc(f.address)}</textarea></div>
   <div class="kf"><label class="hint">PIC</label>
     ${f.pics.map((p,pi)=>`<div class="kpicrow">
-      <input class="inp" placeholder="Nama" value="${esc(p.name)}" oninput="K.f.pics[${pi}].name=this.value">
-      <input class="inp" placeholder="Jabatan" value="${esc(p.title)}" oninput="K.f.pics[${pi}].title=this.value">
-      <input class="inp" placeholder="No. HP" value="${esc(p.phone)}" oninput="K.f.pics[${pi}].phone=this.value">
+      <input class="inp" placeholder="Name" value="${esc(p.name)}" oninput="K.f.pics[${pi}].name=this.value">
+      <input class="inp" placeholder="Title" value="${esc(p.title)}" oninput="K.f.pics[${pi}].title=this.value">
+      <input class="inp" placeholder="Phone" value="${esc(p.phone)}" oninput="K.f.pics[${pi}].phone=this.value">
       <input class="inp" placeholder="Email" value="${esc(p.email)}" oninput="K.f.pics[${pi}].email=this.value">
-      <button class="ib" title="Hapus PIC" onclick="K.f.pics.splice(${pi},1);if(!K.f.pics.length)K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">✕</button></div>`).join('')}
+      <button class="ib" title="Remove PIC" onclick="K.f.pics.splice(${pi},1);if(!K.f.pics.length)K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">✕</button></div>`).join('')}
     <button class="dtog" onclick="K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">＋ PIC</button></div>
-  ${sup?`<div class="ksup"><div class="hint" style="font-weight:700;margin-bottom:8px">Khusus Supplier / Subcon</div>
+  ${sup?`<div class="ksup"><div class="hint" style="font-weight:700;margin-bottom:8px">Supplier / Subcon details</div>
     <div class="grid g2">
-      <div class="kf"><label class="hint">Nama bank</label><select class="inp" onchange="if(this.value==='_o'){K.f._bankOther=1;K.f.bank_name='';}else{K.f._bankOther=0;K.f.bank_name=this.value;}K.redraw()">
-        <option value="" ${!f.bank_name&&!bankOther?'selected':''}>— pilih bank —</option>${BANKS.map(b=>`<option ${f.bank_name===b?'selected':''}>${b}</option>`).join('')}<option value="_o" ${bankOther?'selected':''}>Lainnya…</option></select>
-        ${bankOther?`<input class="inp" style="margin-top:6px" placeholder="Nama bank" value="${esc(f.bank_name)}" oninput="K.fset('bank_name',this.value)">`:''}</div>
-      <div class="kf"><label class="hint">No. rekening</label>${i('bank_account')}</div>
-      <div class="kf"><label class="hint">Atas nama</label>${i('bank_holder')}</div>
-      <div class="kf"><label class="hint">Term of Payment default</label><select class="inp" onchange="if(this.value==='_o'){K.f._topOther=1;K.f.top='';}else{K.f._topOther=0;K.f.top=this.value;}K.redraw()">
-        <option value="" ${!f.top&&!topOther?'selected':''}>— belum ada —</option>${TOPS.map(([v,l])=>`<option value="${v}" ${f.top===v?'selected':''}>${l}</option>`).join('')}<option value="_o" ${topOther?'selected':''}>Lainnya…</option></select>
-        ${topOther?`<input class="inp" style="margin-top:6px" placeholder="mis. 50% DP, 50% setelah barang tiba" value="${esc(f.top)}" oninput="K.fset('top',this.value)">`:''}</div>
+      <div class="kf"><label class="hint">Bank</label><select class="inp" onchange="if(this.value==='_o'){K.f._bankOther=1;K.f.bank_name='';}else{K.f._bankOther=0;K.f.bank_name=this.value;}K.redraw()">
+        <option value="" ${!f.bank_name&&!bankOther?'selected':''}>— select bank —</option>${BANKS.map(b=>`<option ${f.bank_name===b?'selected':''}>${b}</option>`).join('')}<option value="_o" ${bankOther?'selected':''}>Other…</option></select>
+        ${bankOther?`<input class="inp" style="margin-top:6px" placeholder="Bank name" value="${esc(f.bank_name)}" oninput="K.fset('bank_name',this.value)">`:''}</div>
+      <div class="kf"><label class="hint">Account no.</label>${i('bank_account')}</div>
+      <div class="kf"><label class="hint">Account name</label>${i('bank_holder')}</div>
+      <div class="kf"><label class="hint">Default Term of Payment</label><select class="inp" onchange="if(this.value==='_o'){K.f._topOther=1;K.f.top='';}else{K.f._topOther=0;K.f.top=this.value;}K.redraw()">
+        <option value="" ${!f.top&&!topOther?'selected':''}>— none —</option>${TOPS.map(([v,l])=>`<option value="${v}" ${f.top===v?'selected':''}>${l}</option>`).join('')}<option value="_o" ${topOther?'selected':''}>Other…</option></select>
+        ${topOther?`<input class="inp" style="margin-top:6px" placeholder="e.g. 50% DP, 50% on delivery" value="${esc(f.top)}" oninput="K.fset('top',this.value)">`:''}</div>
     </div></div>`:''}
-  <div class="kf"><label class="hint">Catatan</label><textarea class="inp" rows="2" oninput="K.fset('notes',this.value)">${esc(f.notes)}</textarea></div>`;
+  <div class="kf"><label class="hint">Notes</label><textarea class="inp" rows="2" oninput="K.fset('notes',this.value)">${esc(f.notes)}</textarea></div>`;
 };
 K.togType=function(t,on){const s=new Set(K.f.types);on?s.add(t):s.delete(t);K.f.types=CT_TYPES.filter(x=>s.has(x));K.redraw();};
 K.save=async function(){
   const f=K.f;
-  if(!f.name.trim())return toast('Nama kontak wajib diisi.',1);
-  if(!f.types.length)return toast('Pilih minimal satu jenis kontak.',1);
-  if(f.tax_status==='PKP'&&!String(f.npwp||'').trim())return toast('NPWP wajib diisi kalau status pajaknya PKP.',1);
+  if(!f.name.trim())return toast('Contact name is required.',1);
+  if(!f.types.length)return toast('Select at least one contact type.',1);
+  if(f.tax_status==='PKP'&&!String(f.npwp||'').trim())return toast('NPWP is required for PKP.',1);
   const sup=K.isSup(f);
   const data={name:f.name.trim(),types:f.types,tax_status:f.tax_status,npwp:String(f.npwp||'').trim(),address:f.address||'',
     pics:f.pics.map(p=>({name:(p.name||'').trim(),title:(p.title||'').trim(),phone:(p.phone||'').trim(),email:(p.email||'').trim()})).filter(p=>p.name||p.title||p.phone||p.email),
     bank_name:sup?f.bank_name||'':'',bank_account:sup?f.bank_account||'':'',bank_holder:sup?f.bank_holder||'':'',top:sup?f.top||'':'',notes:f.notes||''};
-  const b=$('#k-save');if(b){b.disabled=true;b.textContent='Menyimpan…';}
+  const b=$('#k-save');if(b){b.disabled=true;b.textContent='Saving…';}
   try{
     const r=await kapi.save(K.fid,data);
     if(K.rows){const ix=K.rows.findIndex(x=>x.id===r.id);ix>=0?K.rows[ix]=r:K.rows.push(r);K.rows.sort((a,b)=>a.name.toLowerCase().localeCompare(b.name.toLowerCase()));}
-    K.close();toast(K.fid?'Kontak disimpan':'Kontak ditambahkan');
+    K.close();toast(K.fid?'Contact saved':'Contact added');
     if(K.fopt?.onSave)K.fopt.onSave(r);K.render();
-  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Simpan';}}
+  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Save';}}
 };
 K.remove=function(id){
   const r=K.byId(id);if(!r)return;
-  if(r.used_in){K.modal('Tidak bisa dihapus',`<b>${esc(r.name)}</b> sudah dipakai di quotation:<div style="margin:8px 0;font-weight:600">${esc(r.used_in)}</div><div class="hint">Quotation itu jejak rekam, jadi kontaknya harus tetap ada. Kalau ada data yang salah, pakai <b>Edit</b> saja.</div>`,`<button class="btn" onclick="K.close()">Tutup</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);return;}
-  K.modal('Hapus kontak?',`Hapus kontak <b>${esc(r.name)}</b>?<div class="hint" style="margin-top:6px">Ini tidak bisa dibatalkan.</div>`,`<button class="btn" onclick="K.close()">Batal</button><button class="btn btn-danger" id="k-del" onclick="K.doRemove('${id}')">Hapus</button>`);
+  if(r.used_in){K.modal('Cannot be deleted',`<b>${esc(r.name)}</b> is used in quotation:<div style="margin:8px 0;font-weight:600">${esc(r.used_in)}</div><div class="hint">Quotations are kept on record, so this contact must stay. If some data is wrong, use <b>Edit</b> instead.</div>`,`<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);return;}
+  K.modal('Delete contact?',`Delete contact <b>${esc(r.name)}</b>?<div class="hint" style="margin-top:6px">This cannot be undone.</div>`,`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-danger" id="k-del" onclick="K.doRemove('${id}')">Delete</button>`);
 };
 K.doRemove=async function(id){
-  const b=$('#k-del');if(b){b.disabled=true;b.textContent='Menghapus…';}
-  try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);K.close();toast('Kontak dihapus');K.render();}catch(e){K.close();toast(e.message,1);}
+  const b=$('#k-del');if(b){b.disabled=true;b.textContent='Deleting…';}
+  try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);K.close();toast('Contact deleted');K.render();}catch(e){K.close();toast(e.message,1);}
 };
 // ---------- Kolom "Kepada" di form Quotation: cari dari Kontak (Customer) ----------
 Q.toInput=async function(el){
   const d=Q.editing?.doc;if(!d)return;
   if(el.value!==d.to){Q.set('to',el.value);const c=d.contact_id&&K.byId(d.contact_id);if(c&&c.name!==el.value)delete d.contact_id;}
   const box=$('#to-drop');if(!box)return;
-  if(!K.rows){box.innerHTML='<div class="cd-it hint">Memuat kontak…</div>';box.classList.add('open');try{await K.ensure();}catch(e){box.innerHTML=`<div class="cd-it hint">Gagal memuat kontak</div>`;return;}}
+  if(!K.rows){box.innerHTML='<div class="cd-it hint">Loading contacts…</div>';box.classList.add('open');try{await K.ensure();}catch(e){box.innerHTML=`<div class="cd-it hint">Failed to load contacts</div>`;return;}}
   const q=el.value.trim().toLowerCase();
   const cs=K.rows.filter(c=>(c.types||[]).includes('Customer')&&(!q||c.name.toLowerCase().includes(q)||(c.pics||[]).some(p=>(p.name||'').toLowerCase().includes(q)))).slice(0,8);
   box.innerHTML=cs.map(c=>`<div class="cd-it" onmousedown="event.preventDefault();Q.pickCustomer('${c.id}')"><b>${esc(c.name)}</b><span class="hint">${esc([(c.pics||[])[0]?.name,c.address].filter(Boolean).join(' · '))}</span></div>`).join('')
-    +`<div class="cd-it cd-new" onmousedown="event.preventDefault();Q.newCustomer()">＋ Customer baru${q?` "<b>${esc(el.value.trim())}</b>"`:''}</div>`;
+    +`<div class="cd-it cd-new" onmousedown="event.preventDefault();Q.newCustomer()">＋ New customer${q?` "<b>${esc(el.value.trim())}</b>"`:''}</div>`;
   box.classList.add('open');
 };
 Q.toClose=()=>$('#to-drop')?.classList.remove('open');
