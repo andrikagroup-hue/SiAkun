@@ -232,6 +232,24 @@ tr:hover .kib{opacity:1}.kib:hover{background:#eef2f7;color:var(--ink)}.kwa:hove
 .kib2{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:9px;background:none;color:#94a3b8;cursor:pointer;opacity:.55;transition:.12s}
 tr:hover .kib2{opacity:1;color:#475569;border-color:var(--bdr);background:#fff}.kib2:hover{color:var(--pri)!important;border-color:var(--pri)!important}
 @media (max-width:900px){.ksum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ks{min-width:0}.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
+/* ---------- CHART OF ACCOUNTS ---------- */
+.ad-all{background:#334155}.ad-1{background:#0d9488}.ad-2{background:#e11d48}.ad-3{background:#7c3aed}.ad-4{background:#2563eb}.ad-5{background:#f59e0b}.ad-6{background:#ea580c}.ad-789{background:#64748b}
+.asum .ks{min-width:0}
+table.alist th:nth-child(1){width:110px}table.alist th:nth-child(2){width:auto}table.alist th:nth-child(3){width:110px}table.alist th:nth-child(4){width:140px}table.alist th:nth-child(5){width:110px}table.alist th:nth-child(6){width:96px}
+table.alist td{padding-top:11px;padding-bottom:11px}
+.acode{font-variant-numeric:tabular-nums;font-weight:600;color:#475569;white-space:nowrap}
+.aname div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr.ahead td{background:#f8fafc}tr.ahead .aname,tr.ahead .acode{font-weight:700;color:var(--ink)}
+tr.acls td{background:#fff;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#0f766e;padding:16px 16px 6px;border-bottom:1px solid var(--bdr)}
+table.alist tbody tr.acls:hover{background:#fff}
+tr.aoff td{opacity:.5}
+.ak-h{background:#e2e8f0;color:#334155}.ak-d{background:#f1f5f9;color:#64748b;font-weight:600}
+.acb{background:#ccfbf1;color:#0f766e;margin-left:6px;font-size:10px}
+.anb{font-size:12.5px;font-weight:600}.anb.dr{color:#0f766e}.anb.cr{color:#9333ea}
+.ast{font-size:12px;font-weight:600;color:#94a3b8}.ast.on{color:#16a34a}
+.aseg{display:inline-flex;background:#f1f5f9;border-radius:9px;padding:3px;gap:3px}.aseg button{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#64748b;padding:7px 16px;border-radius:7px;cursor:pointer}.aseg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.aro{background:#f8fafc;color:#475569}
+@media (max-width:900px){.asum{grid-template-columns:1fr 1fr}tr.acls td{display:block}tr.ahead td{background:none}.aname div{padding-left:0!important;white-space:normal}}
 /* ---------- TTD & CAP ---------- */
 .sigwrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .sigcard{border:1px solid var(--bdr);border-radius:12px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:10px}
@@ -380,15 +398,16 @@ const MENU=[
   {h:'SALES'},
   {id:'quotation',ic:'📑',t:'Quotation'},
   {id:'invoice',ic:'🧾',t:'Invoices & Payments',soon:1},
+  {h:'ESSENTIAL DATA'},
+  {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA'},
+  {id:'kontak',ic:'👥',t:'Contacts'},
+  {id:'produk',ic:'📦',t:'Items',soon:1},
   {h:'FINANCE'},
   {id:'kas',ic:'🏦',t:'Cash & Bank',soon:1},
-  {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA',soon:1},
   {id:'laporan',ic:'📊',t:'Reports',soon:1},
-  {h:'ASSETS & DATA'},
+  {h:'ASSETS'},
   {id:'inventaris',ic:'🏷️',t:'Inventory',soon:1},
   {id:'aset',ic:'🏢',t:'Fixed Assets',soon:1},
-  {id:'kontak',ic:'👥',t:'Contacts'},
-  {id:'produk',ic:'📦',t:'Products',soon:1},
 ];
 
 // =====================================================================
@@ -545,7 +564,7 @@ function renderNav(){
   const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
-function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();}
+function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();}
 async function boot(){
   if(await completeGoogleLogin()){location.replace(location.pathname);return;}
   if(!token()){$('#login').classList.remove('hidden');return;}
@@ -1686,6 +1705,144 @@ K.remove=function(id){
 K.doRemove=async function(id){
   const b=$('#k-del');if(b){b.disabled=true;b.textContent='Deleting…';}
   try{await kapi.del(id);K.rows=K.rows.filter(x=>x.id!==id);K.close();toast('Contact deleted');K.render();}catch(e){K.close();toast(e.message,1);}
+};
+// =====================================================================
+//  CHART OF ACCOUNTS (CoA) — kode X-XXXXX, data dari tabel siakun_accounts
+// =====================================================================
+const A={rows:null,cls:'all',q:''};
+const ACLS={1:'Assets',2:'Liabilities',3:'Equity',4:'Revenue',5:'Cost of Revenue',6:'Operating Expenses',7:'Other Income',8:'Other Expenses',9:'Income Tax'};
+const AGROUP=[['all','All',null],['1','Assets',[1]],['2','Liabilities',[2]],['3','Equity',[3]],['4','Revenue',[4]],['5','Cost of Revenue',[5]],['6','Expenses',[6]],['789','Other & Tax',[7,8,9]]];
+const aapi={
+  list:()=>rpc('siakun_account_list',{p_session_token:token()}),
+  save:(code,data)=>rpc('siakun_account_save',{p_session_token:token(),p_code:code||null,p_data:data}),
+  del:code=>rpc('siakun_account_delete',{p_session_token:token(),p_code:code}),
+};
+A.canEdit=()=>['Admin','Director'].includes(USER?.role);
+A.byCode=c=>(A.rows||[]).find(a=>a.code===c);
+A.depth=a=>{let d=0,p=a.parent_code,g=0;while(p&&g++<9){d++;p=A.byCode(p)?.parent_code;}return d;};
+A.defNB=cls=>[1,5,6,8,9].includes(+cls)?'Debit':'Credit';
+A.guessParent=code=>{ // header terdekat yang awalan kodenya cocok
+  if(!/^[1-9]-\d{5}$/.test(code))return'';let best='',bl=-1;
+  (A.rows||[]).filter(h=>h.kind==='Header'&&h.code!==code&&h.code[0]===code[0]).forEach(h=>{const s=h.code.slice(2).replace(/0+$/,'');if(code.slice(2).startsWith(s)&&s.length>bl){best=h.code;bl=s.length;}});
+  return best;
+};
+A.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Chart of Accounts';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading accounts…</div>';
+  try{A.rows=await aapi.list()||[];}catch(e){c.innerHTML=`<div class="card err">Failed to load accounts: ${esc(e.message)}</div>`;return;}
+  A.render();
+};
+A.setCls=function(k){A.cls=k;A.render();};
+A.render=function(){
+  const c=$('#content');if(PAGE!=='coa'||!c)return;
+  const rows=A.rows||[],f=A.q.trim().toLowerCase(),g=AGROUP.find(x=>x[0]===A.cls)||AGROUP[0];
+  const cnt=k=>{const gg=AGROUP.find(x=>x[0]===k);return gg[2]?rows.filter(a=>gg[2].includes(+a.class)).length:rows.length;};
+  const list=rows.filter(a=>!g[2]||g[2].includes(+a.class)).filter(a=>!f||(a.code+' '+a.name).toLowerCase().includes(f));
+  const ed=A.canEdit();
+  const IC_EDIT='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  let lastCls=null;
+  const body=list.map(a=>{
+    const sec=(!f&&a.class!==lastCls)?`<tr class="acls"><td colspan="6">${a.class} · ${ACLS[a.class]||''}</td></tr>`:'';lastCls=a.class;
+    const d=f?0:A.depth(a),hd=a.kind==='Header';
+    return sec+`<tr class="${hd?'ahead':''}${a.active?'':' aoff'}">
+      <td class="acode" data-l="Code">${esc(a.code)}</td>
+      <td class="aname" data-l="Account"><div style="padding-left:${d*18}px" title="${esc(a.name)}">${esc(a.name)}${a.is_cash_bank?' <span class="badge acb">Cash/Bank</span>':''}</div></td>
+      <td data-l="Type"><span class="badge ${hd?'ak-h':'ak-d'}">${hd?'Header':'Detail'}</span></td>
+      <td data-l="Normal balance"><span class="anb ${a.normal_balance==='Debit'?'dr':'cr'}">${a.normal_balance==='Debit'?'Debit':'Credit'}</span></td>
+      <td data-l="Status">${a.active?'<span class="ast on">Active</span>':'<span class="ast">Inactive</span>'}</td>
+      <td class="actc">${ed?`<div class="kacts"><button class="kib2" title="Edit" onclick="A.edit('${a.code}')">${IC_EDIT}</button><button class="kib2" title="Actions" onclick="A.menu(this,'${a.code}')">${IC_DOTS}</button></div>`:''}</td></tr>`;}).join('');
+  c.innerHTML=`
+  <div class="toolbar">
+    <input class="inp" id="a-q" placeholder="🔍 Search code or account name…" value="${esc(A.q)}" oninput="A.q=this.value;A.render();const e=$('#a-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <div style="flex:1"></div>
+    ${ed?'<button class="btn btn-pri" onclick="A.edit()">＋ New Account</button>':''}
+  </div>
+  <div class="ksum asum">${AGROUP.map(([k,l])=>`<button class="ks${A.cls===k?' on':''}" onclick="A.setCls('${k}')"><i class="kd ad-${k}"></i><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
+  <div class="card kcard">${list.length?`<table class="list klist alist"><thead><tr><th>Code</th><th>Account Name</th><th>Type</th><th>Normal Balance</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table>`
+    :`<div class="empty">${rows.length?'No matching accounts.':'No accounts yet.'}</div>`}</div>`;
+};
+A.menu=function(btn,code){
+  const a=A.byCode(code);if(!a)return;
+  const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===code)return;}
+  const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id=code;
+  m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();A.edit('${code}')">${svgI('edit')}<span>Edit</span></button>
+    <button class="am-it" onclick="document.getElementById('actmenu')?.remove();A.toggle('${code}')">${svgI(a.active?'x':'undo')}<span>${a.active?'Deactivate':'Activate'}</span></button><div class="am-sep"></div>
+    <button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();A.remove('${code}')">${svgI('trash')}<span>Delete</span></button>`;
+  document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
+  m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
+  setTimeout(()=>{const close=e=>{if(e.type==='keydown'&&e.key!=='Escape')return;if(e.type==='mousedown'&&m.contains(e.target))return;m.remove();['mousedown','keydown'].forEach(t=>document.removeEventListener(t,close));removeEventListener('scroll',close,true);};
+    ['mousedown','keydown'].forEach(t=>document.addEventListener(t,close));addEventListener('scroll',close,true);},0);
+};
+A.edit=function(code){
+  const a=code?A.byCode(code):null;
+  A.f=a?clone(a):{code:'',name:'',kind:'Detail',parent_code:'',normal_balance:'',is_cash_bank:false,active:true,notes:''};
+  A.f.parent_code=A.f.parent_code||'';A.fid=code||null;A.f._nbTouched=!!a;A.f._pTouched=!!a;
+  K.modal(a?'Edit Account':'New Account',A.formHtml(),`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="a-save" onclick="A.save()">Save</button>`);
+  setTimeout(()=>document.getElementById(a?'af-name':'af-code')?.focus(),30);
+};
+A.redraw=function(){const b=document.querySelector('#kmodal .kbody');if(b){const st=b.scrollTop,foc=document.activeElement?.id;b.innerHTML=A.formHtml();b.scrollTop=st;if(foc){const e=document.getElementById(foc);if(e){e.focus();if(e.setSelectionRange&&e.value!=null)try{e.setSelectionRange(e.value.length,e.value.length);}catch(_){}}}}};
+A.codeInput=function(v){
+  const f=A.f;f.code=v.trim();
+  if(/^[1-9]-\d{5}$/.test(f.code)){
+    if(!f._pTouched)f.parent_code=A.guessParent(f.code);
+    if(!f._nbTouched)f.normal_balance=A.defNB(f.code[0]);
+    if(f.parent_code&&A.byCode(f.parent_code)?.class!=+f.code[0])f.parent_code='';
+    A.redraw();
+  }
+};
+A.formHtml=function(){
+  const f=A.f,cls=/^[1-9]-\d{5}$/.test(f.code)?f.code[0]:null;
+  const heads=(A.rows||[]).filter(h=>h.kind==='Header'&&h.code!==A.fid&&(!cls||String(h.class)===cls));
+  return`
+  <div class="grid g2">
+    <div class="kf"><label class="hint">Account code <b class="req">*</b> <span>(X-XXXXX)</span></label><input class="inp" id="af-code" value="${esc(f.code)}" placeholder="e.g. 1-11400" maxlength="7" oninput="A.codeInput(this.value)"></div>
+    <div class="kf"><label class="hint">Class</label><div class="inp aro">${cls?cls+' · '+ACLS[cls]:'<span class="ne">Follows the first digit of the code</span>'}</div></div>
+  </div>
+  <div class="kf"><label class="hint">Account name <b class="req">*</b> <span>(English)</span></label><input class="inp" id="af-name" value="${esc(f.name)}" placeholder="e.g. Bank BCA (IDR)" oninput="A.f.name=this.value"></div>
+  <div class="grid g2">
+    <div class="kf"><label class="hint">Type</label><div class="aseg">${['Header','Detail'].map(k=>`<button class="${f.kind===k?'on':''}" onclick="A.f.kind='${k}';A.redraw()">${k}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:4px;font-size:11.5px">${f.kind==='Header'?'Group title only — cannot be used in transactions.':'Used in transactions and journals.'}</div></div>
+    <div class="kf"><label class="hint">Normal balance</label><div class="aseg">${['Debit','Credit'].map(k=>`<button class="${f.normal_balance===k?'on':''}" onclick="A.f.normal_balance='${k}';A.f._nbTouched=1;A.redraw()">${k}</button>`).join('')}</div></div>
+  </div>
+  <div class="kf"><label class="hint">Parent (header)</label><select class="inp" onchange="A.f.parent_code=this.value;A.f._pTouched=1">
+    <option value="">— none (top level) —</option>${heads.map(h=>`<option value="${h.code}" ${f.parent_code===h.code?'selected':''}>${h.code} · ${esc(h.name)}</option>`).join('')}</select></div>
+  <div class="grid g2">
+    ${cls==='1'?`<label class="tgl"><input type="checkbox" ${f.is_cash_bank?'checked':''} onchange="A.f.is_cash_bank=this.checked"><span class="tsw"></span>Cash / bank account</label>`:'<div></div>'}
+    <label class="tgl"><input type="checkbox" ${f.active?'checked':''} onchange="A.f.active=this.checked"><span class="tsw"></span>Active</label>
+  </div>
+  <div class="kf" style="margin-top:12px"><label class="hint">Notes</label><textarea class="inp" rows="2" oninput="A.f.notes=this.value">${esc(f.notes)}</textarea></div>`;
+};
+A.save=async function(){
+  const f=A.f;
+  if(!/^[1-9]-\d{5}$/.test(f.code))return toast('Account code must use the format X-XXXXX (e.g. 1-11400).',1);
+  if(!String(f.name).trim())return toast('Account name is required.',1);
+  if(!f.normal_balance)f.normal_balance=A.defNB(f.code[0]);
+  const data={code:f.code,name:f.name.trim(),kind:f.kind,parent_code:f.parent_code||'',normal_balance:f.normal_balance,is_cash_bank:f.code[0]==='1'&&!!f.is_cash_bank,active:!!f.active,notes:f.notes||''};
+  const b=$('#a-save');if(b){b.disabled=true;b.textContent='Saving…';}
+  try{
+    const r=await aapi.save(A.fid,data);
+    A.rows=A.rows.filter(x=>x.code!==A.fid&&x.code!==r.code);
+    if(A.fid&&A.fid!==r.code)A.rows.forEach(x=>{if(x.parent_code===A.fid)x.parent_code=r.code;});
+    A.rows.push(r);A.rows.sort((a,b)=>a.code.localeCompare(b.code));
+    K.close();toast(A.fid?'Account saved':'Account added');A.render();
+  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Save';}}
+};
+A.toggle=async function(code){
+  const a=A.byCode(code);if(!a)return;
+  try{const r=await aapi.save(code,{...a,parent_code:a.parent_code||'',active:!a.active});Object.assign(a,r);toast(r.active?'Account activated':'Account deactivated');A.render();}catch(e){toast(e.message,1);}
+};
+A.remove=function(code){
+  const a=A.byCode(code);if(!a)return;
+  if((A.rows||[]).some(x=>x.parent_code===code))return K.modal('Cannot be deleted',`<b>${esc(a.code)} · ${esc(a.name)}</b> still has sub-accounts.<div class="hint" style="margin-top:6px">Move or delete the sub-accounts first, or use <b>Deactivate</b>.</div>`,`<button class="btn btn-pri" onclick="K.close()">OK</button>`);
+  K.modal('Delete account?',`Delete account <b>${esc(a.code)} · ${esc(a.name)}</b>?<div class="hint" style="margin-top:6px">This cannot be undone. If the account may be needed later, use <b>Deactivate</b> instead.</div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-danger" id="a-del" onclick="A.doRemove('${code}')">Delete</button>`);
+};
+A.doRemove=async function(code){
+  const b=$('#a-del');if(b){b.disabled=true;b.textContent='Deleting…';}
+  try{await aapi.del(code);A.rows=A.rows.filter(x=>x.code!==code);K.close();toast('Account deleted');A.render();}catch(e){K.close();toast(e.message,1);}
 };
 // ---------- Kolom "Kepada" di form Quotation: cari dari Kontak (Customer) ----------
 Q.toInput=async function(el){
