@@ -1539,7 +1539,7 @@ const KNE='<span class="ne">Not filled yet</span>';
 K.phones=raw=>String(raw||'').split(/\s*\/\s*/).map(x=>x.trim()).filter(Boolean).map(x=>{
   const d=x.replace(/[^\d+]/g,'');let n=null;
   if(/^\+628\d{7,}$/.test(d))n=d.slice(3);else if(/^628\d{7,}$/.test(d))n=d.slice(2);else if(/^08\d{7,}$/.test(d))n=d.slice(1);
-  if(!n)return{txt:x,wa:null};
+  if(!n){const intl=/^\+(?!62)\d{8,15}$/.test(d);return{txt:x,wa:intl?d.slice(1):null};} // nomor luar negeri (+65 dll) tetap bisa WA
   return{txt:'+62 '+n.slice(0,3)+'-'+n.slice(3,7)+(n.length>7?'-'+n.slice(7):''),wa:'62'+n};
 });
 K.missing=r=>{const p=(r.pics||[]).find(x=>x.name||x.phone||x.email)||{};const m=[];
