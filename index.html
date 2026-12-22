@@ -197,11 +197,16 @@ table.list .r{text-align:right;white-space:nowrap}
 .lock{background:#fef3c7;border:1px solid #fde68a;color:#92400e;border-radius:9px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
 /* ---------- CONTACTS (tampilan) ---------- */
-.ksum{display:flex;gap:10px;flex-wrap:wrap;margin:-4px 0 14px}
-.ks{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--bdr);border-radius:11px;padding:8px 14px;font:inherit;font-size:13px;color:#475569}
-.ks b{font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}.ks span{font-weight:500}
-.kd{width:8px;height:8px;border-radius:50%;display:inline-block}.kd-Customer{background:#3b82f6}.kd-Supplier{background:#16a34a}.kd-Subcon{background:#f59e0b}.kd-inc{background:#e11d48}
-.ks-inc{cursor:pointer;transition:.15s}.ks-inc:hover{border-color:#fda4af;background:#fff1f2}.ks-inc.on{border-color:#e11d48;background:#fff1f2;color:#be123c}.ks-inc.on b{color:#be123c}.ks-inc em{font-style:normal;font-size:11px;margin-left:2px;opacity:.7}
+.ksum{display:flex;gap:12px;flex-wrap:wrap;margin:2px 0 16px}
+.ks{display:flex;align-items:center;gap:9px;min-width:132px;background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:10px 16px;font:inherit;font-size:13px;color:#64748b;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
+.ks b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}.ks span{font-weight:500}
+.ks:hover{border-color:#cbd5e1;box-shadow:0 2px 8px rgba(15,23,42,.06)}
+.ks.on{border-color:var(--pri);background:#f0fdfa;box-shadow:0 0 0 1px var(--pri) inset;color:#0f766e}.ks.on b{color:#0f766e}
+.kd{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}.kd-Semua{background:#334155}.kd-Customer{background:#3b82f6}.kd-Supplier{background:#16a34a}.kd-Subcon{background:#f59e0b}
+.kth-type{overflow:visible}
+.ktsel{position:relative;display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:3px 8px;margin-left:-8px;border-radius:7px;transition:background .15s}
+.ktsel:hover{background:#eef2f7}.ktsel.on{background:#ccfbf1;color:#0f766e}
+.ktsel select{position:absolute;inset:0;opacity:0;cursor:pointer;font:inherit;width:100%}
 .kcard{padding:0;overflow:clip}
 table.klist{table-layout:fixed}
 table.klist thead th{position:sticky;top:58px;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 var(--bdr);border-bottom:0}
@@ -226,8 +231,7 @@ tr:hover .kib{opacity:1}.kib:hover{background:#eef2f7;color:var(--ink)}.kwa:hove
 .kacts{display:flex;gap:4px;justify-content:flex-end;align-items:center}
 .kib2{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:9px;background:none;color:#94a3b8;cursor:pointer;opacity:.55;transition:.12s}
 tr:hover .kib2{opacity:1;color:#475569;border-color:var(--bdr);background:#fff}.kib2:hover{color:var(--pri)!important;border-color:var(--pri)!important}
-.kwarn{width:18px;height:18px;border-radius:50%;background:#ffe4e6;color:#e11d48;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;margin-right:4px;cursor:help}
-@media (max-width:900px){.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
+@media (max-width:900px){.ksum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ks{min-width:0}.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
 /* ---------- TTD & CAP ---------- */
 .sigwrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .sigcard{border:1px solid var(--bdr);border-radius:12px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:10px}
@@ -1508,7 +1512,7 @@ Q._lumpGap=function(s,ri,cov){
 // =====================================================================
 //  KONTAK (Customer / Supplier / Subcon)
 // =====================================================================
-const K={rows:null,tab:'Semua',q:'',f:null,onlyInc:false};
+const K={rows:null,tab:'Semua',q:'',f:null};
 const CT_TYPES=['Customer','Supplier','Subcon'];
 const BANKS=['BCA','Mandiri','BNI','BRI','BSI','CIMB Niaga','Permata','Danamon','BTN','OCBC','Panin','Maybank','Mega','Jago','SeaBank','Bank DKI','Bank BJB'];
 const TOPS=[['Cash','Cash'],['7','7 days'],['14','14 days'],['30','30 days']];
@@ -1544,32 +1548,29 @@ K.missing=r=>{const p=(r.pics||[]).find(x=>x.name||x.phone||x.email)||{};const m
 K.initials=n=>{const w=String(n||'').replace(/^(PT|CV|UD|PD)\.?\s+/i,'').replace(/[^A-Za-z0-9 ]/g,' ').trim().split(/\s+/).filter(Boolean);return((w[0]||'?')[0]+((w[1]||'')[0]||'')).toUpperCase();};
 K.copy=function(t){(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>toast('Copied: '+t)).catch(()=>prompt('Copy this number:',t));};
 const TAX_CLS={PKP:'tx-pkp','Non-PKP':'tx-non',Overseas:'tx-ovs'};
+K.setTab=function(t){K.tab=t;K.render();};
 K.render=function(){
   const c=$('#content');if(PAGE!=='kontak'||!c)return;
   const rows=K.rows||[],f=K.q.trim().toLowerCase();
   const cnt=t=>t==='Semua'?rows.length:rows.filter(r=>(r.types||[]).includes(t)).length;
-  const inc=rows.filter(r=>K.missing(r).length).length;
-  const list=rows.filter(r=>K.tab==='Semua'||(r.types||[]).includes(K.tab))
-    .filter(r=>!K.onlyInc||K.missing(r).length)
+    const list=rows.filter(r=>K.tab==='Semua'||(r.types||[]).includes(K.tab))
     .filter(r=>!f||[r.name,r.npwp,r.address,r.notes,...(r.pics||[]).flatMap(p=>[p.name,p.phone,p.email])].join(' ').toLowerCase().includes(f));
   const IC_EYE='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   const IC_COPY='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   c.innerHTML=`
   <div class="toolbar">
-    <div class="ktabs">${['Semua',...CT_TYPES].map(t=>`<button class="ktab${K.tab===t?' on':''}" onclick="K.tab='${t}';K.render()">${t==='Semua'?'All':t} <span>${cnt(t)}</span></button>`).join('')}</div>
     <input class="inp" id="k-q" placeholder="🔍 Search name, PIC, phone, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <div style="flex:1"></div>
     <button class="btn btn-pri" onclick="K.edit()">＋ New Contact</button>
   </div>
   <div class="ksum">
-    ${CT_TYPES.map(t=>`<div class="ks"><i class="kd kd-${t}"></i><b>${cnt(t)}</b><span>${t}</span></div>`).join('')}
-    <button class="ks ks-inc${K.onlyInc?' on':''}" onclick="K.onlyInc=!K.onlyInc;K.render()" title="${K.onlyInc?'Show all contacts':'Show only incomplete contacts'}"><i class="kd kd-inc"></i><b>${inc}</b><span>Incomplete</span>${K.onlyInc?'<em>✕</em>':''}</button>
+    ${['Semua',...CT_TYPES].map(t=>`<button class="ks${K.tab===t?' on':''} ks-${t}" onclick="K.setTab('${t}')"><i class="kd kd-${t}"></i><b>${cnt(t)}</b><span>${t==='Semua'?'All':t}</span></button>`).join('')}
   </div>
   <div class="card kcard">
-  ${list.length?`<table class="list klist"><thead><tr><th>Name</th><th>Type</th><th>PIC</th><th>Phone / Email</th><th>Tax Status</th><th></th></tr></thead><tbody>
+  ${list.length?`<table class="list klist"><thead><tr><th>Name</th><th class="kth-type"><label class="ktsel${K.tab!=='Semua'?' on':''}">${K.tab==='Semua'?'Type':K.tab}<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg><select onchange="K.setTab(this.value)" aria-label="Filter type">${['Semua',...CT_TYPES].map(t=>`<option value="${t}"${K.tab===t?' selected':''}>${t==='Semua'?'All':t}</option>`).join('')}</select></label></th><th>PIC</th><th>Phone / Email</th><th>Tax Status</th><th></th></tr></thead><tbody>
   ${list.map(r=>{const p=(r.pics||[]).filter(x=>x.name||x.phone||x.email);const p0=p[0]||{};const t0=(r.types||[])[0]||'Customer';
-    const ph=K.phones(p0.phone),miss=K.missing(r);
+    const ph=K.phones(p0.phone);
     return`<tr>
     <td class="kcell"><div class="kname"><div class="kav kav-${t0}">${esc(K.initials(r.name))}</div><div class="kn"><div class="c1" title="${esc(r.name)}">${esc(r.name)}</div>${r.address?`<div class="kaddr" title="${esc(r.address)}">${esc(r.address)}</div>`:`<div class="kaddr">${KNE}</div>`}</div></div></td>
     <td data-l="Type">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</td>
@@ -1577,8 +1578,8 @@ K.render=function(){
     <td data-l="Phone / Email" class="kc">${ph.length?ph.map(x=>`<div class="kph"><span title="${esc(x.txt)}">${esc(x.txt)}</span><button class="kib" title="Copy number" onclick="K.copy('${esc(x.txt)}')">${IC_COPY}</button>${x.wa?`<a class="kib kwa" title="Open WhatsApp" href="https://wa.me/${x.wa}" target="_blank" rel="noopener">${WA_IC}</a>`:''}</div>`).join(''):`<div>${KNE}</div>`}
       <div class="kem">${p0.email?`<a href="mailto:${esc(p0.email)}" title="${esc(p0.email)}">${esc(p0.email)}</a>`:KNE}</div></td>
     <td data-l="Tax status">${r.tax_status?`<span class="badge ${TAX_CLS[r.tax_status]||'tx-non'}">${esc(r.tax_status)}</span>`:KNE}</td>
-    <td class="actc"><div class="kacts">${miss.length?`<span class="kwarn" title="Not filled yet: ${esc(miss.join(', '))}">!</span>`:''}<button class="kib2" title="View" onclick="K.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="K.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`;}).join('')}
-  </tbody></table>`:`<div class="empty">${rows.length?(K.onlyInc?'All contacts in this view are complete.':'No matching contacts.'):'No contacts yet. Click <b>＋ New Contact</b>.'}</div>`}
+    <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="K.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="K.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`;}).join('')}
+  </tbody></table>`:`<div class="empty">${rows.length?'No matching contacts.':'No contacts yet. Click <b>＋ New Contact</b>.'}</div>`}
   </div>`;
 };
 K.menu=function(btn,id){
