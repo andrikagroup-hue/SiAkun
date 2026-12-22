@@ -59,6 +59,16 @@ function numv($v) { if ($v === null || $v === '') return 0; if (is_int($v) || is
 function boolv($v, bool $def): bool { if ($v === null) return $def; if (is_bool($v)) return $v; $t = strtolower(trim((string)$v)); if (in_array($t, ['true', 't', 'yes', 'y', 'on', '1'], true)) return true; if (in_array($t, ['false', 'f', 'no', 'n', 'off', '0'], true)) return false; throw new ApiError('invalid input syntax for type boolean: "' . $v . '"'); }
 function datev(?string $v): ?string { if ($v === null || $v === '') return null; $d = DateTimeImmutable::createFromFormat('!Y-m-d', substr($v, 0, 10)); if (!$d) throw new ApiError('invalid input syntax for type date: "' . $v . '"'); return $d->format('Y-m-d'); }
 function rand_hex(int $n): string { return bin2hex(random_bytes($n)); }
+function ulen(string $s): int { return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : (int)preg_match_all('/./us', $s); }
+function ulower(string $s): string { return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s); }
+// urutan nama seperti Postgres (en_US): huruf besar/kecil & tanda baca diabaikan dulu
+function name_cmp(string $a, string $b): int {
+  static $col = false;
+  if ($col === false) { $col = null; if (class_exists('Collator')) { $col = new Collator('en_US'); $col->setAttribute(Collator::ALTERNATE_HANDLING, Collator::SHIFTED); } }
+  if ($col) return $col->compare(ulower($a), ulower($b));
+  $k = fn($x) => preg_replace('/[^a-z0-9]+/', '', ulower($x));
+  return strcmp($k($a), $k($b)) ?: strcmp(ulower($a), ulower($b));
+}
 
 // ---------- bentuk baris (sama dengan keluaran Supabase/PostgREST) ----------
 function row_q(array $r): array { return ['id' => $r['id'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'sales_code' => $r['sales_code'], 'number' => $r['number'], 'doc_date' => $r['doc_date'], 'customer' => $r['customer'], 'subject' => $r['subject'], 'status' => $r['status'], 'grand_total' => numout($r['grand_total']), 'data' => jdec($r['data']), 'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])]; }
@@ -137,7 +147,7 @@ $FN['siakun_setting_set'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
   $k = $a['p_key'] ?? null; $v = $a['p_value'] ?? null;
   if (!in_array($k, ['company_stamp'], true)) throw new ApiError('Pengaturan tidak dikenal');
-  if ($v !== null && mb_strlen(s($v)) > 800000) throw new ApiError('Gambar terlalu besar');
+  if ($v !== null && ulen(s($v)) > 800000) throw new ApiError('Gambar terlalu besar');
   $v = $v === null ? null : nullif(s($v));
   q('INSERT INTO siakun_settings(`key`,value,updated_by,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value), updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)', [$k, $v, $u['username'], now6()]);
   return true;
@@ -150,7 +160,7 @@ $FN['siakun_signer_save'] = function (array $a) {
   $c = strtoupper(trim(s($a['p_code'] ?? null)));
   if ($c === '' || !preg_match('/^[A-Z]{1,5}$/', $c)) throw new ApiError('Kode sales harus huruf saja (1-5 huruf), mis. RS, FH, AA');
   $sig = array_key_exists('p_signature', $a) ? $a['p_signature'] : null;
-  if ($sig !== null && mb_strlen(s($sig)) > 600000) throw new ApiError('Gambar TTD terlalu besar');
+  if ($sig !== null && ulen(s($sig)) > 600000) throw new ApiError('Gambar TTD terlalu besar');
   return tx(function () use ($a, $u, $c, $sig) {
     $ex = one('SELECT * FROM siakun_signers WHERE code=? FOR UPDATE', [$c]);
     $name = s($a['p_name'] ?? ''); $title = s($a['p_title'] ?? ''); $phone = s($a['p_phone'] ?? '');
@@ -269,7 +279,7 @@ $FN['siakun_q_sign'] = function (array $a) {
 $FN['siakun_contact_list'] = function (array $a) {
   require_session($a['p_session_token'] ?? null);
   $rows = q('SELECT * FROM siakun_contacts ORDER BY LOWER(name)')->fetchAll();
-  if (class_exists('Collator')) { $col = new Collator('en_US'); $col->setAttribute(Collator::ALTERNATE_HANDLING, Collator::SHIFTED); usort($rows, fn($x, $y) => $col->compare(mb_strtolower($x['name']), mb_strtolower($y['name']))); } // urutan sama dengan Postgres (en_US)
+  usort($rows, fn($x, $y) => name_cmp($x['name'], $y['name']));
   return array_map(fn($r) => row_c($r) + ['used_in' => contact_usage($r['id'], $r['name'])], $rows);
 };
 $FN['siakun_contact_save'] = function (array $a) {
