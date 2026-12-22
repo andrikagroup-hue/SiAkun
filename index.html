@@ -233,7 +233,7 @@ tr:hover .kib2{opacity:1;color:#475569;border-color:var(--bdr);background:#fff}.
 @media (max-width:900px){.ksum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ks{min-width:0}.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
 /* ---------- DATA ENTRY (PR / PO / DO) ---------- */
 .dst-Draft{background:#f1f5f9;color:#475569}.dst-Signed{background:#dcfce7;color:#15803d}.dst-Revised{background:#fef3c7;color:#92400e}.dst-Cancelled{background:#fee2e2;color:#b91c1c;text-decoration:line-through}
-.ddl{background:#e0f2fe;color:#0369a1;white-space:normal;text-align:left;line-height:1.3}.ddl.dr{background:#f1f5f9;color:#64748b}.dpo{background:#ede9fe;color:#6d28d9;margin:1px 0}.dleg{background:#f1f5f9;color:#475569}
+.ddl{background:#e0f2fe;color:#0369a1;white-space:normal;text-align:left;line-height:1.3}.ddl.dr{background:#f1f5f9;color:#64748b}.dpo{background:#ede9fe;color:#6d28d9;margin:1px 0}.dleg{background:#f1f5f9;color:#475569}.dprw{background:#fef3c7;color:#92400e;margin-left:4px}
 table.dlist{table-layout:fixed}table.dlist th:nth-child(1){width:250px}table.dlist th:nth-child(2){width:auto}table.dlist th:nth-child(3){width:170px;text-align:right}table.dlist td:nth-child(3){text-align:right}
 table.dlist th:nth-child(4){width:150px}table.dlist th:nth-child(5){width:220px}table.dlist th:nth-child(6){width:84px}
 table.dlist td{height:auto;padding-top:11px;padding-bottom:11px}table.dlist tr.dcan td{opacity:.6}
@@ -1950,7 +1950,8 @@ D.list=async function(t){
   try{await Promise.all([D.load(),K.ensure()]);}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
   D.render();
 };
-D.stBadge=r=>`<span class="badge dst-${r.status}">${esc(r.status)}</span>`;
+D.stLabel=r=>r.doc_type==='PR'&&r.status==='Draft'?'Waiting Approval':r.status;
+D.stBadge=r=>`<span class="badge dst-${r.status}">${esc(D.stLabel(r))}</span>`;
 D.render=function(){
   const c=$('#content');const t=D.type;if(!c||!['pr','po','do'].includes(PAGE))return;
   const all=D.of(t),f=D.q.trim().toLowerCase();
@@ -1970,7 +1971,7 @@ D.render=function(){
     const d=r.data||{},cur=r.currency||'IDR';
     let c2='',c3='',c5='';
     if(t==='PO'){
-      const pr=D.prOfPO(r);c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${pr?'From '+esc(shortNo(pr.number)):(d.pr_number?esc(d.pr_number):'')}</div>`;
+      const pr=D.prOfPO(r);c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${pr?'From '+esc(shortNo(pr.number)):(d.pr_number?esc(d.pr_number):'')}${pr&&pr.status==='Draft'?' <span class="badge dprw" title="The PR this PO comes from is still Waiting Approval">PR not yet approved</span>':''}</div>`;
       c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
       const dl=D.deliveries(r);c5=dl.map(x=>`<span class="badge ddl${x.draft?' dr':''}" title="${x.draft?'DO still Draft':''}">${esc(x.label)}</span>`).join(' ');
     }else if(t==='PR'){
@@ -1987,7 +1988,7 @@ D.render=function(){
       <td data-l="No."><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${older.length?` · <a href="#" onclick="D.open['${key}']=!D.open['${key}'];D.render();return false">${D.open[key]?'hide':'show'} ${older.length} older version${older.length>1?'s':''}</a>`:''}</div></td>
       <td class="cust" data-l="${DT[t].party}">${c2}</td>
       <td class="amt" data-l="${t==='DO'?'Items':'Total'}">${c3}</td>
-      <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?'Signed '+esc(fmtDate(r.signed_date)):'<span class="ne">Signed date empty</span>')}</div></td>
+      <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(r.signed_date)):`<span class="ne">${t==='PR'?'Approved Date':'Signed date'} empty</span>`)}</div></td>
       <td data-l="${t==='PO'?'Delivery':t==='PR'?'PO':'PO'}" class="dlk">${c5||'<span class="ne">—</span>'}</td>
       <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="D.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="D.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`
       +(D.open[key]?older.map(o=>row(o,1)).join(''):'');
@@ -1996,7 +1997,7 @@ D.render=function(){
   c.innerHTML=`
   <div class="toolbar">
     <input class="inp" id="d-q" placeholder="🔍 Search number, ${DT[t].party.toLowerCase()}, item…" value="${esc(D.q)}" oninput="D.q=this.value;D.render();const e=$('#d-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
-    <select class="inp dsel" onchange="D.st=this.value;D.render()">${[['active','Active (not cancelled)'],['all','All'],['Draft','Draft'],['Signed','Signed'],['Cancelled','Cancelled']].map(([k,l])=>`<option value="${k}" ${D.st===k?'selected':''}>${l}</option>`).join('')}</select>
+    <select class="inp dsel" onchange="D.st=this.value;D.render()">${[['active','Active (not cancelled)'],['all','All'],['Draft',t==='PR'?'Waiting Approval':'Draft'],['Signed','Signed'],['Cancelled','Cancelled']].map(([k,l])=>`<option value="${k}" ${D.st===k?'selected':''}>${l}</option>`).join('')}</select>
     <div style="flex:1"></div>
     <button class="btn btn-pri" onclick="D.newDoc('${t}')">＋ New ${t}${t==='PO'?' from PR':''}</button>
   </div>
@@ -2014,7 +2015,7 @@ D.menu=function(btn,id){
   const adm=D.canAdmin();
   add('eye','View / Print',`D.print('${id}')`);
   if(r.status==='Draft'){add('edit','Edit',`D.edit('${id}')`);if(adm)add('win','Mark as Signed',`D.sign('${id}')`);}
-  if(r.doc_type==='PR'&&r.status==='Signed')add('copy','Create PO from this PR',`D.newDoc('PO','${id}')`);
+  if(r.doc_type==='PR'&&(r.status==='Signed'||r.status==='Draft'))add('copy','Create PO from this PR',`D.newDoc('PO','${id}')`);
   if(r.status==='Signed')add('rev','Create revision',`D.revise('${id}')`);
   if(adm&&r.status!=='Draft')add('edit','Set signed date',`D.setTtd('${id}')`);
   const dz=[];
@@ -2029,12 +2030,16 @@ D.menu=function(btn,id){
 };
 D.reload=async function(){await D.load();D.render();};
 D.sign=function(id){
-  const r=D.byId(id);if(!r)return;
+  const r=D.byId(id);if(!r)return;const t=r.doc_type,req=t==='PR'||t==='PO';
+  const lbl=t==='PR'?'Approved Date (the date Pak Andri signed the PR) *':t==='PO'?'Signed date / Tgl TTD (the date Pak Andri signed the PO) *':'Signed date (TTD) — leave empty if unknown';
   K.modal('Mark as Signed',`<div>Mark <b>${esc(r.number)}</b> as <b>Signed</b>?</div>
     <div class="hint" style="margin:6px 0 12px">After this the document is locked. Changes can only be made through a revision (Rev.).</div>
-    <div class="kf"><label class="hint">Signed date (TTD) — leave empty if unknown</label><input class="inp" type="date" id="d-ttd" value="${today()}"></div>`,
+    <div class="kf"><label class="hint">${lbl}</label><input class="inp" type="date" id="d-ttd" value="${today()}"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-ok">Mark as Signed</button>`);
-  $('#d-ok').onclick=async()=>{if(r.doc_type==='PR'&&!r.data?.legacy&&!r.data?.from_excel){const pe=D.prPurposeError(r.data||{});if(pe)return toast(pe,1);}const b=$('#d-ok');b.disabled=true;try{await dapi.status(id,'Signed',$('#d-ttd').value);K.close();toast(r.number+' marked as Signed');await D.reload();}catch(e){toast(e.message,1);b.disabled=false;}};
+  $('#d-ok').onclick=async()=>{
+    if(t==='PR'&&!r.data?.legacy&&!r.data?.from_excel){const pe=D.prPurposeError(r.data||{});if(pe)return toast(pe,1);}
+    const dt=$('#d-ttd').value;if(req&&!dt)return toast(t==='PR'?'Approved Date is required':'Signed date is required',1);
+    const b=$('#d-ok');b.disabled=true;try{await dapi.status(id,'Signed',dt);K.close();toast(r.number+' marked as Signed');await D.reload();}catch(e){toast(e.message,1);b.disabled=false;}};
 };
 D.setTtd=function(id){
   const r=D.byId(id);if(!r)return;
@@ -2076,7 +2081,7 @@ D.view=function(id){
     <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
     ${t!=='DO'?ln('Total',`<b>${esc(dmoney(r.total,cur))}</b>`):''}
-    ${ln('Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
+    ${ln(t==='PR'?'Approved Date':'Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
     ${ln(t==='PO'?'Links':'PO',links)}
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
@@ -2205,7 +2210,7 @@ D.prBody=function(r,d){
   <table class="g" style="font-size:8pt">${L('No',esc(r.number),1)}${L('Date',dd,1)}<tr><td colspan="4" style="height:8pt"></td></tr>
   ${L('Target Date',nlb(d.target_date||''),1)}
   <tr><td>User</td><td>:</td><td class="bb">${esc(d.user||'')}</td><td><table class="g"><tr><td style="width:62%"></td><td style="width:12%">Currency</td><td>: ${esc(cur)}</td></tr></table></td></tr>
-  ${L('Approved Date',esc(d.approved_date||''),1)}${d.purpose?L('Purpose',d.purpose==='sale'?'For Sale / Project':'Internal Use',1):''}</table>
+  ${L('Approved Date',r.signed_date?esc(fmtDateLong(r.signed_date)).replace(', ',',<br>'):esc(d.approved_date||''),1)}${d.purpose?L('Purpose',d.purpose==='sale'?'For Sale / Project':'Internal Use',1):''}</table>
   <table class="g" style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:4%"><col style="width:9%"><col style="width:15%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:5%"><col style="width:11%"><col style="width:9%"><col style="width:25%"></colgroup>
   <tr class="c"><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Last Stock</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Remarks</td></tr>
   ${its}
@@ -2248,7 +2253,7 @@ D.doBody=function(r,d){
 D.suppliers=()=>(K.rows||[]).filter(K.isSup);
 D.newDoc=async function(t,prId){
   const td=today();let doc;
-  if(t==='PR')doc={date:td,target_date:'',user:USER?.name||'',approved_date:'',currency:'IDR',items:[D.blankItem('PR')],description:'',sign:{user:USER?.name||'',received:'Ratu',checked:'Dedi',approved:'Andri'}};
+  if(t==='PR')doc={date:td,target_date:'',user:USER?.name||'',currency:'IDR',items:[D.blankItem('PR')],description:'',sign:{user:USER?.name||'',received:'Ratu',checked:'Dedi',approved:'Andri'}};
   else if(t==='PO'){
     doc={date:td,currency:'IDR',delivery:'',supplier:{contact_id:'',name:'',address:'',attn:'',phone:'',npwp:'',email:''},items:[],discount:0,vat_mode:'dpp12',
       notes:'',deliver_to:'PT Andrika Mitra Solusi (u.p. '+(USER?.name||'')+')\n'+AMS_ADDR,top:'',extra_terms:'',warranty:'',sign:{approved:'Andri',ack:'Ratu',applied:USER?.name||''},pr_id:prId||''};
@@ -2310,7 +2315,7 @@ D.supList=()=>`<datalist id="d-sup">${D.suppliers().map(c=>`<option value="${esc
 D.prForm=function(d){
   const cur=d.currency||'IDR';
   return`<div class="grid g3">${D.fl('Date *',D.inp('date',d.date,'','date'))}${D.fl('Target date',D.inp('target_date',d.target_date,'e.g. Monday, 16 November 2026'))}${D.fl('Currency',`<select class="inp" onchange="D.set('currency',this.value,1)">${['IDR','USD','EUR','SGD'].map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}</select>`)}</div>
-  <div class="grid g2">${D.fl('User',D.inp('user',d.user))}${D.fl('Approved date',D.inp('approved_date',d.approved_date))}</div>
+  <div class="grid g2">${D.fl('User',D.inp('user',d.user))}${D.fl('Approved date','<div class="inp aro"><span class="ne">Filled in when the PR is marked Signed</span></div>')}</div>
   <div class="dh">Purpose</div>
   <div class="grid g3">${D.fl('Purpose *',`<select class="inp" onchange="D.set('purpose',this.value,1)"><option value="">— choose —</option><option value="sale" ${d.purpose==='sale'?'selected':''}>For Sale / Project</option><option value="internal" ${d.purpose==='internal'?'selected':''}>Internal Use</option></select>`)}
   ${d.purpose==='sale'?D.fl('Link to a quotation in SiAkun (fills Selling Value)',`<select class="inp" onchange="D.pickQuote(this.value)"><option value="">— none / type SO number below —</option>${D.quoteOpts(d.sales_ref_qid)}</select>`)
@@ -2339,8 +2344,8 @@ D.prPurposeError=function(d){
   return'';
 };
 D.prOptions=function(sel){
-  const prs=D.of('PR').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
-  return`<option value="">— choose a Signed PR —</option>`+prs.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.number)} · ${esc((p.data?.description||'').slice(0,60))}</option>`).join('');
+  const prs=D.of('PR').filter(r=>r.status==='Signed'||r.status==='Draft').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  return`<option value="">— choose a PR —</option>`+prs.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.number)}${p.status==='Draft'?' (Waiting Approval)':''} · ${esc((p.data?.description||'').slice(0,60))}</option>`).join('');
 };
 D.pickPR=function(id,silent){
   const d=D.f.doc;d.pr_id=id;const pr=D.byId(id);if(!pr){if(!silent)D.redraw();return;}
@@ -2368,7 +2373,7 @@ D.pickContact=function(id,silent){
 D.poForm=function(d){
   const s=d.supplier||{},cur=d.currency||'IDR',sups=D.f.prSups||[];
   const vm=[['dpp12','VAT 12% on DPP Nilai Lain (11/12)'],['none','No VAT (non-PKP / overseas)']];if(d.vat_mode==='vat11')vm.push(['vat11','VAT 11% (old method, from original PO)']);
-  return`<div class="dnote">A PO is always made from a Signed PR. Pick the PR, then the supplier — the items are filled from the PR.</div>
+  return`<div class="dnote">A PO is always made from a PR (it may still be Waiting Approval). Pick the PR, then the supplier — the items are filled from the PR.</div>
   <div class="grid g2">${D.fl('From PR *',`<select class="inp" onchange="D.pickPR(this.value)">${D.prOptions(d.pr_id)}</select>`)}
     ${D.fl('Supplier in this PR',sups.length?`<select class="inp" onchange="if(this.value)D.pickPRSupplier(this.value)"><option value="">— load items for supplier —</option>${sups.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`:'<div class="inp aro"><span class="ne">Pick a PR first</span></div>')}</div>
   <div class="grid g3">${D.fl('PO date *',D.inp('date',d.date,'','date'))}${D.fl('Date of delivery (may be empty)',D.inp('delivery',d.delivery,'e.g. 1–3 working days'))}${D.fl('Currency',`<select class="inp" onchange="D.set('currency',this.value,1)">${['IDR','USD','EUR','SGD'].map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}</select>`)}</div>

@@ -464,7 +464,7 @@ $FN['siakun_doc_save'] = function (array $a) {
     if ($prId === '') throw new ApiError('A PO must be created from a PR. Choose the PR first.');
     $pr = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PR'", [$prId]);
     if (!$pr) throw new ApiError('PR not found');
-    if (!in_array($pr['status'], ['Signed', 'Revised'], true)) throw new ApiError('The PR must be Signed before a PO can be made from it');
+    if ($pr['status'] === 'Cancelled') throw new ApiError('This PR is cancelled. A PO cannot be made from it');
     $doc['pr_number'] = $pr['number']; $doc['pr_base'] = (int)$pr['base_no'];
     if (!is_array($doc['items'] ?? null) || !$doc['items']) throw new ApiError('Add at least one item');
     $tt = po_totals($doc); $total = $tt['total']; $doc['totals'] = $tt;
@@ -508,6 +508,7 @@ $FN['siakun_doc_set_status'] = function (array $a) {
     $r = doc_get_lock(s($a['p_id'] ?? null));
     if ($st === 'Signed') {
       if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be marked as Signed');
+      if ($sd === null && in_array($r['doc_type'], ['PR', 'PO'], true)) throw new ApiError($r['doc_type'] === 'PR' ? 'Approved Date is required' : 'Signed date is required');
       if ($r['doc_type'] === 'PR') { $dd = jdec($r['data']); if (is_array($dd) && ($e = pr_purpose_error($dd))) throw new ApiError($e); }
       q('UPDATE siakun_docs SET status=?, signed_date=?, updated_by=?, updated_at=? WHERE id=?', ['Signed', $sd, $u['username'], now6(), $r['id']]);
     } else {
