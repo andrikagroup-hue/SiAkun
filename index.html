@@ -231,6 +231,28 @@ tr:hover .kib{opacity:1}.kib:hover{background:#eef2f7;color:var(--ink)}.kwa:hove
 .kib2{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:9px;background:none;color:#94a3b8;cursor:pointer;opacity:.55;transition:.12s}
 tr:hover .kib2{opacity:1;color:#475569;border-color:var(--bdr);background:#fff}.kib2:hover{color:var(--pri)!important;border-color:var(--pri)!important}
 @media (max-width:900px){.ksum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ks{min-width:0}.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
+/* ---------- DATA ENTRY (PR / PO / DO) ---------- */
+.dst-Draft{background:#f1f5f9;color:#475569}.dst-Signed{background:#dcfce7;color:#15803d}.dst-Revised{background:#fef3c7;color:#92400e}.dst-Cancelled{background:#fee2e2;color:#b91c1c;text-decoration:line-through}
+.ddl{background:#e0f2fe;color:#0369a1;white-space:normal;text-align:left;line-height:1.3}.ddl.dr{background:#f1f5f9;color:#64748b}.dpo{background:#ede9fe;color:#6d28d9;margin:1px 0}.dleg{background:#f1f5f9;color:#475569}
+table.dlist{table-layout:fixed}table.dlist th:nth-child(1){width:250px}table.dlist th:nth-child(2){width:auto}table.dlist th:nth-child(3){width:170px;text-align:right}table.dlist td:nth-child(3){text-align:right}
+table.dlist th:nth-child(4){width:150px}table.dlist th:nth-child(5){width:220px}table.dlist th:nth-child(6){width:84px}
+table.dlist td{height:auto;padding-top:11px;padding-bottom:11px}table.dlist tr.dcan td{opacity:.6}
+table.dlist thead th{position:sticky;top:58px;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 var(--bdr);border-bottom:0}
+.dsm{font-size:11.5px;margin-top:2px}.dlk .badge{margin:1px 2px 1px 0}
+.dsum .ks{align-items:flex-start}.dsum .ks span{display:flex;flex-direction:column;line-height:1.25}.dsum .ks em{font-style:normal;font-size:11.5px;color:#0f766e;font-weight:700;font-variant-numeric:tabular-nums}
+.dsel{max-width:200px!important}
+.modal .kbox.dbox{max-width:1180px;height:94vh;max-height:94vh}
+.grid.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.grid.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.dh{font-weight:800;font-size:12.5px;letter-spacing:.4px;text-transform:uppercase;color:#334155;margin:16px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}
+.dnote{background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;border-radius:9px;padding:8px 12px;font-size:12.5px;margin:4px 0 12px}
+.ditems{overflow:auto}.ditems table{width:100%;border-collapse:collapse;min-width:760px}.ditems th{font-size:11px;text-align:left;color:#64748b;font-weight:700;padding:4px}
+.ditems td{padding:3px;vertical-align:top}.ditems .inp{padding:6px 8px;font-size:13px}.ditems textarea.inp{min-height:34px}.ditems .r{text-align:right}.ditems .c{text-align:center;color:#94a3b8;padding-top:10px}
+.dro{padding:8px 6px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.dtot{margin:10px 0;padding:10px 12px;background:#f8fafc;border:1px solid var(--bdr);border-radius:9px;font-variant-numeric:tabular-nums}
+.dsecbox{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px}.dmt{margin-top:12px}
+table.dmini{width:100%;border-collapse:collapse;font-size:12.5px}table.dmini th{text-align:left;color:#64748b;font-size:11px;border-bottom:1px solid var(--bdr);padding:5px}
+table.dmini td{padding:5px;border-bottom:1px solid #f1f5f9;vertical-align:top}table.dmini .r{text-align:right;white-space:nowrap}table.dmini tr.dsec td{font-weight:700;background:#f8fafc}
+@media (max-width:900px){.grid.g3,.grid.g4{grid-template-columns:1fr 1fr}table.dlist thead th{position:static}}
 /* ---------- CHART OF ACCOUNTS ---------- */
 .ad-all{background:#334155}.ad-1{background:#0d9488}.ad-2{background:#e11d48}.ad-3{background:#7c3aed}.ad-4{background:#2563eb}.ad-5{background:#f59e0b}.ad-6{background:#ea580c}.ad-789{background:#64748b}
 .asum .ks{min-width:0}
@@ -395,6 +417,10 @@ const MENU=[
   {h:'SALES'},
   {id:'quotation',ic:'📑',t:'Quotation'},
   {id:'invoice',ic:'🧾',t:'Invoices & Payments',soon:1},
+  {h:'DATA ENTRY'},
+  {id:'pr',ic:'📝',t:'Purchase Requisition',short:'PR'},
+  {id:'po',ic:'🛒',t:'Purchase Order',short:'PO'},
+  {id:'do',ic:'🚚',t:'Delivery Order',short:'DO'},
   {h:'ESSENTIAL DATA'},
   {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA'},
   {id:'kontak',ic:'👥',t:'Contacts'},
@@ -561,7 +587,7 @@ function renderNav(){
   const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
-function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();}
+function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 async function boot(){
   if(!token()){$('#login').classList.remove('hidden');return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
@@ -1865,6 +1891,532 @@ Q.newCustomer=function(){
 };
 Q.attnList=function(){const d=Q.editing?.doc;const c=d?.contact_id&&K.byId(d.contact_id);return(c?.pics||[]).filter(p=>p.name).map(p=>`<option value="${esc(p.name)}">${esc([p.title,p.phone].filter(Boolean).join(' · '))}</option>`).join('');};
 boot();
+// =====================================================================
+//  DATA ENTRY — PR / PO / DO (MySQL: tabel siakun_docs)
+//  Dokumen lama hasil impor Excel dicetak dari salinan persis tab Excel-nya (snapshot).
+//  Dokumen baru dicetak dengan template yang meniru tab Excel terbaru (PR-10007, PO-1013, DO-1002).
+// =====================================================================
+const dapi={
+  list:()=>rpc('siakun_doc_list',{p_session_token:token(),p_type:null}),
+  get:id=>rpc('siakun_doc_get',{p_session_token:token(),p_id:id}),
+  save:(t,id,doc)=>rpc('siakun_doc_save',{p_session_token:token(),p_type:t,p_id:id||null,p_doc:doc}),
+  status:(id,s,d)=>rpc('siakun_doc_set_status',{p_session_token:token(),p_id:id,p_status:s,p_signed_date:d||null}),
+  ttd:(id,d)=>rpc('siakun_doc_set_signed_date',{p_session_token:token(),p_id:id,p_signed_date:d||null}),
+  revise:id=>rpc('siakun_doc_revise',{p_session_token:token(),p_id:id}),
+  del:id=>rpc('siakun_doc_delete',{p_session_token:token(),p_id:id}),
+  next:(t,d)=>rpc('siakun_doc_next_number',{p_session_token:token(),p_type:t,p_date:d}),
+};
+const DT={PR:{t:'Purchase Requisition',party:'User'},PO:{t:'Purchase Order',party:'Supplier'},DO:{t:'Delivery Order',party:'Deliver to'}};
+const D={rows:null,type:'PO',q:'',st:'active',ym:'all',open:{},f:null};
+const AMS_ADDR='Ruko Venice Arcade, Jl. Boulevard Graha Raya Blok JD No. 15, Pakujaya, Serpong Utara, Kota Tangerang Selatan, Banten 15220';
+const PO_TERMS=[
+  {b:1,red:1,t:'Invoices are accepted every Thursday from 1:30 to 4:30 PM'},
+  {t:'Please submit the following billing documents:'},
+  {b:1,t:'Invoice, Tax Invoice (2 copies), DO, BTB, and a copy of the PO.'},
+  {t:''},
+  {t:'If the documents are incomplete, we will return the invoice and it cannot be processed.'},
+  {b:1,t:'Payment will be made no later than 14 calendar days',after:' after complete billing documents are received and verified (unless otherwise stated in the agreed Term of Payment)'},
+];
+const dn=v=>{const x=Number(String(v??'').replace(/,/g,''));return isFinite(x)?x:0;};
+const dfmt=(v,dec=0)=>new Intl.NumberFormat('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec}).format(Math.round(dn(v)*10**dec)/10**dec);
+const dmoney=(v,cur)=>((cur&&cur!=='IDR')?cur+' ':'IDR ')+dfmt(v,(cur&&cur!=='IDR')?2:0);
+const ymLabel=ym=>{if(!ym)return'';const d=new Date(+ym.slice(0,4),+ym.slice(4)-1,1);return d.toLocaleDateString('en-GB',{month:'long',year:'numeric'});};
+const shortNo=n=>String(n||'').replace(/-AMS-\d{6}-/,'-');
+D.canAdmin=()=>['Admin','Director'].includes(USER?.role);
+D.byId=id=>(D.rows||[]).find(r=>r.id===id);
+D.of=t=>(D.rows||[]).filter(r=>r.doc_type===t);
+D.chain=r=>(D.rows||[]).filter(x=>x.doc_type===r.doc_type&&x.year===r.year&&x.base_no===r.base_no).sort((a,b)=>b.rev-a.rev);
+D.live=r=>r.status!=='Revised'&&r.status!=='Cancelled';
+D.load=async function(){D.rows=await dapi.list()||[];return D.rows;};
+// PO -> pengiriman (DO yang memuat item dari PO ini)
+D.deliveries=function(po){
+  const ids=new Set(D.chain(po).map(x=>x.id)),out=new Map();
+  D.of('DO').filter(d=>d.status!=='Revised'&&d.status!=='Cancelled').forEach(d=>{
+    (d.data?.sections||[]).forEach(s=>(s.items||[]).forEach(it=>{
+      if((it.po_id&&ids.has(it.po_id))||(it.po_base&&+it.po_base===po.base_no&&po.year===d.year)){
+        out.set(d.id,{id:d.id,number:d.number,label:'Delivered to '+(d.data?.dest_label||d.party||'')+' ('+shortNo(d.number)+')',draft:d.status==='Draft'});}
+    }));
+  });
+  return [...out.values()];
+};
+D.posOfPR=pr=>D.of('PO').filter(p=>p.status!=='Revised'&&((p.data?.pr_base&&+p.data.pr_base===pr.base_no)||D.chain(pr).some(x=>x.id===p.data?.pr_id)));
+D.prOfPO=po=>{const b=po.data?.pr_base;const c=D.of('PR').filter(r=>(b&&r.base_no===+b)||r.id===po.data?.pr_id).sort((a,b)=>b.rev-a.rev);return c[0]||null;};
+
+D.list=async function(t){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;D.type=t;D.ym='all';D.q='';
+  $('#page-title').textContent=DT[t].t;
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{await Promise.all([D.load(),K.ensure()]);}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
+  D.render();
+};
+D.stBadge=r=>`<span class="badge dst-${r.status}">${esc(r.status)}</span>`;
+D.render=function(){
+  const c=$('#content');const t=D.type;if(!c||!['pr','po','do'].includes(PAGE))return;
+  const all=D.of(t),f=D.q.trim().toLowerCase();
+  const latest=new Map();all.forEach(r=>{const k=r.year+'-'+r.base_no;const cur=latest.get(k);if(!cur||r.rev>cur.rev)latest.set(k,r);});
+  const months=[...new Set(all.map(r=>r.ym))].sort().reverse();
+  const tot={};all.filter(r=>D.live(r)&&r.status!=='Draft'&&(r.currency||'IDR')==='IDR').forEach(r=>{tot[r.ym]=(tot[r.ym]||0)+dn(r.total);});
+  const cnt={};all.filter(D.live).forEach(r=>{cnt[r.ym]=(cnt[r.ym]||0)+1;});
+  let heads=[...latest.values()];
+  if(D.ym!=='all')heads=heads.filter(r=>r.ym===D.ym);
+  if(D.st==='active')heads=heads.filter(r=>r.status!=='Cancelled');
+  else if(D.st!=='all')heads=heads.filter(r=>r.status===D.st);
+  if(f)heads=heads.filter(r=>D.search(r).includes(f));
+  heads.sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  const IC_EYE='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  const row=(r,sub)=>{
+    const d=r.data||{},cur=r.currency||'IDR';
+    let c2='',c3='',c5='';
+    if(t==='PO'){
+      const pr=D.prOfPO(r);c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${pr?'From '+esc(shortNo(pr.number)):(d.pr_number?esc(d.pr_number):'')}</div>`;
+      c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
+      const dl=D.deliveries(r);c5=dl.map(x=>`<span class="badge ddl${x.draft?' dr':''}" title="${x.draft?'DO still Draft':''}">${esc(x.label)}</span>`).join(' ');
+    }else if(t==='PR'){
+      c2=`<div class="c1">${esc(d.description||(d.items||[]).map(i=>i.desc).join(', '))}</div><div class="c2 hint">${esc(r.party||'')}</div>`;
+      c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
+      c5=D.posOfPR(r).map(p=>`<span class="badge dpo dst-${p.status}">${esc(shortNo(p.number))}</span>`).join(' ');
+    }else{
+      const n=(d.sections||[]).reduce((s,x)=>s+(x.items||[]).length,0),pos=new Set();(d.sections||[]).forEach(s=>(s.items||[]).forEach(i=>{if(i.po_number)pos.add(shortNo(i.po_number));}));
+      c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${esc(d.ref||d.ship?.po_no||'')}</div>`;
+      c3=`${n} item${n===1?'':'s'}`;c5=[...pos].map(p=>`<span class="badge dpo">${esc(p)}</span>`).join(' ');
+    }
+    const older=sub?[]:D.chain(r).filter(x=>x.id!==r.id);const key=r.year+'-'+r.base_no;
+    return `<tr class="${sub?'sub':''}${r.status==='Cancelled'?' dcan':''}">
+      <td data-l="No."><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${older.length?` · <a href="#" onclick="D.open['${key}']=!D.open['${key}'];D.render();return false">${D.open[key]?'hide':'show'} ${older.length} older version${older.length>1?'s':''}</a>`:''}</div></td>
+      <td class="cust" data-l="${DT[t].party}">${c2}</td>
+      <td class="amt" data-l="${t==='DO'?'Items':'Total'}">${c3}</td>
+      <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?'Signed '+esc(fmtDate(r.signed_date)):'<span class="ne">Signed date empty</span>')}</div></td>
+      <td data-l="${t==='PO'?'Delivery':t==='PR'?'PO':'PO'}" class="dlk">${c5||'<span class="ne">—</span>'}</td>
+      <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="D.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="D.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`
+      +(D.open[key]?older.map(o=>row(o,1)).join(''):'');
+  };
+  const sums=[['all','All',all.filter(D.live).length,null],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
+  c.innerHTML=`
+  <div class="toolbar">
+    <input class="inp" id="d-q" placeholder="🔍 Search number, ${DT[t].party.toLowerCase()}, item…" value="${esc(D.q)}" oninput="D.q=this.value;D.render();const e=$('#d-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <select class="inp dsel" onchange="D.st=this.value;D.render()">${[['active','Active (not cancelled)'],['all','All'],['Draft','Draft'],['Signed','Signed'],['Cancelled','Cancelled']].map(([k,l])=>`<option value="${k}" ${D.st===k?'selected':''}>${l}</option>`).join('')}</select>
+    <div style="flex:1"></div>
+    <button class="btn btn-pri" onclick="D.newDoc('${t}')">＋ New ${t}${t==='PO'?' from PR':''}</button>
+  </div>
+  <div class="ksum dsum">${sums.map(([k,l,n,tt])=>`<button class="ks${D.ym===k?' on':''}" onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}</em>`:''}</span></button>`).join('')}</div>
+  <div class="card kcard">${heads.length?`<table class="list dlist"><thead><tr><th>No.</th><th>${DT[t].party}${t==='PR'?' / Description':''}</th><th>${t==='DO'?'Items':'Total'}</th><th>Status</th><th>${t==='PO'?'Delivery':'PO'}</th><th></th></tr></thead><tbody>${heads.map(r=>row(r)).join('')}</tbody></table>`
+    :`<div class="empty">${all.length?'No matching documents.':'No documents yet.'}</div>`}</div>
+  ${t!=='DO'?`<div class="hint" style="margin-top:8px">Monthly totals count Signed documents only (latest version, not cancelled, IDR).</div>`:''}`;
+};
+D.search=function(r){const d=r.data||{};const it=(d.items||[]).map(i=>i.desc).join(' ')+(d.sections||[]).map(s=>(s.items||[]).map(i=>i.desc+' '+(i.po_number||'')).join(' ')).join(' ');
+  return (r.number+' '+r.party+' '+(d.description||'')+' '+(d.pr_number||'')+' '+(d.ref||'')+' '+it).toLowerCase();};
+D.menu=function(btn,id){
+  const r=D.byId(id);if(!r)return;
+  const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===id)return;}
+  const A=[];const add=(ic,l,fn,danger)=>A.push(`<button class="am-it${danger?' danger':''}" onclick="document.getElementById('actmenu')?.remove();${fn}">${svgI(ic)}<span>${l}</span></button>`);
+  const adm=D.canAdmin();
+  add('eye','View / Print',`D.print('${id}')`);
+  if(r.status==='Draft'){add('edit','Edit',`D.edit('${id}')`);if(adm)add('win','Mark as Signed',`D.sign('${id}')`);}
+  if(r.doc_type==='PR'&&r.status==='Signed')add('copy','Create PO from this PR',`D.newDoc('PO','${id}')`);
+  if(r.status==='Signed')add('rev','Create revision',`D.revise('${id}')`);
+  if(adm&&r.status!=='Draft')add('edit','Set signed date',`D.setTtd('${id}')`);
+  const dz=[];
+  if(r.status==='Draft')A.push(`<div class="am-sep"></div>`),add(r.rev?'undo':'trash',r.rev?'Cancel revision (delete draft)':'Delete draft',`D.remove('${id}')`,1);
+  if(adm&&(r.status==='Draft'||r.status==='Signed'))add('x','Cancel document',`D.cancel('${id}')`,1);
+  const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id=id;m.innerHTML=A.join('');
+  document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
+  m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
+  setTimeout(()=>{const close=e=>{if(e.type==='keydown'&&e.key!=='Escape')return;if(e.type==='mousedown'&&m.contains(e.target))return;m.remove();['mousedown','keydown'].forEach(t=>document.removeEventListener(t,close));removeEventListener('scroll',close,true);};
+    ['mousedown','keydown'].forEach(t=>document.addEventListener(t,close));addEventListener('scroll',close,true);},0);
+};
+D.reload=async function(){await D.load();D.render();};
+D.sign=function(id){
+  const r=D.byId(id);if(!r)return;
+  K.modal('Mark as Signed',`<div>Mark <b>${esc(r.number)}</b> as <b>Signed</b>?</div>
+    <div class="hint" style="margin:6px 0 12px">After this the document is locked. Changes can only be made through a revision (Rev.).</div>
+    <div class="kf"><label class="hint">Signed date (TTD) — leave empty if unknown</label><input class="inp" type="date" id="d-ttd" value="${today()}"></div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-ok">Mark as Signed</button>`);
+  $('#d-ok').onclick=async()=>{const b=$('#d-ok');b.disabled=true;try{await dapi.status(id,'Signed',$('#d-ttd').value);K.close();toast(r.number+' marked as Signed');await D.reload();}catch(e){toast(e.message,1);b.disabled=false;}};
+};
+D.setTtd=function(id){
+  const r=D.byId(id);if(!r)return;
+  K.modal('Signed date',`<div class="kf"><label class="hint">Signed date (TTD) of <b>${esc(r.number)}</b> — leave empty if unknown</label><input class="inp" type="date" id="d-ttd" value="${esc(r.signed_date||'')}"></div>
+    <div class="hint">Only the register date changes. The document itself is not changed.</div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-ok">Save</button>`);
+  $('#d-ok').onclick=async()=>{try{await dapi.ttd(id,$('#d-ttd').value);K.close();toast('Signed date saved');await D.reload();}catch(e){toast(e.message,1);}};
+};
+D.cancel=function(id){
+  const r=D.byId(id);if(!r)return;
+  K.modal('Cancel document?',`Cancel <b>${esc(r.number)}</b>?<div class="hint" style="margin-top:6px">The document is kept and marked <b>CANCELLED</b>. It is left out of all totals. This cannot be undone.</div>`,
+    `<button class="btn" onclick="K.close()">Back</button><button class="btn btn-danger" id="d-ok">Cancel document</button>`);
+  $('#d-ok').onclick=async()=>{try{await dapi.status(id,'Cancelled');K.close();toast(r.number+' cancelled');await D.reload();}catch(e){toast(e.message,1);}};
+};
+D.revise=async function(id){
+  const r=D.byId(id);if(!r)return;
+  if(!confirm(`Create a revision of ${r.number}?\n\nThe signed version is kept as history (status Revised). A new Draft "Rev.${(D.chain(r)[0]?.rev||0)+1}" is created for your changes.`))return;
+  try{const n=await dapi.revise(id);toast('Revision created: '+n.number);await D.load();D.render();D.edit(n.id);}catch(e){toast(e.message,1);}
+};
+D.remove=async function(id){
+  const r=D.byId(id);if(!r)return;
+  if(!confirm(`Delete draft ${r.number}?${r.rev?'\nThe previous version becomes active again.':''}`))return;
+  try{await dapi.del(id);toast('Draft deleted');await D.reload();}catch(e){toast(e.message,1);}
+};
+
+// ---------- View (info) ----------
+D.view=function(id){
+  const r=D.byId(id);if(!r)return;const d=r.data||{},t=r.doc_type,cur=r.currency||'IDR';
+  const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
+  let items='';
+  if(t==='DO'){items=(d.sections||[]).map(s=>(s.title?`<tr class="dsec"><td colspan="4">${esc(s.title)}</td></tr>`:'')+(s.items||[]).map(i=>`<tr><td>${esc(i.no)}</td><td>${esc(i.desc)}</td><td class="r">${esc(i.qty)} ${esc(i.unit)}</td><td>${i.po_number?`<span class="badge dpo">${esc(shortNo(i.po_number))}</span>`:'<span class="ne">no PO link</span>'}</td></tr>`).join('')).join('');
+    items=`<table class="dmini"><thead><tr><th>No</th><th>Description</th><th class="r">Qty</th><th>From PO</th></tr></thead><tbody>${items}</tbody></table>`;}
+  else{items=(d.items||[]).map(i=>`<tr><td>${esc(i.no||'')}</td><td>${esc(i.desc)}${t==='PR'&&i.supplier?`<div class="hint">${esc(i.supplier)}</div>`:''}</td><td class="r">${esc(i.qty_text||((i.qty??'')+' '+(i.unit||'')))}</td><td class="r">${esc(dfmt(i.total??(dn(i.qty)*dn(i.price)-dn(i.disc)),cur==='IDR'?0:2))}</td></tr>`).join('');
+    items=`<table class="dmini"><thead><tr><th>No</th><th>Description</th><th class="r">Qty</th><th class="r">Total</th></tr></thead><tbody>${items}</tbody></table>`;}
+  const reg=d.reg||{};
+  const links=t==='PO'?D.deliveries(r).map(x=>esc(x.label)).join('<br>')+(D.prOfPO(r)?`${D.deliveries(r).length?'<br>':''}From ${esc(D.prOfPO(r).number)}`:'')
+    :t==='PR'?D.posOfPR(r).map(p=>`${esc(p.number)} · ${esc(p.party)} · ${esc(p.status)}`).join('<br>'):'';
+  K.modal(esc(r.number),`
+    <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook. The print is an exact copy of the Excel tab.">From Excel</span>':''}</div>
+    ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
+    ${t!=='DO'?ln('Total',`<b>${esc(dmoney(r.total,cur))}</b>`):''}
+    ${ln('Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
+    ${ln(t==='PO'?'Links':'PO',links)}
+    ${reg.remark?ln('Register note',esc(reg.remark)):''}
+    ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
+    <div style="margin-top:12px">${items}</div>`,
+    `<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
+};
+
+// ---------- Print ----------
+D.print=async function(id){
+  let r=D.byId(id);if(!r)return;
+  let html;
+  if(r.has_snapshot){try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
+    const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
+    if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
+  else html=D.printHtml(r);
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b><button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+  document.body.appendChild(m);const f=m.querySelector('iframe');f.srcdoc=html;
+  m.querySelector('#pc').onclick=()=>m.remove();
+  m.querySelector('#pp').onclick=()=>{const t=document.title;document.title=(r.number+'_'+(r.party||'')).replace(/[\\/:*?"<>|]/g,'').trim();try{f.contentWindow.document.title=document.title;}catch(e){}f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};
+};
+// Angka -> kata (bahasa Inggris)
+D.words=function(n,cur){
+  const a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
+  const b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+  const h=x=>{let s='';if(x>=100){s+=a[Math.floor(x/100)]+' Hundred';x%=100;if(x)s+=' ';}if(x>=20){s+=b[Math.floor(x/10)];if(x%10)s+='-'+a[x%10];}else if(x)s+=a[x];return s;};
+  const w=x=>{if(x===0)return'Zero';const u=[[1e12,'Trillion'],[1e9,'Billion'],[1e6,'Million'],[1e3,'Thousand']];let s=[];for(const[v,l]of u){if(x>=v){s.push(h(Math.floor(x/v))+' '+l);x%=v;}}if(x)s.push(h(x));return s.join(' ');};
+  const N={IDR:['Rupiah',''],USD:['US Dollars','Cents'],EUR:['Euros','Cents'],SGD:['Singapore Dollars','Cents']}[cur||'IDR']||[cur,'Cents'];
+  const whole=Math.floor(Math.round(dn(n)*100)/100),cents=Math.round((dn(n)-whole)*100);
+  return w(whole)+' '+N[0]+(cents&&N[1]?' and '+w(cents)+' '+N[1]:'');
+};
+D.poTotals=function(d){
+  let sub=0;(d.items||[]).forEach(i=>{sub+=dn(i.qty)*dn(i.price)-dn(i.disc);});sub=Math.round(sub);
+  const disc=Math.round(dn(d.discount)),net=sub-disc;let dpp=0,vat=0;
+  if((d.vat_mode||'dpp12')==='dpp12'){dpp=Math.round(net*11/12);vat=Math.round(dpp*0.12);}else if(d.vat_mode==='vat11')vat=Math.round(net*0.11);
+  return{sub,disc,net,dpp,vat,total:net+vat};
+};
+D.prTotal=d=>Math.round((d.items||[]).reduce((s,i)=>s+dn(i.qty)*dn(i.price),0));
+D.pageCss=`@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#cbd5e1}
+body{font-family:Tahoma,Verdana,Arial,sans-serif;font-size:8pt;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{width:210mm;min-height:297mm;margin:10px auto;background:#fff;position:relative}
+.hl{position:fixed;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}
+.hf{position:fixed;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}
+table.pg{width:100%;border-collapse:collapse}.pg>thead td{height:35mm}.pg>tfoot td{height:27mm}.pg>tbody>tr>td{padding:0 12mm 0 12mm}
+table.g{border-collapse:collapse;width:100%;table-layout:fixed}table.g td{padding:1.2pt 2pt;vertical-align:top;line-height:1.25}
+.b{font-weight:700}.i{font-style:italic}.c{text-align:center}.r{text-align:right}.m{vertical-align:middle!important}
+.bx{border:.75pt solid #000}.bt{border-top:.75pt solid #000}.bb{border-bottom:.75pt solid #000}.bl{border-left:.75pt solid #000}.br{border-right:.75pt solid #000}
+.wm{position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(100,116,139,.15);transform:rotate(-24deg);pointer-events:none}
+.wm.can{color:rgba(220,38,38,.18)}
+@media screen{.hl,.hf{position:absolute}.wm{position:absolute;top:120mm}}
+@media print{html,body{background:#fff}.sheet{margin:0;min-height:0}}`;
+D.wrap=function(r,body,logo){
+  const base=location.href.replace(/[^/]*$/,'');
+  const wm=r.status==='Draft'?'<div class="wm">DRAFT</div>':r.status==='Cancelled'?'<div class="wm can">CANCELLED</div>':'';
+  return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>${D.pageCss}</style></head><body>
+  <div class="sheet"><img class="hl" src="${logo||'assets/xl-logo.png'}"><img class="hf" src="assets/xl-footer.png">${wm}
+  <table class="pg"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table></div></body></html>`;
+};
+const nlb=s=>esc(s).replace(/\n/g,'<br>');
+D.printHtml=function(r){
+  const d=r.data||{};const t=r.doc_type;
+  if(t==='PO')return D.wrap(r,D.poBody(r,d));
+  if(t==='PR')return D.wrap(r,D.prBody(r,d));
+  return D.wrap(r,D.doBody(r,d),'assets/xl-logo-do.png');
+};
+// PO — meniru tab PO-1013 (Excel)
+D.poBody=function(r,d){
+  const cur=r.currency||'IDR',T=D.poTotals(d),s=d.supplier||{},dec=cur==='IDR'?0:2;
+  const m=v=>dn(v)?dfmt(v,dec):'-';
+  const its=(d.items||[]).map((it,k)=>{const amt=dn(it.qty)*dn(it.price);
+    return`<tr><td class="bx c m">${k+1}.</td><td class="bx c m" colspan="3">${nlb(it.desc)}${(it.details||[]).filter(Boolean).map(x=>`<br>${esc(x)}`).join('')}</td><td class="bx c m">${esc(it.qty)} ${esc(it.unit||'')}</td><td class="bx c m">${m(it.price)}</td><td class="bx c m">${m(amt)}</td><td class="bx c m">${m(it.disc)}</td><td class="bx c m">${m(amt-dn(it.disc))}</td></tr>`;}).join('');
+  const vatRow=(d.vat_mode||'dpp12')==='dpp12'?`<tr><td class="r" colspan="2">DPP Nilai Lain (11/12)</td><td class="r bx">${dfmt(T.dpp,dec)}</td></tr><tr><td class="r" colspan="2">VAT 12%</td><td class="r bx">${dfmt(T.vat,dec)}</td></tr>`
+    :d.vat_mode==='vat11'?`<tr><td class="r" colspan="2">VAT 11%</td><td class="r bx">${dfmt(T.vat,dec)}</td></tr>`:`<tr><td class="r" colspan="2">VAT</td><td class="r bx">-</td></tr>`;
+  const extra=String(d.extra_terms||'').split('\n').filter(x=>x.trim());
+  const terms=PO_TERMS.map(x=>x.t===''?'<br>':`<div${x.red?' style="color:#e00000"':''}>${x.b?`<b>${esc(x.t)}</b>`:esc(x.t)}${x.after?esc(x.after):''}</div>`).join('');
+  const L=(l,v)=>`<tr><td style="width:17%">${l}</td><td style="width:3%">:</td><td>${v}</td></tr>`;
+  return`<table class="g bx" style="font-size:8pt">
+  <colgroup><col style="width:5%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:11%"><col style="width:12%"><col style="width:12%"><col style="width:15%"></colgroup>
+  <tr><td colspan="9" class="c b bb" style="font-size:16pt;padding:16pt 0;line-height:1.15">PT ANDRIKA MITRA SOLUSI<br>PURCHASE ORDER</td></tr>
+  <tr><td colspan="5"></td><td colspan="4"><table class="g"><tr><td style="width:38%"></td><td style="width:25%">Currency</td><td style="width:4%">:</td><td>${esc(r.currency||'IDR')}</td></tr></table></td></tr>
+  <tr><td colspan="5" class="bb"></td><td colspan="4" class="bb bl"><table class="g">
+    <tr><td style="width:30%">PO No.</td><td style="width:4%">:</td><td>${esc(r.number)}</td></tr>
+    <tr><td>PO Date</td><td>:</td><td>${esc(fmtDateLong(d.date)).replace(', ',',<br>')}</td></tr>
+    <tr><td>Date of Delivery</td><td>:</td><td>${nlb(d.delivery||'')}</td></tr></table></td></tr>
+  <tr><td colspan="9" class="bb"><table class="g"><tr><td style="width:17%">To</td><td style="width:3%">:</td><td></td></tr>
+    <tr><td colspan="3" class="b">${esc(s.name||r.party)}</td></tr><tr><td colspan="3" style="width:60%">${nlb(s.address||'')}</td></tr></table></td></tr>
+  <tr><td colspan="9" class="bb"><table class="g">${L('Attn',esc(s.attn||'-'))}${L('Phone',esc(s.phone||'-'))}${L('NPWP',esc(s.npwp||'-'))}${L('Email',s.email?`<u style="color:#1155cc">${esc(s.email)}</u>`:'-')}</table></td></tr>
+  <tr class="b c"><td class="bx m">No.</td><td class="bx m" colspan="3">Description</td><td class="bx m">Qty</td><td class="bx m">Unit Price</td><td class="bx m">Amount</td><td class="bx m">Disc. Amount</td><td class="bx m">Total Amount</td></tr>
+  ${its}
+  <tr><td colspan="5" class="br"><table class="g">${L('Notes',nlb(d.notes||''))}<tr><td colspan="3" style="height:6pt"></td></tr>${L('Deliver to',nlb(d.deliver_to||''))}</table></td>
+    <td colspan="4"><table class="g"><colgroup><col style="width:30%"><col style="width:35%"><col style="width:35%"></colgroup>
+      <tr><td class="r" colspan="2">Sub Total</td><td class="r bx">${dfmt(T.sub,dec)}</td></tr>
+      <tr><td class="r" colspan="2">Discount</td><td class="r bx">${T.disc?dfmt(T.disc,dec):'-'}</td></tr>
+      <tr><td class="r" colspan="2">Sub Total After Disc.</td><td class="r bx">${dfmt(T.net,dec)}</td></tr>
+      ${vatRow}
+      <tr><td class="r b" colspan="2">Total (${esc(cur)})</td><td class="r b bx">${dfmt(T.total,dec)}</td></tr></table></td></tr>
+  <tr><td colspan="9" class="bt bb"><table class="g"><tr><td style="width:17%">Amount in words</td><td style="width:3%">:</td><td class="i" style="width:40%">${esc(D.words(T.total,cur))}</td><td></td></tr></table></td></tr>
+  <tr><td colspan="5" class="br" style="padding-bottom:8pt"><table class="g">${L('Term of Payment',nlb(d.top||''))}</table>
+      ${extra.map(x=>`<div style="margin-top:6pt">${esc(x)}</div>`).join('')}
+      ${d.warranty?`<div style="margin-top:6pt"><b>Warranty:</b> ${esc(d.warranty)}</div>`:''}
+      <div style="margin-top:8pt">${terms}</div></td>
+    <td colspan="4" style="position:relative"><table class="g" style="margin-top:6pt">
+      <tr><td style="width:30%">Invoice to</td><td style="width:4%">:</td><td>ANDRIKA MITRA SOLUSI</td></tr><tr><td colspan="3" style="height:6pt"></td></tr>
+      <tr><td>NPWP</td><td>:</td><td>1000 0000 0866 0147</td></tr></table>
+      <table class="g" style="position:absolute;bottom:2pt;left:0"><tr><td style="width:30%">Attn</td><td style="width:4%">:</td><td>Finance</td></tr></table></td></tr>
+  <tr class="c"><td colspan="3" class="bx" style="height:60pt;vertical-align:top">Approved By<div style="margin-top:44pt">Andri</div></td>
+    <td colspan="3" class="bx" style="vertical-align:top">Acknowledge By<div style="margin-top:44pt">${esc(d.sign?.ack||'Ratu')}</div></td>
+    <td colspan="3" class="bx" style="vertical-align:top">Applied By<div style="margin-top:44pt">${esc(d.sign?.applied||'')}</div></td></tr>
+  </table>`;
+};
+// PR — meniru tab PR-10007 (Excel)
+D.prBody=function(r,d){
+  const cur=r.currency||'IDR',dec=cur==='IDR'?0:2,sg=d.sign||{};
+  const its=(d.items||[]).map((it,k)=>{const tot=dn(it.qty)*dn(it.price);
+    return`<tr><td class="bx c m">${k+1}</td><td class="bx c m">${esc(it.code||'')}</td><td class="bx m">${nlb(it.desc)}</td><td class="bx c m">${esc(it.qty)}</td><td class="bx r m">${dn(it.price)?dfmt(it.price,dec):''}</td><td class="bx c m">${esc(it.unit||'')}</td><td class="bx r m">${tot?dfmt(tot,dec):''}</td><td class="bx c m">${nlb(it.project||'')}</td><td class="bx m" style="font-size:6.5pt">${esc(it.supplier||'')}${it.note?'<br>'+nlb(it.note):''}</td></tr>`;}).join('');
+  const L=(l,v,u)=>`<tr><td style="width:16%">${l}</td><td style="width:2%">:</td><td style="width:22%"${u?' class="bb"':''}>${v}</td><td></td></tr>`;
+  return`<div style="font-size:11pt;font-weight:700;margin:4pt 0 14pt">PT ANDRIKA MITRA SOLUSI</div>
+  <div style="font-size:8.5pt;margin-bottom:14pt">PURCHASE REQUISITION</div>
+  <table class="g" style="font-size:8pt">${L('No',esc(r.number),1)}${L('Date',esc(fmtDateLong(d.date)).replace(', ',',<br>'),1)}<tr><td colspan="4" style="height:8pt"></td></tr>
+  ${L('Target Date',nlb(d.target_date||''),1)}
+  <tr><td>User</td><td>:</td><td class="bb">${esc(d.user||'')}</td><td><table class="g"><tr><td style="width:62%"></td><td style="width:12%">Currency</td><td>: ${esc(cur)}</td></tr></table></td></tr>
+  ${L('Approved Date',esc(d.approved_date||''),1)}</table>
+  <table class="g" style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:5%"><col style="width:10%"><col style="width:12%"><col style="width:6%"><col style="width:10%"><col style="width:6%"><col style="width:12%"><col style="width:9%"><col style="width:30%"></colgroup>
+  <tr class="c"><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Keterangan</td></tr>
+  ${its}
+  <tr><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" colspan="2" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(D.prTotal(d),dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td></tr>
+  <tr><td colspan="9" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}</td></tr></table></td></tr>
+  <tr><td colspan="9" style="height:12pt" class="bl br"></td></tr>
+  <tr class="c"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="2" class="bx">Approved by:</td></tr>
+  <tr class="c"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
+};
+// DO — meniru tab DO-1002 (Excel)
+D.doBody=function(r,d){
+  const dt=d.deliver_to||{},sh=d.ship||{},sg=d.sign||{};const NAVY='#1f2f6e',OR='#e46c0a';
+  const dots='...........................';
+  const L=(l,v)=>`<div>${l}: ${v||dots}</div>`;
+  const addr=String(dt.address||'').split('\n');
+  let rows='';
+  (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
+    (s.items||[]).forEach(it=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
+  const sb=(t1,n1,c1,t2,n2,c2)=>`<tr><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6;width:50%">${t1}</td><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6">${t2}</td></tr>
+    <tr><td style="height:46pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n1||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c1||'')}</div></td><td style="vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n2||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c2||'')}</div></td></tr>`;
+  return`<div style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt">
+  <div style="font-size:16pt;font-weight:700;color:${NAVY};margin-top:4pt">DELIVERY ORDER</div>
+  <div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>
+  <div style="margin-top:3pt">No. ${esc(r.number)}${d.date?' &nbsp;·&nbsp; Date: '+esc(fmtDate(d.date)):''}</div>
+  <div style="height:1.5pt;background:linear-gradient(90deg,${NAVY} 85%,${OR} 85%);margin:6pt 0 14pt"></div>
+  <table class="g"><tr><td style="width:60%;background:${NAVY};color:#fff;font-weight:700;font-size:7pt">DELIVER TO</td><td style="background:${NAVY};color:#fff;font-weight:700;font-size:7pt">SHIPMENT DETAILS</td></tr>
+  <tr><td style="line-height:1.7"><div><b>Name &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${esc(dt.name||'')}</b></div><div>Address &nbsp;&nbsp;: ${esc(addr[0]||'')}</div>${addr.slice(1).map(x=>`<div style="padding-left:52pt">${esc(x)}</div>`).join('')}
+    ${dt.project?`<div>Project &nbsp;&nbsp;&nbsp;: ${esc(dt.project)}</div>`:''}${dt.receiver?`<div>Receiver &nbsp;: ${esc(dt.receiver)}</div>`:''}${dt.phone?`<div>Phone &nbsp;&nbsp;&nbsp;&nbsp;: ${esc(dt.phone)}</div>`:''}</td>
+  <td style="line-height:1.7">${L('Delivery Date',sh.delivery_date?fmtDate(sh.delivery_date):'')}${sh.po_no?L('PO No.',esc(sh.po_no)):''}${sh.ship_from?L('Ship From',esc(sh.ship_from)):''}${sh.forwarder?L('Forwarder',esc(sh.forwarder)):''}${sh.route?L('Route',esc(sh.route)):''}
+    ${L('Container No.',esc(sh.container_no||''))}${L('Pick-up Vehicle Plate No.',esc(sh.plate_no||''))}${L('Pick-up Driver Name',esc(sh.driver||''))}${L('Total Packages',esc(sh.total_packages||''))}</td></tr></table>
+  <table class="g" style="margin-top:12pt;font-size:7.5pt"><colgroup><col style="width:6%"><col style="width:52%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:16%"></colgroup>
+  <thead><tr>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
+  <tbody>${rows}</tbody></table>
+  ${(d.notes||[]).filter(Boolean).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(Boolean).map(n=>`<div style="margin-top:3pt">${esc(n)}</div>`).join('')}`:''}
+  <table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co)}</table>
+  <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${esc(d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.')}</div></div>`;
+};
+
+// ---------- Form (buat / edit) ----------
+D.suppliers=()=>(K.rows||[]).filter(K.isSup);
+D.newDoc=async function(t,prId){
+  const td=today();let doc;
+  if(t==='PR')doc={date:td,target_date:'',user:USER?.name||'',approved_date:'',currency:'IDR',items:[D.blankItem('PR')],description:'',sign:{user:USER?.name||'',received:'Ratu',checked:'Dedi',approved:'Andri'}};
+  else if(t==='PO'){
+    doc={date:td,currency:'IDR',delivery:'',supplier:{contact_id:'',name:'',address:'',attn:'',phone:'',npwp:'',email:''},items:[],discount:0,vat_mode:'dpp12',
+      notes:'',deliver_to:'PT Andrika Mitra Solusi (u.p. '+(USER?.name||'')+')\n'+AMS_ADDR,top:'',extra_terms:'',warranty:'',sign:{approved:'Andri',ack:'Ratu',applied:USER?.name||''},pr_id:prId||''};
+  }else doc={date:td,dest_label:'',ref:'',deliver_to:{name:'',address:'',project:'',receiver:'',phone:''},ship:{delivery_date:'',po_no:'',ship_from:'PT AMS – South Tangerang',forwarder:'',route:'',container_no:'',plate_no:'',driver:'',total_packages:''},
+    sections:[{title:'',items:[]}],notes:['Please check the quantity and condition of the goods upon receipt and sign this Delivery Order.'],
+    sign:{sent_by:USER?.name||'',sent_co:'PT Andrika Mitra Solusi',ack_by:'Ratu',ack_co:'PT Andrika Mitra Solusi',driver:'',driver_co:'',received_by:'',received_co:''},
+    disclaimer:'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.'};
+  D.f={t,id:null,doc,number:'(automatic)'};
+  try{D.f.number=await dapi.next(t,td);}catch(e){}
+  if(t==='PO'&&prId)D.pickPR(prId,true);
+  D.openForm();
+};
+D.edit=function(id){
+  const r=D.byId(id);if(!r)return;if(r.status!=='Draft')return toast(r.number+' is locked. Create a revision to change it.',1);
+  const doc=clone(r.data||{});
+  if(r.doc_type==='PO'){doc.supplier=doc.supplier||{};doc.sign=doc.sign||{approved:'Andri',ack:'Ratu',applied:''};if(!doc.vat_mode)doc.vat_mode='dpp12';
+    doc.items=(doc.items||[]).map(i=>({desc:i.desc||'',details:i.details||[],qty:i.qty??'',unit:i.unit||'',price:i.price??0,disc:i.disc??0}));}
+  if(r.doc_type==='PR'){doc.sign=doc.sign||{user:doc.user||'',received:'Ratu',checked:'Dedi',approved:'Andri'};}
+  D.f={t:r.doc_type,id,doc,number:r.number};if(r.doc_type==='PO'&&doc.pr_id){const pr=D.byId(doc.pr_id);D.f.prSups=pr?[...new Set((pr.data?.items||[]).map(i=>String(i.supplier||'').trim()).filter(Boolean))]:[];}D.openForm();
+};
+D.blankItem=t=>t==='PR'?{code:'',desc:'',qty:1,unit:'',price:0,project:'',supplier:'',note:''}:t==='PO'?{desc:'',details:[],qty:1,unit:'',price:0,disc:0}:{no:'',desc:'',qty:1,unit:'',pkgs:'',remarks:'',po_id:'',po_number:''};
+D.openForm=function(){
+  const f=D.f;
+  K.modal(`${f.id?'Edit':'New'} ${DT[f.t].t} · <span class="hint">${esc(f.number)}</span>`,D.formHtml(),
+    `<button class="btn" onclick="D.preview()">👁 Preview</button><div style="flex:1"></div><button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-save" onclick="D.save()">Save Draft</button>`);
+  document.querySelector('#kmodal .kbox')?.classList.add('dbox');
+};
+D.redraw=function(){const b=document.querySelector('#kmodal .kbody');if(b){const st=b.scrollTop,foc=document.activeElement?.id;b.innerHTML=D.formHtml();b.scrollTop=st;if(foc){const e=document.getElementById(foc);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length);}catch(_){}}}}};
+// set nilai bertingkat: D.set('supplier.name', v)
+D.set=function(path,v,redraw){const p=path.split('.');let o=D.f.doc;for(let i=0;i<p.length-1;i++){o[p[i]]=o[p[i]]??{};o=o[p[i]];}o[p.at(-1)]=v;if(redraw)D.redraw();else D.refreshTotals();};
+D.inp=(path,v,ph,type)=>`<input class="inp" id="df-${path.replace(/\W/g,'_')}" ${type?`type="${type}"`:''} value="${esc(v??'')}" placeholder="${esc(ph||'')}" oninput="D.set('${path}',this.value)">`;
+D.ta=(path,v,rows,ph)=>`<textarea class="inp" id="df-${path.replace(/\W/g,'_')}" rows="${rows||2}" placeholder="${esc(ph||'')}" oninput="D.set('${path}',this.value)">${esc(v??'')}</textarea>`;
+D.fl=(l,html,cls)=>`<div class="kf ${cls||''}"><label class="hint">${l}</label>${html}</div>`;
+D.refreshTotals=function(){const el=document.getElementById('d-tot');if(!el)return;el.innerHTML=D.totHtml();};
+D.totHtml=function(){
+  const f=D.f,d=f.doc,cur=d.currency||'IDR',dec=cur==='IDR'?0:2;
+  if(f.t==='PR')return`<b>Total: ${esc(dmoney(D.prTotal(d),cur))}</b>`;
+  if(f.t==='PO'){const T=D.poTotals(d);return`Sub total ${dfmt(T.sub,dec)} · Discount ${dfmt(T.disc,dec)}${d.vat_mode==='dpp12'?` · DPP Nilai Lain ${dfmt(T.dpp,dec)} · VAT 12% ${dfmt(T.vat,dec)}`:d.vat_mode==='vat11'?` · VAT 11% ${dfmt(T.vat,dec)}`:' · No VAT'} · <b>Total ${esc(dmoney(T.total,cur))}</b>`;}
+  return'';
+};
+D.formHtml=function(){
+  const f=D.f,d=f.doc;
+  if(f.t==='PR')return D.prForm(d);
+  if(f.t==='PO')return D.poForm(d);
+  return D.doForm(d);
+};
+D.itemsTable=function(cols,items,path){
+  return`<div class="ditems"><table><thead><tr><th style="width:28px">#</th>${cols.map(c=>`<th style="${c.w?'width:'+c.w:''}">${c.l}</th>`).join('')}<th style="width:34px"></th></tr></thead><tbody>
+  ${items.map((it,k)=>`<tr><td class="c">${k+1}</td>${cols.map(c=>`<td>${c.ro?`<div class="dro">${c.ro(it)}</div>`:c.ta?`<textarea class="inp" rows="1" id="di-${path}-${k}-${c.k}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">${esc(it[c.k]??'')}</textarea>`
+    :c.sel?`<select class="inp" onchange="${c.sel.on(k)}">${c.sel.opts(it)}</select>`
+    :`<input class="inp${c.num?' r':''}" id="di-${path}-${k}-${c.k}" ${c.list?`list="${c.list}"`:''} value="${esc(it[c.k]??'')}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">`}</td>`).join('')}
+  <td><button class="kib2" title="Remove" onclick="D.f.doc.${path}.splice(${k},1);D.redraw()">✕</button></td></tr>`).join('')}</tbody></table>
+  <button class="btn btn-sm" style="margin-top:6px" onclick="D.f.doc.${path}.push(D.blankItem(D.f.t));D.redraw()">＋ Add item</button></div>`;
+};
+D.supList=()=>`<datalist id="d-sup">${D.suppliers().map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`;
+D.prForm=function(d){
+  const cur=d.currency||'IDR';
+  return`<div class="grid g3">${D.fl('Date *',D.inp('date',d.date,'','date'))}${D.fl('Target date',D.inp('target_date',d.target_date,'e.g. Monday, 16 November 2026'))}${D.fl('Currency',`<select class="inp" onchange="D.set('currency',this.value,1)">${['IDR','USD','EUR','SGD'].map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}</select>`)}</div>
+  <div class="grid g2">${D.fl('User',D.inp('user',d.user))}${D.fl('Approved date',D.inp('approved_date',d.approved_date))}</div>
+  <div class="dh">Items</div>${D.supList()}
+  ${D.itemsTable([{k:'code',l:'Code',w:'90px'},{k:'desc',l:'Description',ta:1},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'unit',l:'Unit',w:'58px'},{k:'price',l:'Price',w:'100px',num:1},
+    {k:'_t',l:'Total Price',w:'104px',ro:it=>dfmt(dn(it.qty)*dn(it.price),cur==='IDR'?0:2)},{k:'project',l:'Project',w:'100px'},{k:'supplier',l:'Supplier',w:'150px',list:'d-sup'},{k:'note',l:'Keterangan',ta:1,w:'150px'}],d.items,'items')}
+  <div id="d-tot" class="dtot">${D.totHtml()}</div>
+  ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
+  ${D.fl('Description',D.ta('description',d.description,3))}
+  <div class="dh">Signatures</div><div class="grid g4">${D.fl('User',D.inp('sign.user',d.sign?.user))}${D.fl('Received by',D.inp('sign.received',d.sign?.received))}${D.fl('Checked by',D.inp('sign.checked',d.sign?.checked))}${D.fl('Approved by',D.inp('sign.approved',d.sign?.approved))}</div>`;
+};
+D.prOptions=function(sel){
+  const prs=D.of('PR').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  return`<option value="">— choose a Signed PR —</option>`+prs.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.number)} · ${esc((p.data?.description||'').slice(0,60))}</option>`).join('');
+};
+D.pickPR=function(id,silent){
+  const d=D.f.doc;d.pr_id=id;const pr=D.byId(id);if(!pr){if(!silent)D.redraw();return;}
+  d.pr_number=pr.number;d.currency=pr.currency||'IDR';
+  const sups=[...new Set((pr.data?.items||[]).map(i=>String(i.supplier||'').trim()).filter(Boolean))];
+  D.f.prSups=sups;
+  if(sups.length===1)D.pickPRSupplier(sups[0],true);
+  if(!silent)D.redraw();
+};
+D.pickPRSupplier=function(sup,silent){
+  const d=D.f.doc,pr=D.byId(d.pr_id);if(!pr)return;
+  d.items=(pr.data?.items||[]).filter(i=>String(i.supplier||'').trim()===sup&&dn(i.qty)*dn(i.price)>=0).map(i=>({desc:i.desc,details:[],qty:i.qty,unit:i.unit,price:i.price,disc:0}));
+  if(!d.notes)d.notes=pr.number+'\nPlease include the PO when shipping the goods. Shipping track by email to fa@andrikagroup.com';
+  const c=D.suppliers().find(x=>x.name.trim().toLowerCase()===sup.toLowerCase());
+  if(c)D.pickContact(c.id,true);else d.supplier={...d.supplier,name:sup};
+  if(!silent)D.redraw();
+};
+D.pickContact=function(id,silent){
+  const c=K.byId(id),d=D.f.doc;if(!c){d.supplier.contact_id='';if(!silent)D.redraw();return;}
+  const p=(c.pics||[]).find(x=>x.name||x.phone||x.email)||{};
+  d.supplier={contact_id:c.id,name:c.name,address:c.address||'',attn:p.name||'',phone:p.phone||'',npwp:c.npwp||'',email:p.email||''};
+  if(c.tax_status==='Non-PKP'||c.tax_status==='Overseas')d.vat_mode='none';
+  if(!silent)D.redraw();
+};
+D.poForm=function(d){
+  const s=d.supplier||{},cur=d.currency||'IDR',sups=D.f.prSups||[];
+  const vm=[['dpp12','VAT 12% on DPP Nilai Lain (11/12)'],['none','No VAT (non-PKP / overseas)']];if(d.vat_mode==='vat11')vm.push(['vat11','VAT 11% (old method, from original PO)']);
+  return`<div class="dnote">A PO is always made from a Signed PR. Pick the PR, then the supplier — the items are filled from the PR.</div>
+  <div class="grid g2">${D.fl('From PR *',`<select class="inp" onchange="D.pickPR(this.value)">${D.prOptions(d.pr_id)}</select>`)}
+    ${D.fl('Supplier in this PR',sups.length?`<select class="inp" onchange="if(this.value)D.pickPRSupplier(this.value)"><option value="">— load items for supplier —</option>${sups.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`:'<div class="inp aro"><span class="ne">Pick a PR first</span></div>')}</div>
+  <div class="grid g3">${D.fl('PO date *',D.inp('date',d.date,'','date'))}${D.fl('Date of delivery (may be empty)',D.inp('delivery',d.delivery,'e.g. 1–3 working days'))}${D.fl('Currency',`<select class="inp" onchange="D.set('currency',this.value,1)">${['IDR','USD','EUR','SGD'].map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}</select>`)}</div>
+  <div class="dh">Supplier</div>
+  <div class="grid g2">${D.fl('Supplier contact',`<select class="inp" onchange="D.pickContact(this.value)"><option value="">— choose from Contacts —</option>${D.suppliers().map(c=>`<option value="${c.id}" ${c.id===s.contact_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`)}${D.fl('Name on PO *',D.inp('supplier.name',s.name))}</div>
+  ${D.fl('Address',D.ta('supplier.address',s.address,2))}
+  <div class="grid g4">${D.fl('Attn',D.inp('supplier.attn',s.attn))}${D.fl('Phone',D.inp('supplier.phone',s.phone))}${D.fl('NPWP',D.inp('supplier.npwp',s.npwp))}${D.fl('Email',D.inp('supplier.email',s.email))}</div>
+  <div class="dh">Items</div>
+  ${D.itemsTable([{k:'desc',l:'Description',ta:1},{k:'qty',l:'Qty',w:'64px',num:1},{k:'unit',l:'Unit',w:'58px'},{k:'price',l:'Unit Price',w:'110px',num:1},{k:'disc',l:'Disc. Amount',w:'100px',num:1},
+    {k:'_t',l:'Total Amount',w:'110px',ro:it=>dfmt(dn(it.qty)*dn(it.price)-dn(it.disc),cur==='IDR'?0:2)}],d.items,'items')}
+  <div class="grid g2" style="margin-top:10px">${D.fl('Discount (amount, whole PO)',`<input class="inp r" value="${esc(d.discount||0)}" oninput="D.set('discount',this.value)">`)}
+    ${D.fl('VAT',`<select class="inp" onchange="D.set('vat_mode',this.value,1)">${vm.map(([k,l])=>`<option value="${k}" ${d.vat_mode===k?'selected':''}>${l}</option>`).join('')}</select>`)}</div>
+  <div id="d-tot" class="dtot">${D.totHtml()}</div>
+  <div class="grid g2">${D.fl('Notes (printed — no internal notes)',D.ta('notes',d.notes,3))}${D.fl('Deliver to',D.ta('deliver_to',d.deliver_to,3))}</div>
+  <div class="grid g2">${D.fl('Term of payment',D.inp('top',d.top,'e.g. Payment 100% CBD (Cash Before Delivery)'))}${D.fl('Warranty (may be empty)',D.inp('warranty',d.warranty,'e.g. 2 (two) years'))}</div>
+  ${D.fl('Extra terms (one per line, e.g. "Price excludes shipping cost")',D.ta('extra_terms',d.extra_terms,2))}
+  <div class="dnote">Always printed: invoice terms (Thursdays 1:30–4:30 PM; Invoice, Tax Invoice 2 copies, DO, BTB, PO copy; incomplete documents returned; payment max. 14 calendar days unless ToP says otherwise), shipping email fa@andrikagroup.com in Notes, Invoice to AMS, Approved By "Andri".</div>
+  <div class="grid g3">${D.fl('Approved By','<div class="inp aro">Andri</div>')}${D.fl('Acknowledge By',D.inp('sign.ack',d.sign?.ack))}${D.fl('Applied By',D.inp('sign.applied',d.sign?.applied))}</div>`;
+};
+D.poOptions=function(sel){
+  const pos=D.of('PO').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  return`<option value="">— no PO —</option>`+pos.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(shortNo(p.number))} · ${esc(p.party.slice(0,26))}</option>`).join('');
+};
+D.setItemPO=function(si,k,id){const it=D.f.doc.sections[si].items[k];const p=D.byId(id);it.po_id=p?p.id:'';it.po_number=p?p.number:'';delete it.po_base;};
+D.addFromPO=function(si,id){
+  const p=D.byId(id);if(!p)return;const s=D.f.doc.sections[si];
+  (p.data?.items||[]).forEach(i=>{const q=i.qty_text?String(i.qty_text).match(/^[\d.,]+/)?.[0]:i.qty;s.items.push({no:'',desc:i.desc,qty:i.qty??q,unit:i.unit||'',pkgs:'',remarks:'',po_id:p.id,po_number:p.number});});
+  D.redraw();
+};
+D.doForm=function(d){
+  const dt=d.deliver_to||{},sh=d.ship||{},sg=d.sign||{};
+  const secs=(d.sections||[]).map((s,si)=>`<div class="dsecbox"><div class="grid g2">${D.fl('Section title (may be empty)',`<input class="inp" value="${esc(s.title||'')}" oninput="D.f.doc.sections[${si}].title=this.value">`)}
+      ${D.fl('Add all items of a PO',`<select class="inp" onchange="if(this.value)D.addFromPO(${si},this.value)">${D.poOptions('')}</select>`)}</div>
+    ${D.itemsTable([{k:'desc',l:'Description',ta:1},{k:'qty',l:'Qty',w:'64px',num:1},{k:'unit',l:'Unit',w:'64px'},{k:'pkgs',l:'Pkgs',w:'56px'},{k:'remarks',l:'Remarks',w:'110px'},
+      {k:'po',l:'From PO',w:'170px',sel:{on:k=>`D.setItemPO(${si},${k},this.value)`,opts:it=>D.poOptions(it.po_id)}}],s.items,'sections['+si+'].items')}
+    ${d.sections.length>1?`<button class="btn btn-sm btn-danger" onclick="D.f.doc.sections.splice(${si},1);D.redraw()">Remove section</button>`:''}</div>`).join('');
+  return`<div class="grid g3">${D.fl('DO date (may be empty)',D.inp('date',d.date,'','date'))}${D.fl('Short destination for PO status (e.g. "Batam")',D.inp('dest_label',d.dest_label,'Batam'))}${D.fl('Reference (PO / SO)',D.inp('ref',d.ref))}</div>
+  <div class="dh">Deliver to</div>
+  <div class="grid g2">${D.fl('Name *',D.inp('deliver_to.name',dt.name))}${D.fl('Project',D.inp('deliver_to.project',dt.project))}</div>
+  ${D.fl('Address (one line per row)',D.ta('deliver_to.address',dt.address,3))}
+  <div class="grid g2">${D.fl('Receiver',D.inp('deliver_to.receiver',dt.receiver))}${D.fl('Phone',D.inp('deliver_to.phone',dt.phone))}</div>
+  <div class="dh">Shipment details <span class="hint">(empty fields print as dotted lines)</span></div>
+  <div class="grid g3">${D.fl('Delivery date',D.inp('ship.delivery_date',sh.delivery_date,'','date'))}${D.fl('PO No. (customer)',D.inp('ship.po_no',sh.po_no))}${D.fl('Ship from',D.inp('ship.ship_from',sh.ship_from))}</div>
+  <div class="grid g3">${D.fl('Forwarder',D.inp('ship.forwarder',sh.forwarder))}${D.fl('Route',D.inp('ship.route',sh.route))}${D.fl('Container No.',D.inp('ship.container_no',sh.container_no))}</div>
+  <div class="grid g3">${D.fl('Pick-up vehicle plate no.',D.inp('ship.plate_no',sh.plate_no))}${D.fl('Pick-up driver name',D.inp('ship.driver',sh.driver))}${D.fl('Total packages',D.inp('ship.total_packages',sh.total_packages))}</div>
+  <div class="dh">Items</div>${secs}
+  <button class="btn btn-sm" onclick="D.f.doc.sections.push({title:'',items:[]});D.redraw()">＋ Add section</button>
+  ${D.fl('Notes (one per line)',`<textarea class="inp" rows="3" oninput="D.f.doc.notes=this.value.split('\\n')">${esc((d.notes||[]).join('\n'))}</textarea>`,'dmt')}
+  <div class="dh">Signatures</div>
+  <div class="grid g4">${D.fl('Sent by',D.inp('sign.sent_by',sg.sent_by))}${D.fl('Company',D.inp('sign.sent_co',sg.sent_co))}${D.fl('Acknowledged by',D.inp('sign.ack_by',sg.ack_by))}${D.fl('Company',D.inp('sign.ack_co',sg.ack_co))}</div>
+  <div class="grid g4">${D.fl('Pick-up driver',D.inp('sign.driver',sg.driver))}${D.fl('Driver company / plate',D.inp('sign.driver_co',sg.driver_co))}${D.fl('Received by',D.inp('sign.received_by',sg.received_by))}${D.fl('Company',D.inp('sign.received_co',sg.received_co))}</div>`;
+};
+D.cleanDoc=function(){
+  const f=D.f,d=clone(f.doc);
+  if(f.t==='DO'){let n=0;(d.sections||[]).forEach(s=>{s.items=(s.items||[]).filter(i=>String(i.desc||'').trim());s.items.forEach(i=>{i.no=++n;});});d.sections=(d.sections||[]).filter(s=>s.items.length||s.title);}
+  else{d.items=(d.items||[]).filter(i=>String(i.desc||'').trim());d.items.forEach((i,k)=>i.no=String(k+1));}
+  if(f.t==='PO'){d.sign={...(d.sign||{}),approved:'Andri'};d.items.forEach(i=>{if(typeof i.details==='string')i.details=i.details.split('\n');});}
+  return d;
+};
+D.preview=function(){
+  const f=D.f;const r={doc_type:f.t,number:f.number,status:'Draft',party:'',currency:f.doc.currency||'IDR',data:D.cleanDoc()};
+  const m=document.createElement('div');m.className='modal';m.style.zIndex=70;
+  m.innerHTML=`<div class="box"><div class="mh"><b>Preview · ${esc(f.number)}</b><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+  document.body.appendChild(m);m.querySelector('iframe').srcdoc=D.printHtml(r);m.querySelector('#pc').onclick=()=>m.remove();
+};
+D.save=async function(){
+  const f=D.f,d=D.cleanDoc();
+  if(f.t!=='DO'&&!d.date)return toast('Date is required.',1);
+  if(f.t==='PO'&&!d.pr_id)return toast('Choose the PR first. A PO is always made from a PR.',1);
+  if(f.t==='PO'&&!String(d.supplier?.name||'').trim())return toast('Supplier name is required.',1);
+  if(f.t!=='DO'&&!d.items.length)return toast('Add at least one item.',1);
+  if(f.t==='DO'&&!String(d.deliver_to?.name||'').trim())return toast('"Deliver to" name is required.',1);
+  const b=$('#d-save');if(b){b.disabled=true;b.textContent='Saving…';}
+  try{const r=await dapi.save(f.t,f.id,d);K.close();toast((f.id?'Saved: ':'Created: ')+r.number);await D.load();D.render();}
+  catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Save Draft';}}
+};
+
 </script>
 </body>
 </html>

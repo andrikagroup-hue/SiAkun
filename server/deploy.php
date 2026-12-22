@@ -18,7 +18,8 @@ $sha = json_decode($info, true)['sha'] ?? ''; if (!preg_match('/^[0-9a-f]{40}$/'
 $state = __DIR__ . '/deploy.sha';
 if (is_file($state) && trim(file_get_contents($state)) === $sha && !in_array('--force', $argv ?? [], true)) exit(0);
 $files = ['index.html' => 'index.html', 'server/api.php' => 'api.php', 'server/backup-latest.php' => 'backup-latest.php', 'server/htaccess.txt' => '.htaccess',
-          'favicon.ico' => 'favicon.ico', 'assets/ams-logo.png' => 'assets/ams-logo.png', 'assets/ams-footer.png' => 'assets/ams-footer.png'];
+          'favicon.ico' => 'favicon.ico', 'assets/ams-logo.png' => 'assets/ams-logo.png', 'assets/ams-footer.png' => 'assets/ams-footer.png',
+          'assets/xl-logo.png' => 'assets/xl-logo.png', 'assets/xl-logo-do.png' => 'assets/xl-logo-do.png', 'assets/xl-footer.png' => 'assets/xl-footer.png'];
 $got = [];
 foreach ($files as $src => $dst) {
   $c = get("https://raw.githubusercontent.com/$repo/$sha/$src");

@@ -101,6 +101,7 @@ function q_number(int $base, int $rev, string $sales, string $date): string { $d
 // ---------- kontak dipakai di quotation mana ----------
 function contact_usage(string $id, string $name): ?string {
   $rows = q("SELECT DISTINCT number FROM siakun_quotations WHERE JSON_UNQUOTE(JSON_EXTRACT(data,'$.contact_id'))=? OR LOWER(TRIM(customer))=LOWER(TRIM(?)) ORDER BY number", [$id, $name])->fetchAll(PDO::FETCH_COLUMN);
+  try { $rows = array_merge($rows, q("SELECT DISTINCT number FROM siakun_docs WHERE contact_id=? ORDER BY number", [$id])->fetchAll(PDO::FETCH_COLUMN)); } catch (Throwable $e) {}
   return $rows ? implode(', ', $rows) : null;
 }
 
@@ -372,6 +373,185 @@ $FN['siakun_account_delete'] = function (array $a) {
   $code = s($a['p_code'] ?? null);
   if (one('SELECT 1 FROM siakun_accounts WHERE parent_code=?', [$code])) throw new ApiError('This header still has sub-accounts. Move or delete them first');
   return q('DELETE FROM siakun_accounts WHERE code=?', [$code])->rowCount() > 0;
+};
+
+// ----- PR / PO / DO (Data Entry) -----
+const DOC_TYPES = ['PR', 'PO', 'DO'];
+const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000];
+function doc_number(string $t, string $ym, int $base, int $rev): string { return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : ''); }
+function row_d(array $r, bool $withSnap = false): array {
+  $o = ['id' => $r['id'], 'doc_type' => $r['doc_type'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'ym' => $r['ym'],
+    'number' => $r['number'], 'doc_date' => $r['doc_date'], 'party' => $r['party'], 'contact_id' => $r['contact_id'], 'status' => $r['status'],
+    'currency' => $r['currency'], 'total' => numout($r['total']), 'signed_date' => $r['signed_date'], 'data' => jdec($r['data']),
+    'has_snapshot' => isset($r['has_snap']) ? (bool)$r['has_snap'] : ($r['snapshot'] ?? null) !== null,
+    'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])];
+  if ($withSnap) $o['snapshot'] = $r['snapshot'] ?? null;
+  return $o;
+}
+function doc_type_arg($v): string { $t = strtoupper(s($v)); if (!in_array($t, DOC_TYPES, true)) throw new ApiError('Unknown document type'); return $t; }
+function wib_today(): string { return (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('Y-m-d'); }
+function rnd($v): float { return round((float)$v, 0, PHP_ROUND_HALF_UP); }
+// Totals PO baru: (qty x price - disc) per item, diskon dokumen, PPN cara baru DPP Nilai Lain 11/12 x 12%
+function po_totals(array $d): array {
+  $sub = 0.0;
+  foreach (($d['items'] ?? []) as $it) { if (!is_array($it)) continue; $sub += (float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv(jtext($it['price'] ?? 0) ?? 0) - (float)numv(jtext($it['disc'] ?? 0) ?? 0); }
+  $sub = rnd($sub); $disc = rnd(numv(jtext($d['discount'] ?? 0) ?? 0)); $net = $sub - $disc;
+  $mode = jtext($d['vat_mode'] ?? null) ?? 'dpp12';
+  $dpp = 0.0; $vat = 0.0;
+  if ($mode === 'dpp12') { $dpp = rnd($net * 11 / 12); $vat = rnd($dpp * 0.12); }
+  elseif ($mode === 'vat11') { $vat = rnd($net * 0.11); }
+  return ['subtotal' => $sub, 'discount' => $disc, 'net' => $net, 'dpp' => $dpp, 'vat' => $vat, 'total' => $net + $vat];
+}
+function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $it) { if (!is_array($it)) continue; $t += (float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv(jtext($it['price'] ?? 0) ?? 0); } return rnd($t); }
+function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
+
+$FN['siakun_doc_list'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null);
+  $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
+  $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
+  $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
+                      : q("SELECT $cols FROM siakun_docs WHERE doc_type=? ORDER BY year DESC, base_no DESC, rev DESC", [$t])->fetchAll();
+  return array_map('row_d', $rows);
+};
+$FN['siakun_doc_get'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null);
+  $r = one('SELECT * FROM siakun_docs WHERE id=?', [s($a['p_id'] ?? null)]);
+  if (!$r) throw new ApiError('Document not found');
+  return row_d($r, true);
+};
+$FN['siakun_doc_next_number'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null);
+  $t = doc_type_arg($a['p_type'] ?? null);
+  $d = datev(s($a['p_date'] ?? null)) ?? wib_today();
+  $y = (int)substr($d, 0, 4);
+  $last = val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?', [$t, $y]);
+  $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
+  $n = max($last === null ? DOC_START[$t] : (int)$last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+  return doc_number($t, substr($d, 0, 4) . substr($d, 5, 2), $n, 0);
+};
+$FN['siakun_doc_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  $t = doc_type_arg($a['p_type'] ?? null);
+  $doc = $a['p_doc'] ?? []; if (!is_array($doc)) $doc = [];
+  unset($doc['legacy'], $doc['source_tab']);
+  $d = datev(jtext($doc['date'] ?? null));
+  if ($t !== 'DO' && $d === null) throw new ApiError('Date is required');
+  $cur = strtoupper(trim(s(jtext($doc['currency'] ?? null) ?? ''))) ?: 'IDR';
+  $contact = null; $total = 0.0;
+  if ($t === 'PR') {
+    $party = trim(s(jtext($doc['user'] ?? null) ?? ''));
+    if (!is_array($doc['items'] ?? null) || !$doc['items']) throw new ApiError('Add at least one item');
+    $total = pr_total($doc);
+  } elseif ($t === 'PO') {
+    $sup = is_array($doc['supplier'] ?? null) ? $doc['supplier'] : [];
+    $party = trim(s(jtext($sup['name'] ?? null) ?? ''));
+    if ($party === '') throw new ApiError('Supplier is required');
+    $contact = nullif(trim(s(jtext($sup['contact_id'] ?? null) ?? '')));
+    if ($contact !== null && !one('SELECT 1 FROM siakun_contacts WHERE id=?', [$contact])) throw new ApiError('Supplier contact not found');
+    $prId = trim(s(jtext($doc['pr_id'] ?? null) ?? ''));
+    if ($prId === '') throw new ApiError('A PO must be created from a PR. Choose the PR first.');
+    $pr = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PR'", [$prId]);
+    if (!$pr) throw new ApiError('PR not found');
+    if (!in_array($pr['status'], ['Signed', 'Revised'], true)) throw new ApiError('The PR must be Signed before a PO can be made from it');
+    $doc['pr_number'] = $pr['number']; $doc['pr_base'] = (int)$pr['base_no'];
+    if (!is_array($doc['items'] ?? null) || !$doc['items']) throw new ApiError('Add at least one item');
+    $tt = po_totals($doc); $total = $tt['total']; $doc['totals'] = $tt;
+  } else {
+    $dt = is_array($doc['deliver_to'] ?? null) ? $doc['deliver_to'] : [];
+    $party = trim(s(jtext($dt['name'] ?? null) ?? ''));
+    if ($party === '') throw new ApiError('"Deliver to" name is required');
+    if (!is_array($doc['sections'] ?? null)) $doc['sections'] = [];
+  }
+  $id = $a['p_id'] ?? null; if ($id === '') $id = null;
+  return tx(function () use ($u, $t, $doc, $d, $cur, $contact, $total, $party, $id) {
+    if ($id === null) {
+      $dd = $d ?? wib_today(); $y = (int)substr($dd, 0, 4); $ym = substr($dd, 0, 4) . substr($dd, 5, 2);
+      q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
+      $last = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$t, $y]);
+      $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
+      $n = max($last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+      q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $t, $y]);
+      $nid = uuid4();
+      q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
+        [$nid, $t, $y, $n, $ym, doc_number($t, $ym, $n, 0), $d, $party, $contact, 'Draft', $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+      audit($u, 'doc', $t . ' created', doc_number($t, $ym, $n, 0));
+      return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+    }
+    $r = doc_get_lock($id);
+    if ($r['doc_type'] !== $t) throw new ApiError('Wrong document type');
+    if ($r['status'] !== 'Draft') throw new ApiError($r['number'] . ' is ' . $r['status'] . ' and locked. Create a revision to change it.');
+    $ym = $r['ym'];
+    if ((int)$r['rev'] === 0 && $d !== null && substr($d, 0, 4) === (string)$r['year']) $ym = substr($d, 0, 4) . substr($d, 5, 2);
+    q('UPDATE siakun_docs SET ym=?, number=?, doc_date=?, party=?, contact_id=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?',
+      [$ym, doc_number($t, $ym, (int)$r['base_no'], (int)$r['rev']), $d, $party, $contact, $cur, $total, jenc($doc), $u['username'], now6(), $id]);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$id]));
+  });
+};
+$FN['siakun_doc_set_status'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  $st = s($a['p_status'] ?? null);
+  if (!in_array($st, ['Signed', 'Cancelled'], true)) throw new ApiError('Invalid status');
+  $sd = datev(s($a['p_signed_date'] ?? null));
+  return tx(function () use ($a, $u, $st, $sd) {
+    $r = doc_get_lock(s($a['p_id'] ?? null));
+    if ($st === 'Signed') {
+      if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be marked as Signed');
+      q('UPDATE siakun_docs SET status=?, signed_date=?, updated_by=?, updated_at=? WHERE id=?', ['Signed', $sd, $u['username'], now6(), $r['id']]);
+    } else {
+      if (!in_array($r['status'], ['Draft', 'Signed'], true)) throw new ApiError('This document can no longer be cancelled');
+      q('UPDATE siakun_docs SET status=?, updated_by=?, updated_at=? WHERE id=?', ['Cancelled', $u['username'], now6(), $r['id']]);
+    }
+    audit($u, 'doc', $r['doc_type'] . ' ' . $st, $r['number']);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_doc_set_signed_date'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  $sd = datev(s($a['p_signed_date'] ?? null));
+  return tx(function () use ($a, $u, $sd) {
+    $r = doc_get_lock(s($a['p_id'] ?? null));
+    if ($r['status'] === 'Draft') throw new ApiError('Mark the document as Signed first');
+    q('UPDATE siakun_docs SET signed_date=?, updated_by=?, updated_at=? WHERE id=?', [$sd, $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', $r['doc_type'] . ' signed date', $r['number'] . ' = ' . ($sd ?? '(empty)'));
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_doc_revise'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $o = doc_get_lock(s($a['p_id'] ?? null));
+    if ($o['status'] === 'Draft') throw new ApiError('Still a Draft — edit it directly, no revision needed');
+    if ($o['status'] !== 'Signed') throw new ApiError('Only a Signed document can be revised');
+    $nr = (int)val('SELECT MAX(rev)+1 FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=?', [$o['doc_type'], $o['year'], $o['base_no']]);
+    $data = jdec($o['data']); if (!is_array($data)) $data = [];
+    $wasLegacy = !empty($data['legacy']);
+    unset($data['legacy'], $data['source_tab'], $data['reg']);
+    $data['revised_from'] = $o['number']; $data['_prev_status'] = $o['status'];
+    if ($wasLegacy) $data['from_excel'] = true;
+    $d = wib_today(); $data['date'] = $d;
+    $nid = uuid4();
+    q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
+      [$nid, $o['doc_type'], $o['year'], $o['base_no'], $nr, $o['ym'], doc_number($o['doc_type'], $o['ym'], (int)$o['base_no'], $nr), $d, $o['party'], $o['contact_id'], 'Draft', $o['currency'], $o['total'], jenc($data), $u['username'], now6(), $u['username'], now6()]);
+    q("UPDATE siakun_docs SET status='Revised', updated_by=?, updated_at=? WHERE id=?", [$u['username'], now6(), $o['id']]);
+    audit($u, 'doc', $o['doc_type'] . ' revised', $o['number'] . ' -> Rev.' . $nr);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+  });
+};
+$FN['siakun_doc_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [s($a['p_id'] ?? null)]);
+    if (!$r) return false;
+    if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be deleted');
+    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]);
+    if ((int)$r['rev'] > 0) {
+      q("UPDATE siakun_docs SET status='Signed' WHERE doc_type=? AND year=? AND base_no=? AND rev=? AND status='Revised'", [$r['doc_type'], $r['year'], $r['base_no'], (int)$r['rev'] - 1]);
+    } else {
+      q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]);
+    }
+    audit($u, 'doc', $r['doc_type'] . ' draft deleted', $r['number']);
+    return true;
+  });
 };
 
 // =====================================================================

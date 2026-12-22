@@ -7,7 +7,7 @@ RewriteCond %{HTTPS} !=on
 RewriteCond %{REQUEST_URI} !^/\.well-known/
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 </IfModule>
-<FilesMatch "^(?!(index\.html|api\.php|backup-latest\.php|favicon\.ico|ams-logo\.png|ams-footer\.png)$).+$">
+<FilesMatch "^(?!(index\.html|api\.php|backup-latest\.php|favicon\.ico|ams-logo\.png|ams-footer\.png|xl-logo\.png|xl-logo-do\.png|xl-footer\.png)$).+$">
   Require all denied
 </FilesMatch>
 # sertifikat SSL (AutoSSL) tetap boleh lewat
