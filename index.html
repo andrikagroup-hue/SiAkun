@@ -152,7 +152,11 @@ table.list .r{text-align:right;white-space:nowrap}
 .addpt{align-self:flex-start;margin-top:2px}
 .dtog{border:1px dashed var(--bdr);background:#fff;border-radius:7px;font:inherit;font-size:12px;font-weight:600;color:#64748b;padding:4px 10px;cursor:pointer}.dtog:hover{color:var(--pri);border-color:var(--pri)}.dtog[disabled]{cursor:default;opacity:.8}
 .itemopts:empty{display:none}
-.sticktot{margin-right:auto;display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:13px;color:#475569;font-variant-numeric:tabular-nums}.sticktot b{color:var(--ink)}.sticktot .g b{color:var(--orange);font-size:15px}
+.sticktot{display:flex;align-items:stretch;gap:0;font-variant-numeric:tabular-nums}
+.stt{display:flex;flex-direction:column;gap:2px;padding:0 20px;border-left:1px solid var(--bdr)}.stt:first-child{padding-left:0;border-left:0}
+.stt span{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.stt b{font-size:15px;color:var(--ink);font-weight:700}.stt b i{font-style:normal;font-size:11px;font-weight:600;color:#94a3b8;margin-right:4px}
+.stt.g b{font-size:19px;color:var(--orange)}.stt.g b i{color:#fdba74}
 .row .inp{padding:7px 8px;border-radius:7px;font-size:13px}
 .row .no{padding-top:8px;font-weight:700;color:var(--muted);text-align:center}
 .row .amt{padding:8px 4px;text-align:right;font-weight:600;font-size:12.5px;color:var(--ink)}
@@ -182,7 +186,13 @@ table.list .r{text-align:right;white-space:nowrap}
 .totbar b{font-size:17px;color:var(--ink)}
 .term{display:grid;grid-template-columns:28px 180px 1fr 30px;gap:8px;align-items:start;margin-bottom:8px}
 .term .n{padding-top:9px;font-weight:700;color:var(--muted);text-align:center}
-.stick{position:sticky;bottom:0;background:rgba(241,245,249,.95);backdrop-filter:blur(4px);padding:12px 0;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--bdr);margin-top:14px}
+.stick{position:sticky;bottom:12px;margin-top:18px;z-index:20}
+.stickin{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);border:1px solid var(--bdr);border-radius:16px;padding:12px 14px 12px 20px;box-shadow:0 10px 30px rgba(15,23,42,.10),0 2px 6px rgba(15,23,42,.05)}
+.stickbtn{display:flex;gap:8px;align-items:center;margin-left:auto}
+.sb{display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 16px;border-radius:11px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;border:1px solid transparent;transition:.15s;white-space:nowrap}
+.sb-ghost{background:none;color:#475569}.sb-ghost:hover{background:#f1f5f9;color:var(--ink)}.sb-danger{color:var(--danger)}
+.sb-line{background:#fff;border-color:var(--bdr);color:var(--ink)}.sb-line:hover{border-color:#94a3b8}
+.sb-pri{background:var(--pri);color:#fff;box-shadow:0 4px 12px rgba(13,148,136,.28)}.sb-pri:hover{filter:brightness(1.05)}.sb:disabled{opacity:.6;cursor:wait}
 .hint{font-size:12px;color:var(--muted)}
 .lock{background:#fef3c7;border:1px solid #fde68a;color:#92400e;border-radius:9px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
@@ -246,7 +256,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   table.list td.r{text-align:left}
   table.list td[data-l]:before{content:attr(data-l)": ";color:var(--muted);font-size:12px}
   .acts{justify-content:flex-start;margin-top:6px}
-  .row,.row.heading{grid-template-columns:1fr 1fr;padding:10px}.lotpts{grid-column:1/-1}.autop:before{content:attr(data-l)": ";color:var(--muted);font-weight:500}.row .c-kind,.row.heading .c-htext,.row.lot .c-lotdesc{grid-column:1/-1}.sticktot{width:100%;gap:10px;font-size:12px}
+  .row,.row.heading{grid-template-columns:1fr 1fr;padding:10px}.lotpts{grid-column:1/-1}.autop:before{content:attr(data-l)": ";color:var(--muted);font-weight:500}.row .c-kind,.row.heading .c-htext,.row.lot .c-lotdesc{grid-column:1/-1}.stick{bottom:calc(66px + env(safe-area-inset-bottom))}.stickin{padding:10px 12px;gap:10px}.sticktot{width:100%;display:grid;grid-template-columns:1fr 1fr;row-gap:6px}.stt{padding:0 10px}.stt:nth-child(2){border-left:1px solid var(--bdr)}.stt.g{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:baseline;padding:6px 0 0;border-left:0;border-top:1px solid var(--bdr)}.stt b{font-size:13px}.stt.g b{font-size:17px}.stickbtn{width:100%;margin-left:0}.stickbtn .sb{flex:1;justify-content:center;padding:0 8px;height:38px}
   .row.head{display:none}
   .row .no{text-align:left;grid-column:1/-1;padding:0}
   .row .c-desc{grid-column:1/-1}
@@ -680,7 +690,7 @@ Q.restoreDraft=function(){
   const dr=Draft.get();if(!dr)return;if(dr.doc){dr.doc.vat_method='dpp';syncVatTerm(dr.doc);}
   if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('Quotation itu sudah tidak Draft, isian tidak bisa dilanjutkan.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
   else Q.edit(null,dr.doc);
-  Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Simpan Draft');
+  Q.editing.dirty=true;Q.renderEditor();if(!dr.id)Q.refreshNumber();toast('Isian dilanjutkan — jangan lupa klik Save Draft');
 };
 Q.setStatus=async function(id,s){
   const r=Q.byId(id);
@@ -764,7 +774,8 @@ Q.updateTotals=function(){
     +(t.disc?ln('Diskon'+(d0.disc_type==='percent'?' '+String(d0.disc_value).replace('.',',')+'%':''),'- '+idr(t.disc),'neg')+ln('Setelah diskon',idr(t.net)):'')
     +(t.vat?(t.dpp?ln('DPP Nilai Lain (11/12)',idr(t.dpp))+ln('PPN 12%',idr(t.vat)):ln('PPN '+(d0.vat_rate||11)+'%',idr(t.vat))):'')
     +ln('GRAND TOTAL',idr(t.grand),'grand');
-  const st=$('#sticktot');if(st)st.innerHTML=`<span>Material <b>${idr(t.m)}</b></span><span>Jasa <b>${idr(t.l)}</b></span><span class="g">Grand Total <b>${idr(t.grand)}</b></span>`;
+  const sv=v=>n0(v)?new Intl.NumberFormat('id-ID',{maximumFractionDigits:0}).format(Math.round(n0(v))):'—';
+  const st=$('#sticktot');if(st)st.innerHTML=`<div class="stt"><span>Material</span><b><i>IDR</i>${sv(t.m)}</b></div><div class="stt"><span>Labour</span><b><i>IDR</i>${sv(t.l)}</b></div><div class="stt g"><span>Grand Total</span><b><i>IDR</i>${sv(t.grand)}</b></div>`;
   // jumlah per baris
   Q.editing.doc.sections.forEach((s,si)=>{const cov=lumpMap(s.rows);s.rows.forEach((r,ri)=>{
     if(r.type!=='item')return;const a=itemAmt(r);
@@ -872,13 +883,15 @@ Q.renderEditor=function(){
     </div>
   </div>
 
-  <div class="stick">
+  <div class="stick"><div class="stickin">
     <div class="sticktot" id="sticktot"></div>
-    <button class="btn" onclick="Q.list()">← Kembali</button>
-    <button class="btn" onclick="Q.previewDoc()">👁 Preview / Cetak</button>
-    ${!L&&E.row?.rev?`<button class="btn btn-danger" onclick="Q.remove('${E.row.id}')">↩ Batalkan Revisi</button>`:''}
-    ${L?'':`<button class="btn btn-pri" id="btn-save" onclick="Q.save()">💾 Simpan Draft</button>`}
-  </div>`;
+    <div class="stickbtn">
+      <button class="sb sb-ghost" onclick="Q.list()" title="Back to list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Back</button>
+      ${!L&&E.row?.rev?`<button class="sb sb-ghost sb-danger" onclick="Q.remove('${E.row.id}')">Cancel Revision</button>`:''}
+      <button class="sb sb-line" onclick="Q.previewDoc()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+      ${L?'':`<button class="sb sb-pri" id="btn-save" onclick="Q.save()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>Save Draft</button>`}
+    </div>
+  </div></div>`;
   Q.updateTotals();
 };
 Q.secHtml=function(s,si,L){
@@ -1094,13 +1107,13 @@ Q.save=async function(){
   if(!d.signer.name.trim())return toast('Nama penanda tangan belum diisi.',1);
   d.grand_total=docTotals(d).grand;
   try{await api.saveSigner({code:d.sales_code,name:d.signer.name,title:d.signer.title,phone:d.signer.phone});await loadSigners();}catch(e){return toast(e.message,1);}
-  const b=$('#btn-save');if(b){b.disabled=true;b.textContent='Menyimpan…';}
+  const b=$('#btn-save'),bh=b?.innerHTML;if(b){b.disabled=true;b.textContent='Saving…';}
   try{
     const r=await api.save(E.id,d);
     E.dirty=false;Draft.clear();
     toast((E.id?'Tersimpan: ':'Quotation baru dibuat: ')+r.number);
     await Q.list(true).then(()=>Q.edit(r.id));
-  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='💾 Simpan Draft';}}
+  }catch(e){toast(e.message,1);if(b){b.disabled=false;b.innerHTML=bh;}}
 };
 
 // =====================================================================
