@@ -402,6 +402,16 @@ function po_totals(array $d): array {
   elseif ($mode === 'vat11') { $vat = rnd($net * 0.11); }
   return ['subtotal' => $sub, 'discount' => $disc, 'net' => $net, 'dpp' => $dpp, 'vat' => $vat, 'total' => $net + $vat];
 }
+// PR: Purpose wajib; For Sale / Project wajib Selling Value (> 0) dan Sales Reference
+function pr_purpose_error(array $d): ?string {
+  $p = jtext($d['purpose'] ?? null) ?? '';
+  if ($p !== 'sale' && $p !== 'internal') return 'Purpose is required';
+  if ($p === 'sale') {
+    if (!((float)numv(jtext($d['selling_value'] ?? 0) ?? 0) > 0)) return 'Selling Value is required';
+    if (trim(s(jtext($d['sales_ref'] ?? null) ?? '')) === '') return 'Sales Reference is required';
+  }
+  return null;
+}
 function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $it) { if (!is_array($it)) continue; $t += (float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv(jtext($it['price'] ?? 0) ?? 0); } return rnd($t); }
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
@@ -441,6 +451,8 @@ $FN['siakun_doc_save'] = function (array $a) {
   if ($t === 'PR') {
     $party = trim(s(jtext($doc['user'] ?? null) ?? ''));
     if (!is_array($doc['items'] ?? null) || !$doc['items']) throw new ApiError('Add at least one item');
+    if ($e = pr_purpose_error($doc)) throw new ApiError($e);
+    if (($doc['purpose'] ?? '') !== 'sale') unset($doc['selling_value'], $doc['sales_ref'], $doc['sales_ref_qid']);
     $total = pr_total($doc);
   } elseif ($t === 'PO') {
     $sup = is_array($doc['supplier'] ?? null) ? $doc['supplier'] : [];
@@ -496,6 +508,7 @@ $FN['siakun_doc_set_status'] = function (array $a) {
     $r = doc_get_lock(s($a['p_id'] ?? null));
     if ($st === 'Signed') {
       if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be marked as Signed');
+      if ($r['doc_type'] === 'PR') { $dd = jdec($r['data']); if (is_array($dd) && ($e = pr_purpose_error($dd))) throw new ApiError($e); }
       q('UPDATE siakun_docs SET status=?, signed_date=?, updated_by=?, updated_at=? WHERE id=?', ['Signed', $sd, $u['username'], now6(), $r['id']]);
     } else {
       if (!in_array($r['status'], ['Draft', 'Signed'], true)) throw new ApiError('This document can no longer be cancelled');

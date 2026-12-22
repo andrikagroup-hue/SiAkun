@@ -2034,7 +2034,7 @@ D.sign=function(id){
     <div class="hint" style="margin:6px 0 12px">After this the document is locked. Changes can only be made through a revision (Rev.).</div>
     <div class="kf"><label class="hint">Signed date (TTD) — leave empty if unknown</label><input class="inp" type="date" id="d-ttd" value="${today()}"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-ok">Mark as Signed</button>`);
-  $('#d-ok').onclick=async()=>{const b=$('#d-ok');b.disabled=true;try{await dapi.status(id,'Signed',$('#d-ttd').value);K.close();toast(r.number+' marked as Signed');await D.reload();}catch(e){toast(e.message,1);b.disabled=false;}};
+  $('#d-ok').onclick=async()=>{if(r.doc_type==='PR'&&!r.data?.legacy&&!r.data?.from_excel){const pe=D.prPurposeError(r.data||{});if(pe)return toast(pe,1);}const b=$('#d-ok');b.disabled=true;try{await dapi.status(id,'Signed',$('#d-ttd').value);K.close();toast(r.number+' marked as Signed');await D.reload();}catch(e){toast(e.message,1);b.disabled=false;}};
 };
 D.setTtd=function(id){
   const r=D.byId(id);if(!r)return;
@@ -2073,7 +2073,7 @@ D.view=function(id){
   const links=t==='PO'?D.deliveries(r).map(x=>esc(x.label)).join('<br>')+(D.prOfPO(r)?`${D.deliveries(r).length?'<br>':''}From ${esc(D.prOfPO(r).number)}`:'')
     :t==='PR'?D.posOfPR(r).map(p=>`${esc(p.number)} · ${esc(p.party)} · ${esc(p.status)}`).join('<br>'):'';
   K.modal(esc(r.number),`
-    <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook. The print is an exact copy of the Excel tab.">From Excel</span>':''}</div>
+    <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
     ${t!=='DO'?ln('Total',`<b>${esc(dmoney(r.total,cur))}</b>`):''}
     ${ln('Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
@@ -2081,14 +2081,14 @@ D.view=function(id){
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
     <div style="margin-top:12px">${items}</div>`,
-    `<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
+    `<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
 };
 
 // ---------- Print ----------
 D.print=async function(id){
   let r=D.byId(id);if(!r)return;
   let html;
-  if(r.has_snapshot){try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
+  if(r.has_snapshot&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
     const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
     if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
   else html=D.printHtml(r);
@@ -2189,24 +2189,31 @@ D.poBody=function(r,d){
 };
 // PR — meniru tab PR-10007 (Excel)
 D.prBody=function(r,d){
-  const cur=r.currency||'IDR',dec=cur==='IDR'?0:2,sg=d.sign||{};
-  const its=(d.items||[]).map((it,k)=>{const tot=dn(it.qty)*dn(it.price);
-    return`<tr><td class="bx c m">${k+1}</td><td class="bx c m">${esc(it.code||'')}</td><td class="bx m">${nlb(it.desc)}</td><td class="bx c m">${esc(it.qty)}</td><td class="bx r m">${dn(it.price)?dfmt(it.price,dec):''}</td><td class="bx c m">${esc(it.unit||'')}</td><td class="bx r m">${tot?dfmt(tot,dec):''}</td><td class="bx c m">${nlb(it.project||'')}</td><td class="bx m" style="font-size:6.5pt">${esc(it.supplier||'')}${it.note?'<br>'+nlb(it.note):''}</td></tr>`;}).join('');
+  // Satu format untuk semua PR (lama hasil impor & baru): No, Code, Description, PR Qty, Last Stock, Price, Unit, Total Price, Project, Remarks
+  const cur=r.currency||'IDR',dec=cur==='IDR'?0:2,leg=!!d.legacy;
+  const sl=Array.isArray(d.signers)?d.signers:[];const sg=d.sign||{user:sl[0],received:sl[1],checked:sl[2],approved:sl[3]};
+  const itTot=it=>(leg&&it.total!=null&&it.total!=='')?dn(it.total):dn(it.qty)*dn(it.price);
+  const its=(d.items||[]).map((it,k)=>{const tot=itTot(it),st=it.strike?';text-decoration:line-through':'';
+    const rem=leg?String(it.note||''):[it.supplier,it.note].filter(x=>String(x||'').trim()).join('\n');
+    const ls=String(it.last_stock??'').trim();
+    return`<tr style="${st}"><td class="bx c m">${k+1}</td><td class="bx c m">${esc(it.code||'')}</td><td class="bx m">${nlb(it.desc)}</td><td class="bx c m">${esc(it.qty)}</td><td class="bx c m">${esc(ls)}</td><td class="bx r m">${dn(it.price)?dfmt(it.price,dec):''}</td><td class="bx c m">${esc(it.unit||'')}</td><td class="bx r m">${tot?dfmt(tot,dec):''}</td><td class="bx c m">${nlb(it.project||'')}</td><td class="bx m" style="font-size:6.5pt">${nlb(rem)}</td></tr>`;}).join('');
+  const total=leg?dn(d.total):D.prTotal(d);
   const L=(l,v,u)=>`<tr><td style="width:16%">${l}</td><td style="width:2%">:</td><td style="width:22%"${u?' class="bb"':''}>${v}</td><td></td></tr>`;
+  const dd=/^\d{4}-\d\d-\d\d$/.test(d.date||'')?esc(fmtDateLong(d.date)).replace(', ',',<br>'):nlb(d.date||'');
   return`<div style="font-size:11pt;font-weight:700;margin:4pt 0 14pt">PT ANDRIKA MITRA SOLUSI</div>
   <div style="font-size:8.5pt;margin-bottom:14pt">PURCHASE REQUISITION</div>
-  <table class="g" style="font-size:8pt">${L('No',esc(r.number),1)}${L('Date',esc(fmtDateLong(d.date)).replace(', ',',<br>'),1)}<tr><td colspan="4" style="height:8pt"></td></tr>
+  <table class="g" style="font-size:8pt">${L('No',esc(r.number),1)}${L('Date',dd,1)}<tr><td colspan="4" style="height:8pt"></td></tr>
   ${L('Target Date',nlb(d.target_date||''),1)}
   <tr><td>User</td><td>:</td><td class="bb">${esc(d.user||'')}</td><td><table class="g"><tr><td style="width:62%"></td><td style="width:12%">Currency</td><td>: ${esc(cur)}</td></tr></table></td></tr>
-  ${L('Approved Date',esc(d.approved_date||''),1)}</table>
-  <table class="g" style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:5%"><col style="width:10%"><col style="width:12%"><col style="width:6%"><col style="width:10%"><col style="width:6%"><col style="width:12%"><col style="width:9%"><col style="width:30%"></colgroup>
-  <tr class="c"><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Keterangan</td></tr>
+  ${L('Approved Date',esc(d.approved_date||''),1)}${d.purpose?L('Purpose',d.purpose==='sale'?'For Sale / Project':'Internal Use',1):''}</table>
+  <table class="g" style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:4%"><col style="width:9%"><col style="width:15%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:5%"><col style="width:11%"><col style="width:9%"><col style="width:25%"></colgroup>
+  <tr class="c"><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Last Stock</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Remarks</td></tr>
   ${its}
-  <tr><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" colspan="2" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(D.prTotal(d),dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td></tr>
-  <tr><td colspan="9" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}</td></tr></table></td></tr>
-  <tr><td colspan="9" style="height:12pt" class="bl br"></td></tr>
-  <tr class="c"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="2" class="bx">Approved by:</td></tr>
-  <tr class="c"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
+  <tr><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(total,dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td><td class="bx"></td></tr>
+  <tr><td colspan="10" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}${d.purpose==='sale'&&dn(d.selling_value)>0?`${d.description?'<br>':''}Selling value to customer: ${esc(cur)} ${esc(dfmt(d.selling_value,dec))} (excl. VAT)${d.sales_ref?' – '+esc(d.sales_ref):''}`:''}</td></tr></table></td></tr>
+  <tr><td colspan="10" style="height:12pt" class="bl br"></td></tr>
+  <tr class="c"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="3" class="bx">Approved by:</td></tr>
+  <tr class="c"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
 };
 // DO — meniru tab DO-1002 (Excel)
 D.doBody=function(r,d){
@@ -2262,9 +2269,10 @@ D.edit=function(id){
   if(r.doc_type==='PR'){doc.sign=doc.sign||{user:doc.user||'',received:'Ratu',checked:'Dedi',approved:'Andri'};}
   D.f={t:r.doc_type,id,doc,number:r.number};if(r.doc_type==='PO'&&doc.pr_id){const pr=D.byId(doc.pr_id);D.f.prSups=pr?[...new Set((pr.data?.items||[]).map(i=>String(i.supplier||'').trim()).filter(Boolean))]:[];}D.openForm();
 };
-D.blankItem=t=>t==='PR'?{code:'',desc:'',qty:1,unit:'',price:0,project:'',supplier:'',note:''}:t==='PO'?{desc:'',details:[],qty:1,unit:'',price:0,disc:0}:{no:'',desc:'',qty:1,unit:'',pkgs:'',remarks:'',po_id:'',po_number:''};
-D.openForm=function(){
+D.blankItem=t=>t==='PR'?{code:'',desc:'',qty:1,last_stock:'',unit:'',price:0,project:'',supplier:'',note:''}:t==='PO'?{desc:'',details:[],qty:1,unit:'',price:0,disc:0}:{no:'',desc:'',qty:1,unit:'',pkgs:'',remarks:'',po_id:'',po_number:''};
+D.openForm=async function(){
   const f=D.f;
+  if(f.t==='PR'&&!Q.rows){try{Q.rows=await api.list()||[];}catch(e){Q.rows=null;}}
   K.modal(`${f.id?'Edit':'New'} ${DT[f.t].t} · <span class="hint">${esc(f.number)}</span>`,D.formHtml(),
     `<button class="btn" onclick="D.preview()">👁 Preview</button><div style="flex:1"></div><button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-save" onclick="D.save()">Save Draft</button>`);
   document.querySelector('#kmodal .kbox')?.classList.add('dbox');
@@ -2278,7 +2286,9 @@ D.fl=(l,html,cls)=>`<div class="kf ${cls||''}"><label class="hint">${l}</label>$
 D.refreshTotals=function(){const el=document.getElementById('d-tot');if(!el)return;el.innerHTML=D.totHtml();};
 D.totHtml=function(){
   const f=D.f,d=f.doc,cur=d.currency||'IDR',dec=cur==='IDR'?0:2;
-  if(f.t==='PR')return`<b>Total: ${esc(dmoney(D.prTotal(d),cur))}</b>`;
+  if(f.t==='PR'){const tp=D.prTotal(d);let x=`<b>Total PR: ${esc(dmoney(tp,cur))}</b>`;
+    if(d.purpose==='sale'){const sv=dn(d.selling_value);if(sv>0){const df=sv-tp,pc=df/sv*100;x+=` · Selling Value ${esc(dmoney(sv,cur))} · <b style="color:${df>=0?'#15803d':'#b91c1c'}">Difference ${df>=0?'+':'−'}${esc(dfmt(Math.abs(df),cur==='IDR'?0:2))} (${df>=0?'+':'−'}${Math.abs(pc).toFixed(1)}%)</b> <span class="hint">· screen only, not printed</span>`;}else x+=' · <span style="color:#b91c1c">Selling Value is required</span>';}
+    return x;}
   if(f.t==='PO'){const T=D.poTotals(d);return`Sub total ${dfmt(T.sub,dec)} · Discount ${dfmt(T.disc,dec)}${d.vat_mode==='dpp12'?` · DPP Nilai Lain ${dfmt(T.dpp,dec)} · VAT 12% ${dfmt(T.vat,dec)}`:d.vat_mode==='vat11'?` · VAT 11% ${dfmt(T.vat,dec)}`:' · No VAT'} · <b>Total ${esc(dmoney(T.total,cur))}</b>`;}
   return'';
 };
@@ -2301,13 +2311,32 @@ D.prForm=function(d){
   const cur=d.currency||'IDR';
   return`<div class="grid g3">${D.fl('Date *',D.inp('date',d.date,'','date'))}${D.fl('Target date',D.inp('target_date',d.target_date,'e.g. Monday, 16 November 2026'))}${D.fl('Currency',`<select class="inp" onchange="D.set('currency',this.value,1)">${['IDR','USD','EUR','SGD'].map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}</select>`)}</div>
   <div class="grid g2">${D.fl('User',D.inp('user',d.user))}${D.fl('Approved date',D.inp('approved_date',d.approved_date))}</div>
+  <div class="dh">Purpose</div>
+  <div class="grid g3">${D.fl('Purpose *',`<select class="inp" onchange="D.set('purpose',this.value,1)"><option value="">— choose —</option><option value="sale" ${d.purpose==='sale'?'selected':''}>For Sale / Project</option><option value="internal" ${d.purpose==='internal'?'selected':''}>Internal Use</option></select>`)}
+  ${d.purpose==='sale'?D.fl('Link to a quotation in SiAkun (fills Selling Value)',`<select class="inp" onchange="D.pickQuote(this.value)"><option value="">— none / type SO number below —</option>${D.quoteOpts(d.sales_ref_qid)}</select>`)
+    +D.fl('Sales Reference * (SO or Quotation no.)',D.inp('sales_ref',d.sales_ref,'e.g. SO-AMS-202611-1001')):'<div class="hint" style="align-self:center">Internal Use: AMS\'s own use (e.g. PPE, office supplies). No selling value needed.</div>'}</div>
+  ${d.purpose==='sale'?`<div class="grid g3">${D.fl('Selling Value * (to customer, excl. VAT)',`<input class="inp r" id="df-selling_value" value="${esc(d.selling_value??'')}" oninput="D.set('selling_value',this.value)">`)}</div>`:''}
   <div class="dh">Items</div>${D.supList()}
-  ${D.itemsTable([{k:'code',l:'Code',w:'90px'},{k:'desc',l:'Description',ta:1},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'unit',l:'Unit',w:'58px'},{k:'price',l:'Price',w:'100px',num:1},
-    {k:'_t',l:'Total Price',w:'104px',ro:it=>dfmt(dn(it.qty)*dn(it.price),cur==='IDR'?0:2)},{k:'project',l:'Project',w:'100px'},{k:'supplier',l:'Supplier',w:'150px',list:'d-sup'},{k:'note',l:'Keterangan',ta:1,w:'150px'}],d.items,'items')}
+  ${D.itemsTable([{k:'code',l:'Code',w:'90px'},{k:'desc',l:'Description',ta:1},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'last_stock',l:'Last Stock',w:'64px',num:1},{k:'price',l:'Price',w:'100px',num:1},{k:'unit',l:'Unit',w:'58px'},
+    {k:'_t',l:'Total Price',w:'104px',ro:it=>dfmt(dn(it.qty)*dn(it.price),cur==='IDR'?0:2)},{k:'project',l:'Project',w:'100px'},{k:'supplier',l:'Supplier (Remarks)',w:'150px',list:'d-sup'},{k:'note',l:'Remarks',ta:1,w:'150px'}],d.items,'items')}
   <div id="d-tot" class="dtot">${D.totHtml()}</div>
   ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
   ${D.fl('Description',D.ta('description',d.description,3))}
   <div class="dh">Signatures</div><div class="grid g4">${D.fl('User',D.inp('sign.user',d.sign?.user))}${D.fl('Received by',D.inp('sign.received',d.sign?.received))}${D.fl('Checked by',D.inp('sign.checked',d.sign?.checked))}${D.fl('Approved by',D.inp('sign.approved',d.sign?.approved))}</div>`;
+};
+D.quoteOpts=function(sel){
+  return (Q.rows||[]).filter(q=>!['Direvisi','Revised','Dibatalkan','Cancelled'].includes(q.status)).sort((a,b)=>b.year-a.year||b.base_no-a.base_no||b.rev-a.rev)
+    .map(q=>`<option value="${q.id}" ${q.id===sel?'selected':''}>${esc(q.number)} · ${esc(String(q.customer||q.data?.customer||'').slice(0,30))}</option>`).join('');
+};
+D.pickQuote=function(id){
+  const d=D.f.doc,q=(Q.rows||[]).find(x=>x.id===id);d.sales_ref_qid=q?q.id:'';
+  if(q){d.sales_ref=q.number;try{d.selling_value=docTotals(q.data).net;}catch(e){}}
+  D.redraw();
+};
+D.prPurposeError=function(d){
+  if(d.purpose!=='sale'&&d.purpose!=='internal')return'Purpose is required';
+  if(d.purpose==='sale'){if(!(dn(d.selling_value)>0))return'Selling Value is required';if(!String(d.sales_ref||'').trim())return'Sales Reference is required';}
+  return'';
 };
 D.prOptions=function(sel){
   const prs=D.of('PR').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
@@ -2411,6 +2440,7 @@ D.save=async function(){
   if(f.t==='PO'&&!d.pr_id)return toast('Choose the PR first. A PO is always made from a PR.',1);
   if(f.t==='PO'&&!String(d.supplier?.name||'').trim())return toast('Supplier name is required.',1);
   if(f.t!=='DO'&&!d.items.length)return toast('Add at least one item.',1);
+  if(f.t==='PR'){if(d.purpose!=='sale'){delete d.selling_value;delete d.sales_ref;delete d.sales_ref_qid;}const pe=D.prPurposeError(d);if(pe)return toast(pe,1);}
   if(f.t==='DO'&&!String(d.deliver_to?.name||'').trim())return toast('"Deliver to" name is required.',1);
   const b=$('#d-save');if(b){b.disabled=true;b.textContent='Saving…';}
   try{const r=await dapi.save(f.t,f.id,d);K.close();toast((f.id?'Saved: ':'Created: ')+r.number);await D.load();D.render();}
