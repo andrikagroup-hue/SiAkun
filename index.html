@@ -7,7 +7,6 @@
 <link rel="icon" href="favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
   --pri:#0d9488;--pri2:#14b8a6;--pri-soft:#ccfbf1;--ink:#0f172a;--txt:#1e293b;--muted:#64748b;--bdr:#e2e8f0;
@@ -339,8 +338,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     <div class="fld"><label>Username or Email</label><input id="lg-user" class="inp" autocomplete="username" placeholder="Enter username or email"></div>
     <div class="fld"><label>Password</label><input id="lg-pass" class="inp" type="password" autocomplete="current-password" placeholder="Enter password"></div>
     <button id="lg-btn" class="btn btn-pri btn-block" onclick="doLogin()">Login →</button>
-    <div class="or">OR</div>
-    <button id="lg-google" class="btn btn-block" onclick="doGoogleLogin()">
+    <button id="lg-google" class="btn btn-block hidden" onclick="doGoogleLogin()">
       <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
       <span id="lg-google-label">Continue with Google</span>
     </button>
@@ -381,8 +379,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 // =====================================================================
 //  KONFIGURASI
 // =====================================================================
-const SUPA_URL='https://bmrgfnbzlifhehjmqhlk.supabase.co';
-const SUPA_KEY='sb_publishable_CAO0hk86JEqqUEvn-M7Ghw_EnTQHftc';
+const API_URL='api.php'; // server SiAkun di hosting AMS (MySQL + PHP)
 const APP_URL=location.origin+location.pathname;
 // Kunci sesi sama dengan versi lama supaya yang sudah login tidak perlu login ulang
 const AUTH_TOKEN_KEY='siakun_auth_token_v23', SESSION_KEY='siakun_session_v23';
@@ -471,10 +468,11 @@ const ERR_EN=[
 ];
 function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))return m.replace(re,to);}return m;}
 async function rpc(fn,body,opt={}){
+  // Server SiAkun sendiri (hosting AMS): POST api.php {fn,args} — nama fungsi & argumen sama seperti dulu
   const ctrl=new AbortController();const tm=setTimeout(()=>ctrl.abort(),opt.timeout||15000);
   try{
-    const res=await fetch(`${SUPA_URL}/rest/v1/rpc/${fn}`,{method:'POST',signal:ctrl.signal,
-      headers:{'Content-Type':'application/json',apikey:SUPA_KEY,Authorization:'Bearer '+(opt.bearer||SUPA_KEY)},body:JSON.stringify(body||{})});
+    const res=await fetch(API_URL,{method:'POST',signal:ctrl.signal,credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({fn,args:body||{}})});
     const raw=await res.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
     if(!res.ok){
       const msg=trErr((data&&data.message)||raw||('HTTP '+res.status));
@@ -522,8 +520,7 @@ $('#lg-user').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lg-pass').fo
 let _gClient=null;
 function gClient(){
   if(_gClient)return _gClient;
-  if(!window.supabase)throw new Error('Google sign-in failed to load. Check your internet connection.');
-  _gClient=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{storageKey:GOOGLE_AUTH_STORAGE_KEY,persistSession:true,autoRefreshToken:false,detectSessionInUrl:true,flowType:'pkce'}});
+  throw new Error('Google sign-in is not available yet. Please log in with your username and password.');
   return _gClient;
 }
 async function doGoogleLogin(){
@@ -566,7 +563,6 @@ function renderNav(){
 }
 function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();}
 async function boot(){
-  if(await completeGoogleLogin()){location.replace(location.pathname);return;}
   if(!token()){$('#login').classList.remove('hidden');return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
   catch(e){clearSession();$('#login').classList.remove('hidden');if(!/session/i.test(e.message))showLoginError(e.message);return;}
