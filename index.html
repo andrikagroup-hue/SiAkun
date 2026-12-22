@@ -817,6 +817,13 @@ Q.renderEditor=function(){
             <option value="exclude" ${d.vat!=='include'?'selected':''}>Tanpa PPN (harga belum termasuk PPN)</option>
             <option value="include" ${d.vat==='include'?'selected':''}>${d.vat==='include'&&d.vat_method!=='dpp'?'PPN 11% (cara lama)':'Tambah PPN 12% (DPP 11/12, sesuai Coretax)'}</option></select></div>
         </div></div>
+        <div class="dpstep"><div class="dpn">3</div><div style="flex:1">
+          <div class="dpt">Cetak harga</div>
+          <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.editing.doc.price_print=this.value;Q.markDirty();Q.renderEditor()">
+            <option value="" ${d.price_print!=='lumpsum'?'selected':''}>Rinci per item (harga satuan & jumlah tiap item)</option>
+            <option value="lumpsum" ${d.price_print==='lumpsum'?'selected':''}>Lumpsum (harga per item disembunyikan, hanya total)</option></select></div>
+          ${d.price_print==='lumpsum'?'<div class="hint" style="margin-top:4px">Di SiAkun harga tetap tersimpan per item. Yang berubah hanya hasil cetak / PDF.</div>':''}
+        </div></div>
       </div>
       <div class="sumbox" id="totbar"></div>
     </div>
@@ -1263,12 +1270,13 @@ Q.printHtml=function(d,number,status){
   const nl=s=>esc(s).replace(/\n/g,'<br>');
   const money=v=>n0(v)?esc(fmt(v)):'';const tmoney=v=>n0(v)?esc(fmt(v)):'-';
   let body='';const legacy=String(d.note||'').startsWith('Diimpor');
+  const LS=d.price_print==='lumpsum'; // cetak lumpsum: harga per item disembunyikan, hanya total
   d.sections.forEach((s,si)=>{
     const cov=lumpMap(s.rows);
     if(s.title)body+=`<tr class="sec"><td class="c">${esc(s.roman||ROMAN[si]||'')}</td><td colspan="9"><b>${esc(s.title)}</b></td></tr>`;
     s.rows.forEach((r,ri)=>{
-      if(r.type==='heading'){const inb=Q._inLump(s.rows,ri,cov);body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td>${inb?(legacy?'<td></td><td></td>':''):'<td></td><td></td><td></td><td></td>'}</tr>`;return;}
-      if(r.kind==='lot'&&r.lot_print==='detail'&&lotPriced(r)){ // Lumpsum dicetak rinci per poin
+      if(r.type==='heading'){const inb=Q._inLump(s.rows,ri,cov);body+=`<tr><td></td><td colspan="5" class="subh">${esc(r.text)}</td>${LS?'<td colspan="4"></td>':inb?(legacy?'<td></td><td></td>':''):'<td></td><td></td><td></td><td></td>'}</tr>`;return;}
+      if(!LS&&r.kind==='lot'&&r.lot_print==='detail'&&lotPriced(r)){ // Lumpsum dicetak rinci per poin
         body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}</td><td></td><td></td><td class="c">${n0(r.qty)!==1&&r.qty!==''&&r.qty!=null?esc(r.qty):''}</td><td class="c">${n0(r.qty)!==1&&r.qty!==''&&r.qty!=null?esc(r.unit):''}</td><td></td><td></td><td></td><td></td></tr>`;
         lotPts(r).forEach(pt=>{if(!pt.text&&!ptPriced(pt))return;const pr=n0(pt.up_mat)||n0(pt.up_lab);const q=ptQty(pt);
           body+=pr?`<tr class="ptrow"><td></td><td><div class="det">${esc(pt.text)}</div></td><td></td><td></td><td class="c">${esc(q)}</td><td class="c">${esc(pt.unit||'')}</td><td class="r">${money(n0(pt.up_mat))}</td><td class="r">${money(n0(pt.up_lab))}</td><td class="r">${money(q*n0(pt.up_mat))}</td><td class="r">${money(q*n0(pt.up_lab))}</td></tr>`
@@ -1285,17 +1293,19 @@ Q.printHtml=function(d,number,status){
       if(!legacy&&cov.has(ri))up='';
       else if(!legacy&&r.lump){const span=Q._lumpRows(s.rows,ri);up=`<td rowspan="${span}"></td><td rowspan="${span}"></td>`;}
       else{const u=r.kind==='lot'?lotUnit(r):{m:r.up_mat,l:r.up_lab};up=`<td class="r">${money(u.m)}</td><td class="r">${money(u.l)}</td>`;}
+      if(LS){up='<td colspan="4"></td>';amt='';}
       body+=`<tr><td class="c">${esc(r.no)}</td><td>${nl(r.desc)}${det}</td><td class="c">${r.kind==='lot'?'':esc(r.pn)}</td><td class="c">${r.kind==='lot'?'':esc(r.brand)}</td><td class="c">${r.qty||r.qty===0?esc(r.qty):''}</td><td class="c">${esc(r.unit)}</td>${up}${amt}</tr>`;
     });
-    if(d.sections.length>1||s.title)body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
+    if(!LS&&(d.sections.length>1||s.title))body+=`<tr class="tot"><td colspan="8" class="r">SUB TOTAL ${esc(s.roman||ROMAN[si]||'')}</td><td class="r">${tmoney(T.secs[si].m)}</td><td class="r">${tmoney(T.secs[si].l)}</td></tr>`;
   });
-  body+=`<tr class="tot"><td colspan="8" class="r">TOTAL</td><td class="r">${tmoney(T.m)}</td><td class="r">${tmoney(T.l)}</td></tr>`;
+  if(LS)body+=`<tr class="tot"><td colspan="8" class="r">TOTAL PRICE (LUMP SUM)</td><td class="r" colspan="2">${esc('IDR '+fmt(T.sub))}</td></tr>`;
+  else body+=`<tr class="tot"><td colspan="8" class="r">TOTAL</td><td class="r">${tmoney(T.m)}</td><td class="r">${tmoney(T.l)}</td></tr>`;
   // material & jasa sama-sama ada → tampilkan total gabungannya, biar dasar diskon/PPN jelas
-  if(T.m&&T.l&&(T.disc||T.vat))body+=`<tr class="tot"><td colspan="8" class="r">TOTAL MATERIAL + LABOUR</td><td class="r" colspan="2">${esc('IDR '+fmt(T.sub))}</td></tr>`;
+  if(!LS&&T.m&&T.l&&(T.disc||T.vat))body+=`<tr class="tot"><td colspan="8" class="r">TOTAL MATERIAL + LABOUR</td><td class="r" colspan="2">${esc('IDR '+fmt(T.sub))}</td></tr>`;
   if(T.disc)body+=`<tr class="tot"><td colspan="8" class="r">DISCOUNT${d.disc_type==='percent'?' '+esc(String(d.disc_value).replace('.',','))+'%':''}</td><td class="r" colspan="2">${esc('IDR '+fmt(T.disc))}</td></tr><tr class="tot"><td colspan="8" class="r">TOTAL SETELAH DISKON</td><td class="r" colspan="2">${esc('IDR '+fmt(T.net))}</td></tr>`;
   if(T.vat&&T.dpp)body+=`<tr class="tot"><td colspan="8" class="r">DPP NILAI LAIN</td><td class="r" colspan="2">${esc('IDR '+fmt(T.dpp))}</td></tr><tr class="tot"><td colspan="8" class="r">PPN 12 %</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
   else if(T.vat)body+=`<tr class="tot"><td colspan="8" class="r">PPN ${esc(d.vat_rate||11)}%</td><td class="r" colspan="2">${esc('IDR '+fmt(T.vat))}</td></tr>`;
-  body+=`<tr class="tot grand"><td colspan="8" class="r">GRAND TOTAL</td><td class="r" colspan="2">${esc('IDR '+fmt(T.grand))}</td></tr>`;
+  if(!(LS&&!T.disc&&!T.vat))body+=`<tr class="tot grand"><td colspan="8" class="r">GRAND TOTAL</td><td class="r" colspan="2">${esc('IDR '+fmt(T.grand))}</td></tr>`;
   // Commercial Terms (standar DPA): semua polos, isi multi-baris rata kiri di bawah baris pertama, tanpa "-",
   // term kosong tidak dicetak & nomor menyesuaikan. Term tanpa judul setelah term berjudul = lanjutan term itu.
   const clean=x=>String(x??'').replace(/^\s*[-–•]\s*/,'').trim();
@@ -1372,8 +1382,8 @@ table.terms td{padding:.5mm 1.5mm;vertical-align:top;font-size:8.4pt;font-weight
     <div class="intro">${esc(d.salutation)}<br>${nl(d.intro)}</div>
     <table class="it">
       <colgroup><col style="width:4%"><col style="width:32.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:4.2%"><col style="width:4.3%"><col style="width:9.5%"><col style="width:9.5%"><col style="width:10%"><col style="width:10%"></colgroup>
-      <thead><tr><th rowspan="2">NO</th><th rowspan="2">DESCRIPTION/ SPECIFICATION</th><th rowspan="2">P/N</th><th rowspan="2">BRAND</th><th rowspan="2">QTY</th><th rowspan="2">UNIT</th><th colspan="2">UNIT PRICE</th><th colspan="2">AMOUNT</th></tr>
-      <tr><th>MATERIAL (IDR)</th><th>LABOUR (IDR)</th><th>MATERIAL (IDR)</th><th>LABOUR (IDR)</th></tr></thead>
+      <thead><tr><th rowspan="2">NO</th><th rowspan="2">DESCRIPTION/ SPECIFICATION</th><th rowspan="2">P/N</th><th rowspan="2">BRAND</th><th rowspan="2">QTY</th><th rowspan="2">UNIT</th>${d.price_print==='lumpsum'?'<th colspan="4" rowspan="2">PRICE (IDR)</th></tr><tr></tr></thead>':`<th colspan="2">UNIT PRICE</th><th colspan="2">AMOUNT</th></tr>
+      <tr><th>MATERIAL (IDR)</th><th>LABOUR (IDR)</th><th>MATERIAL (IDR)</th><th>LABOUR (IDR)</th></tr></thead>`}
       <tbody>${body}</tbody>
     </table>
     <div class="ct">COMMERCIAL TERMS</div>
