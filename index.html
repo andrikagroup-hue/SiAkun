@@ -90,7 +90,7 @@ textarea.inp{resize:vertical;min-height:40px;line-height:1.45}
 table.list{width:100%;border-collapse:collapse;background:#fff}
 table.list th{text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--bdr);background:#f8fafc}
 table.list{table-layout:fixed}
-table.list th:nth-child(1){width:280px}table.list th:nth-child(2){width:120px}table.list th:nth-child(4){width:160px;text-align:right}table.list th:nth-child(5){width:110px}table.list th:nth-child(6){width:150px}
+table.list th:nth-child(1){width:280px}table.list th:nth-child(2){width:120px}table.list th:nth-child(4){width:160px;text-align:right}table.list th:nth-child(5){width:110px}table.list th:nth-child(6){width:240px}
 table.list td{padding:0 12px;height:58px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
 table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
@@ -116,6 +116,7 @@ table.list .r{text-align:right;white-space:nowrap}
 .st-Batal{background:#f3f4f6;color:#6b7280;text-decoration:line-through}.st-Direvisi{background:#fef3c7;color:#92400e}
 .rev{font-size:10.5px;background:#fff7ed;color:var(--orange);border:1px solid #fed7aa;padding:1px 6px;border-radius:5px;margin-left:6px;font-weight:700}
 .acts{display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end;align-items:center}
+.wabtn{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 12px;border-radius:9px;border:0;background:#25D366;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}.wabtn:hover{background:#1ebe5a}.wabtn:disabled{opacity:.7;cursor:wait}.wabtn svg{flex:none}
 .icb{position:relative;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr);background:#fff;border-radius:8px;cursor:pointer;color:#475569;padding:0;transition:background .15s,color .15s,border-color .15s}
 .icb svg{width:16px;height:16px}
 .icb:hover{background:#f1f5f9;color:var(--ink)}
@@ -662,7 +663,7 @@ Q.rowHtml=function(r,sub){
     <td class="cust"><div class="c1" title="${esc(r.customer)}">${esc(r.customer)}</div><div class="hint c2" title="${esc(r.subject)}">${esc(r.subject)}</div></td>
     <td class="r amt" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
     <td class="stc"><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
-    <td class="actc"><div class="acts">${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
+    <td class="actc"><div class="acts"><button class="wabtn" title="Share PDF ke WhatsApp" onclick="Q.waShare('${id}',this)">${WA_IC} Share</button>${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
@@ -1096,14 +1097,45 @@ Q.openPrint=function(d,number,cust,status,id){
   const canSend=!!id&&status!=='Direvisi'&&status!=='Batal';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
-    ${canSend?`<button class="btn btn-sm btn-share" id="ps">${SHARE_IC} Share</button>`:''}
+    ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share PDF ke WhatsApp">${WA_IC} Share</button>`:''}
     <button class="btn btn-pri btn-sm" id="pp">🖨 Cetak / Simpan PDF</button><button class="btn btn-sm" id="pc">Tutup</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
   m.querySelector('#pc').onclick=()=>m.remove();
   const doPrint=()=>{const t=document.title;document.title=Q.fileName(number,d.to,d.attn);f.contentWindow.document.title=document.title;f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};
   m.querySelector('#pp').onclick=doPrint;
-  if(canSend)m.querySelector('#ps').onclick=()=>Q.sendStart(id,m);
+  if(canSend)m.querySelector('#ps').onclick=e=>Q.waShare(id,e.currentTarget);
+};
+// ---------- Share PDF ke WhatsApp (seperti Share MoM di WorkBoard) ----------
+// Tidak mengubah status quotation. Untuk menandai TERKIRIM ke klien tetap lewat Aksi ▾ → Kirim / Share ke klien.
+const WA_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.03c-.25.69-1.44 1.32-1.98 1.36-.51.05-.98.24-3.3-.69-2.79-1.1-4.55-3.95-4.69-4.13-.14-.18-1.12-1.49-1.12-2.85 0-1.35.71-2.02.96-2.3.25-.27.55-.34.73-.34l.53.01c.17 0 .4-.06.62.48.25.6.84 2.06.91 2.21.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.36 1.46.29.15.46.12.63-.07.18-.2.73-.85.92-1.14.19-.3.38-.25.65-.15.27.1 1.7.8 2 .95.29.15.49.22.56.34.07.13.07.71-.18 1.4Z"/></svg>';
+Q.waShare=async function(id,btn){
+  if(Q.editing?.id===id&&Q.editing.dirty)return toast('Simpan Draft dulu sebelum di-share.',1);
+  const r=Q.byId(id);if(!r)return;
+  const d=r.data||{},name=Q.fileName(r.number,d.to,d.attn)+'.pdf';
+  const title=`Quotation ${r.number}${d.to?' — '+d.to:''}`;
+  const old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='Menyiapkan…';}
+  let file;
+  try{file=new File([await Q.makePdf(d,r.number,r.status)],name,{type:'application/pdf'});}
+  catch(e){if(btn){btn.disabled=false;btn.innerHTML=old;}return toast('Gagal membuat PDF: '+(e.message||e),1);}
+  if(btn){btn.disabled=false;btn.innerHTML=old;}
+  const data={files:[file],title,text:title};
+  if(!(navigator.canShare&&navigator.canShare({files:[file]}))){
+    // Browser belum bisa share file: download PDF lalu buka WhatsApp untuk dilampirkan
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);
+    alert('Browser ini belum bisa kirim file langsung. PDF sudah di-download — WhatsApp akan dibuka, lampirkan file-nya di sana.');
+    window.open('https://web.whatsapp.com/','_blank');return;
+  }
+  const go=()=>navigator.share(data);
+  try{await go();}
+  catch(e){
+    if(e?.name==='AbortError')return; // jendela share ditutup
+    const ov=document.createElement('div');ov.className='modal';ov.style.zIndex=80; // jeda membuat PDF kadang membuat browser minta klik ulang
+    ov.innerHTML=`<div class="box sendbox" style="padding:22px;text-align:center;height:auto"><b>PDF siap dibagikan</b><div class="hint" style="margin:6px 0 14px">${esc(name)}</div>
+      <button class="btn btn-share" id="shn">${WA_IC} Share sekarang</button> <button class="btn" id="shx">Batal</button></div>`;
+    document.body.appendChild(ov);ov.querySelector('#shx').onclick=()=>ov.remove();
+    ov.querySelector('#shn').onclick=async()=>{ov.remove();try{await go();}catch(err){if(err?.name!=='AbortError')toast('Tidak bisa share: '+(err.message||err),1);}};
+  }
 };
 // ---------- Kirim ke klien (Email / WhatsApp) ----------
 Q.sendStart=async function(id,modal){
