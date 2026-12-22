@@ -47,7 +47,7 @@ begin
   select coalesce(array_agg(t),'{}') into v_types from jsonb_array_elements_text(coalesce(p_data->'types','[]'::jsonb)) t
     where t in ('Customer','Supplier','Subcon');
   if array_length(v_types,1) is null then raise exception 'Pilih minimal satu jenis kontak'; end if;
-  if v_tax not in ('','PKP','Non-PKP') then raise exception 'Status pajak tidak valid'; end if;
+  if v_tax not in ('','PKP','Non-PKP','Overseas') then raise exception 'Status pajak tidak valid'; end if;
   if v_tax='PKP' and v_npwp='' then raise exception 'NPWP wajib diisi untuk PKP'; end if;
   if exists(select 1 from public.siakun_contacts where lower(btrim(name))=lower(v_name) and (p_id is null or id<>p_id)) then
     raise exception 'Kontak dengan nama "%" sudah ada', v_name; end if;
