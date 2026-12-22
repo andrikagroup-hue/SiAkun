@@ -90,7 +90,7 @@ textarea.inp{resize:vertical;min-height:40px;line-height:1.45}
 table.list{width:100%;border-collapse:collapse;background:#fff}
 table.list th{text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--bdr);background:#f8fafc}
 table.list{table-layout:fixed}
-table.list th:nth-child(1){width:280px}table.list th:nth-child(2){width:120px}table.list th:nth-child(4){width:160px;text-align:right}table.list th:nth-child(5){width:110px}table.list th:nth-child(6){width:240px}
+table.list th:nth-child(1){width:280px}table.list th:nth-child(2){width:120px}table.list th:nth-child(4){width:160px;text-align:right}table.list th:nth-child(5){width:110px}table.list th:nth-child(6){width:150px}
 table.list td{padding:0 12px;height:58px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
 table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
@@ -186,6 +186,14 @@ table.list .r{text-align:right;white-space:nowrap}
 .hint{font-size:12px;color:var(--muted)}
 .lock{background:#fef3c7;border:1px solid #fde68a;color:#92400e;border-radius:9px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
+/* ---------- TTD & CAP ---------- */
+.sigwrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.sigcard{border:1px solid var(--bdr);border-radius:12px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:10px}
+.sighd{display:flex;align-items:center;justify-content:space-between;font-size:13.5px}
+.sigimg{border:1.5px dashed var(--bdr);border-radius:9px;display:flex;align-items:center;justify-content:center;background:#fafbfc}
+.tgl{display:flex;align-items:center;gap:9px;font-size:13px;color:#334155;cursor:pointer;user-select:none}.tgl input{display:none}
+.tsw{width:34px;height:20px;border-radius:20px;background:#cbd5e1;position:relative;transition:.15s;flex:none}.tsw:after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:.15s}
+.tgl input:checked+.tsw{background:var(--pri)}.tgl input:checked+.tsw:after{left:16px}.tgl input:disabled+.tsw{opacity:.5}
 /* ---------- KONTAK ---------- */
 .ktabs{display:flex;gap:4px;background:#f1f5f9;border-radius:10px;padding:3px}
 .ktab{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#475569;padding:7px 12px;border-radius:8px;cursor:pointer}
@@ -617,6 +625,7 @@ const ICON={
   x:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
   unlock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
   swap:'<path d="M7 4v16"/><path d="m3 8 4-4 4 4"/><path d="M17 20V4"/><path d="m21 16-4 4-4-4"/>',
+  wa:'<path d="M3 21l1.65-4.8A8.5 8.5 0 1 1 7.8 19.5z"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/>',
   copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
 };
 const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
@@ -626,11 +635,12 @@ Q.rowActions=function(r,sub){
   const add=(ic,label,js,danger)=>A.push({ic,label,js,danger:!!danger});
   if(r.status==='Draft'){
     add('edit','Edit',`Q.edit('${id}')`);
-    add('send','Kirim / Share ke klien',`Q.sendStart('${id}')`);
+    add('wa','Share WhatsApp ke klien',`Q.sendStart('${id}')`);
     if(!r.rev&&admin&&Q.rows.some(x=>x.id!==id&&x.status==='Draft'&&!x.rev&&x.year===r.year))add('swap','Tukar nomor dengan draft lain',`Q.swapNo('${id}')`);
     if(!sub)add('copy','Salin jadi quotation baru',`Q.copy('${id}')`);
     r.rev?add('undo','Batalkan revisi',`Q.remove('${id}')`,1):add('trash','Hapus draft',`Q.remove('${id}')`,1);
   }else if(r.status!=='Direvisi'){
+    if(r.status!=='Batal')add('wa','Share WhatsApp ke klien',`Q.sendStart('${id}')`);
     add('rev','Buat revisi',`Q.revise('${id}')`);
     if(r.status==='Terkirim'){add('win','Tandai Menang',`Q.setStatus('${id}','Menang')`);add('lose','Tandai Kalah',`Q.setStatus('${id}','Kalah')`);}
     if(r.status==='Terkirim'&&admin)add('unlock','Buka lagi ke Draft',`Q.setStatus('${id}','Draft')`);
@@ -663,7 +673,7 @@ Q.rowHtml=function(r,sub){
     <td class="cust"><div class="c1" title="${esc(r.customer)}">${esc(r.customer)}</div><div class="hint c2" title="${esc(r.subject)}">${esc(r.subject)}</div></td>
     <td class="r amt" data-l="Grand Total">Rp ${fmt(r.grand_total)}</td>
     <td class="stc"><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
-    <td class="actc"><div class="acts"><button class="wabtn" title="Share PDF ke WhatsApp" onclick="Q.waShare('${id}',this)">${WA_IC} Share</button>${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
+    <td class="actc"><div class="acts">${icBtn('eye','Lihat / Cetak',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Aksi <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Aksi <span class="car">▾</span></span>'}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
@@ -775,10 +785,10 @@ Q.renderEditor=function(){
     <div class="grid g4">
       <div class="span2"><label class="hint">Nomor</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (otomatis)':'…')}</div></div>
       <div><label class="hint">Tanggal</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
-      <div><label class="hint">Kode Sales (pilih / ketik baru)</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
+      <div><label class="hint">Kode Sales</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
       <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">Kepada (To)${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()">＋ Customer baru</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Ketik untuk cari customer dari Kontak…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
       <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' list="attn-list" placeholder="Mr./Mrs. …"')}<datalist id="attn-list">${Q.attnList()}</datalist></div>
-      ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Alamat customer <span>(tercetak di bawah TO kalau diisi)</span></label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
+      ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Alamat customer</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
       <div class="span4"><label class="hint">Perihal (Subject)</label>${inp('subject',d.subject,dis+' placeholder="mis. Watermist Genset System"')}</div>
       <div><label class="hint">Salam pembuka</label>${inp('salutation',d.salutation,dis)}</div>
       <div class="span3"><label class="hint">Kalimat pembuka</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('intro',this.value)">${esc(d.intro)}</textarea></div>
@@ -787,7 +797,6 @@ Q.renderEditor=function(){
 
   <div class="card">
     <h3>Rincian Penawaran</h3>
-    <div class="hint" style="margin-bottom:10px">Pilih <b>Jenis</b> tiap baris: Item rinci · Lumpsum (Lot) · Judul kecil.</div>
     <datalist id="unit-list">${['Ea','Set','Lot','Ls','M','Unit','Pcs'].map(u=>`<option value="${u}">`).join('')}</datalist>
     ${d.sections.map((s,si)=>Q.secHtml(s,si,L)).join('')}
     ${L?'':`<button class="btn" onclick="Q.addSec()">＋ Tambah Bagian (${ROMAN[d.sections.length]||''})</button>`}
@@ -820,9 +829,8 @@ Q.renderEditor=function(){
         <div class="dpstep"><div class="dpn">3</div><div style="flex:1">
           <div class="dpt">Cetak harga</div>
           <div class="dprow"><select class="inp" style="width:auto;max-width:100%" ${dis} onchange="Q.editing.doc.price_print=this.value;Q.markDirty();Q.renderEditor()">
-            <option value="" ${d.price_print!=='lumpsum'?'selected':''}>Rinci per item (harga satuan & jumlah tiap item)</option>
-            <option value="lumpsum" ${d.price_print==='lumpsum'?'selected':''}>Lumpsum per kelompok (seperti Q-190 Rev.3)</option></select></div>
-          ${d.price_print==='lumpsum'?'<div class="hint" style="margin-top:4px">Harga satuan tidak dicetak; jumlah Material & Labour digabung per judul kecil (A, B, C…). Di SiAkun harga tetap tersimpan per item.</div>':''}
+            <option value="" ${d.price_print!=='lumpsum'?'selected':''}>Rinci per item</option>
+            <option value="lumpsum" ${d.price_print==='lumpsum'?'selected':''}>Lumpsum per kelompok</option></select></div>
         </div></div>
       </div>
       <div class="sumbox" id="totbar"></div>
@@ -847,26 +855,20 @@ Q.renderEditor=function(){
       <div><label class="hint">Nama</label>${inp('signer.name',d.signer.name,dis)}</div>
       <div><label class="hint">Jabatan</label>${inp('signer.title',d.signer.title,dis)}</div>
       <div><label class="hint">No. HP</label>${inp('signer.phone',d.signer.phone,dis)}</div>
-      <div class="span3"><label class="hint">Tanda tangan digital (${esc(d.sales_code||'-')})</label>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <div style="width:220px;height:90px;border:1.5px dashed var(--bdr);border-radius:9px;display:flex;align-items:center;justify-content:center;background:#fff">
-            ${d.signer.sig?`<img src="${d.signer.sig}" style="max-width:200px;max-height:80px">`:'<span class="hint">Belum ada TTD</span>'}</div>
-          ${L?'':`<label class="btn btn-sm">📤 Upload TTD<input type="file" accept="image/*" hidden onchange="Q.uploadSig(this)"></label>
-            ${d.signer.sig?`<button class="btn btn-sm btn-danger" onclick="Q.removeSig()">Hapus TTD</button>`:''}`}
-          <label style="font-size:13px"><input type="checkbox" ${d.signer.show_sig!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_sig=this.checked"> Tampilkan TTD di cetakan</label>
+      <div class="span3"><div class="sigwrap">
+        <div class="sigcard">
+          <div class="sighd"><b>Tanda tangan</b>${L?'':`<button class="actbtn" onclick="Q.sigMenu(this,'sig')">Atur <span class="car">▾</span></button>`}</div>
+          <div class="sigimg" style="height:96px">${d.signer.sig?`<img src="${d.signer.sig}" style="max-width:210px;max-height:84px">`:'<span class="hint">Belum ada</span>'}</div>
+          <label class="tgl"><input type="checkbox" ${d.signer.show_sig!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_sig=this.checked;Q.markDirty()"><span class="tsw"></span>Tampil di cetakan</label>
         </div>
-        <div class="hint" style="margin-top:6px">Foto/scan TTD di kertas putih juga bisa — latar putih otomatis dibuat transparan. TTD tersimpan untuk kode ${esc(d.sales_code||'-')} dan otomatis dipakai di quotation berikutnya.</div>
-      </div>
-      <div class="span3"><label class="hint">Cap digital perusahaan</label>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <div style="width:120px;height:120px;border:1.5px dashed var(--bdr);border-radius:9px;display:flex;align-items:center;justify-content:center;background:#fff">
-            ${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:110px">`:'<span class="hint" style="text-align:center">Belum ada cap</span>'}</div>
-          ${!L&&canAdmin()?`<label class="btn btn-sm">📤 Upload Cap<input type="file" accept="image/*" hidden onchange="Q.uploadStamp(this)"></label>
-            ${STAMP?`<button class="btn btn-sm btn-danger" onclick="Q.removeStamp()">Hapus Cap</button>`:''}`:''}
-          <label style="font-size:13px"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked"> Tampilkan cap di cetakan</label>
+        <div class="sigcard">
+          <div class="sighd"><b>Cap perusahaan</b>${!L&&canAdmin()?`<button class="actbtn" onclick="Q.sigMenu(this,'stamp')">Atur <span class="car">▾</span></button>`:''}</div>
+          <div class="sigimg" style="height:96px">${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:88px">`:'<span class="hint">Belum ada</span>'}</div>
+          <label class="tgl"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked;Q.markDirty()"><span class="tsw"></span>Tampil di cetakan</label>
         </div>
-        <div class="hint" style="margin-top:6px">Satu cap untuk semua quotation AMS${canAdmin()?'':' (yang bisa ganti cap hanya Admin/Owner)'}. Foto/scan cap di kertas putih juga bisa — latar putih otomatis dibuang. Cap ikut tersimpan di tiap quotation (jejak rekam).</div>
-      </div>
+        <input type="file" id="up-sig" accept="image/*" hidden onchange="Q.uploadSig(this)"><input type="file" id="up-stamp" accept="image/*" hidden onchange="Q.uploadStamp(this)">
+      </div></div>
+    </div>
     </div>
   </div>
 
@@ -924,7 +926,7 @@ Q.secHtml=function(s,si,L){
         <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})">＋ tambah poin</button>`}
           <label class="hint">Cetak harga: <select class="inp" style="width:auto;display:inline-block;padding:4px 6px;font-size:12px" ${dis} onchange="Q.set('${P}.lot_print',this.value);Q.renderEditor()">
             <option value="total" ${r.lot_print!=='detail'?'selected':''}>Total saja (lumpsum)</option><option value="detail" ${r.lot_print==='detail'?'selected':''}>Rinci per poin</option></select></label>
-          ${priced?'<span class="hint">Harga Lot = jumlah semua poin (otomatis)</span>':''}</div>
+</div>
       </div>
       ${r.lump?Q.lumpBox(s,si,ri,r,P,dis):''}</div>`;}
     const hasDisc=n0(r.disc_mat)||n0(r.disc_lab),dk=si+'-'+ri,dOpen=(Q.editing.dopen||{})[dk]||hasDisc;
@@ -1022,6 +1024,18 @@ async function cleanImage(file,maxW,maxH){
   for(let i=0;i<a.length;i+=4){const l=Math.min(a[i],a[i+1],a[i+2]);if(l>215)a[i+3]=0;else if(l>170)a[i+3]=Math.round(a[i+3]*(215-l)/45);}
   x.putImageData(px,0,0);return trimCanvas(c).toDataURL('image/png');
 }
+Q.sigMenu=function(btn,kind){
+  const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id==='sig-'+kind)return;}
+  const d=Q.editing?.doc;if(!d)return;const has=kind==='sig'?!!d.signer.sig:!!STAMP;
+  const m=document.createElement('div');m.id='actmenu';m.className='actmenu';m.dataset.id='sig-'+kind;
+  m.innerHTML=`<button class="am-it" onclick="document.getElementById('actmenu')?.remove();document.getElementById('up-${kind}').click()">${svgI('rev')}<span>${has?'Ganti':'Upload'}</span></button>`
+    +(has?`<div class="am-sep"></div><button class="am-it danger" onclick="document.getElementById('actmenu')?.remove();${kind==='sig'?'Q.removeSig()':'Q.removeStamp()'}">${svgI('trash')}<span>Hapus</span></button>`:'');
+  document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),mh=m.offsetHeight,mw=m.offsetWidth;
+  m.style.top=((b.bottom+6+mh>innerHeight&&b.top-6-mh>0)?b.top-6-mh:b.bottom+6)+'px';m.style.left=Math.max(8,Math.min(b.right-mw,innerWidth-mw-8))+'px';
+  setTimeout(()=>{const close=e=>{if(e.type==='keydown'&&e.key!=='Escape')return;if(e.type==='mousedown'&&m.contains(e.target))return;m.remove();['mousedown','keydown'].forEach(t=>document.removeEventListener(t,close));removeEventListener('scroll',close,true);};
+    ['mousedown','keydown'].forEach(t=>document.addEventListener(t,close));addEventListener('scroll',close,true);},0);
+};
 Q.uploadStamp=async function(input){
   const f=input.files&&input.files[0];if(!f)return;
   try{const out=await solidInk(await cleanImage(f,500,500));
@@ -1104,7 +1118,7 @@ Q.openPrint=function(d,number,cust,status,id){
   const canSend=!!id&&status!=='Direvisi'&&status!=='Batal';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
-    ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share PDF ke WhatsApp">${WA_IC} Share</button>`:''}
+    ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share untuk internal (validasi / laporan / minta ACC)">${WA_IC} Share</button>`:''}
     <button class="btn btn-pri btn-sm" id="pp">🖨 Cetak / Simpan PDF</button><button class="btn btn-sm" id="pc">Tutup</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
@@ -1514,13 +1528,13 @@ K.formHtml=function(){
   const topOther=f.top&&!TOPS.some(t=>t[0]===f.top)||f._topOther;
   const i=(k,ph='',a='')=>`<input class="inp" value="${esc(f[k])}" placeholder="${ph}" ${a} oninput="K.fset('${k}',this.value)">`;
   return`
-  <div class="kf"><label class="hint">Jenis kontak <b class="req">*</b> <span>(boleh lebih dari satu)</span></label>
+  <div class="kf"><label class="hint">Jenis kontak <b class="req">*</b></label>
     <div class="kchips">${CT_TYPES.map(t=>`<label class="kchip${f.types.includes(t)?' on':''}"><input type="checkbox" ${f.types.includes(t)?'checked':''} onchange="K.togType('${t}',this.checked)">${t}</label>`).join('')}</div></div>
   <div class="kf"><label class="hint">Nama perusahaan / perorangan <b class="req">*</b></label>${i('name','PT … / nama orang','id="kf-name"')}</div>
   <div class="grid g2">
     <div class="kf"><label class="hint">Status pajak</label><select class="inp" onchange="K.f.tax_status=this.value;K.redraw()">
       ${[['','— belum diketahui —'],['PKP','PKP'],['Non-PKP','Non-PKP']].map(([v,l])=>`<option value="${v}" ${f.tax_status===v?'selected':''}>${l}</option>`).join('')}</select></div>
-    <div class="kf"><label class="hint">NPWP ${pkp?'<b class="req">*</b> (wajib untuk PKP)':''}</label>${i('npwp','16 digit')}</div>
+    <div class="kf"><label class="hint">NPWP ${pkp?'<b class="req">*</b>':''}</label>${i('npwp','16 digit')}</div>
   </div>
   <div class="kf"><label class="hint">Alamat</label><textarea class="inp" rows="2" oninput="K.fset('address',this.value)">${esc(f.address)}</textarea></div>
   <div class="kf"><label class="hint">PIC</label>
