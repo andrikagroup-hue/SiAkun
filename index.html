@@ -410,6 +410,9 @@ const ERR_EN=[
   [/^NPWP wajib diisi untuk PKP$/,'NPWP is required for PKP'],
   [/^Kontak dengan nama "(.+)" sudah ada$/,(m,a)=>`A contact named "${a}" already exists`],
   [/^Kontak tidak ditemukan$/,'Contact not found'],
+  [/^Quotation ini sudah tidak aktif$/,'This quotation is no longer active'],
+  [/^TTD untuk kode (.+) belum ada$/,(m,a)=>`No signature uploaded yet for code ${a}`],
+  [/^Cap perusahaan belum ada$/,'No company stamp uploaded yet'],
   [/^Kontak ini tidak bisa dihapus karena dipakai di quotation: (.+)$/,(m,a)=>`This contact cannot be deleted because it is used in quotation: ${a}`],
 ];
 function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))return m.replace(re,to);}return m;}
@@ -674,6 +677,7 @@ Q.rowActions=function(r,sub){
     r.rev?add('undo','Cancel revision',`Q.remove('${id}')`,1):add('trash','Delete draft',`Q.remove('${id}')`,1);
   }else if(r.status!=='Direvisi'){
     if(r.status!=='Batal')add('wa','Share to client (WhatsApp)',`Q.sendStart('${id}')`);
+    if(admin&&r.status!=='Batal'&&(!r.data?.signer?.sig||!r.data?.signer?.stamp))add('edit','Add signature & stamp',`Q.sign('${id}')`);
     add('rev','Create revision',`Q.revise('${id}')`);
     if(r.status==='Terkirim'){add('win','Mark as Won',`Q.setStatus('${id}','Menang')`);add('lose','Mark as Lost',`Q.setStatus('${id}','Kalah')`);}
     if(r.status==='Terkirim'&&admin)add('unlock','Reopen as Draft',`Q.setStatus('${id}','Draft')`);
@@ -1195,6 +1199,11 @@ Q.waShare=async function(id,btn){
   }
 };
 // ---------- Kirim ke klien (Email / WhatsApp) ----------
+Q.sign=async function(id){
+  const r=Q.byId(id);if(!r)return;
+  if(!confirm(`Add the signature (${r.sales_code}) and company stamp to ${r.number}?\n\nOnly the signature and stamp are added. The content and prices stay exactly the same.`))return;
+  try{await rpc('siakun_q_sign',{p_session_token:token(),p_id:id});toast('Signature & stamp added to '+r.number);await Q.list(true);Q.preview(id);}catch(e){toast(e.message,1);}
+};
 Q.sendStart=async function(id,modal){
   if(Q.editing?.id===id&&Q.editing.dirty)return toast('Save the draft before sending.',1);
   const r=Q.byId(id);if(!r)return;
