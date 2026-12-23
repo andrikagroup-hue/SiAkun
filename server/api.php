@@ -575,14 +575,24 @@ function ci_po_price(array $it, array &$cache): array {
   if (!$po) return [null, 'PO not signed yet'];
   if (strtoupper((string)$po['currency']) !== 'IDR') return [null, 'PO in ' . $po['currency']];
   $items = jdec($po['data'])['items'] ?? [];
+  // satu item DO dari beberapa baris PO (po_items, mis. Ferrule 2 baris pack): nilai = jumlah total baris PO
+  if (is_array($it['po_items'] ?? null) && $it['po_items']) {
+    $line = 0.0; foreach ($it['po_items'] as $n) { $n = (int)$n; if (!isset($items[$n - 1])) return [null, 'PO item not matched (' . $po['number'] . ')']; $line += rnd((float)numv(jtext($items[$n - 1]['qty'] ?? 0) ?? 0) * (float)numv(jtext($items[$n - 1]['price'] ?? 0) ?? 0)); }
+    $dq = (float)numv(jtext($it['qty'] ?? 0) ?? 0); if ($dq <= 0) return [null, 'Qty is empty'];
+    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . implode('+', $it['po_items']), $line];
+  }
   if ($pi < 1 || !isset($items[$pi - 1])) return [null, 'PO item not matched (' . $po['number'] . ')'];
   $pit = $items[$pi - 1]; $price = (float)numv(jtext($pit['price'] ?? 0) ?? 0);
   // satuan harus sama (atau setara, mis. Length = Btg, Ea = Pcs) atau jumlahnya sama; kalau tidak, jangan ditebak
   $grp = function ($u) { $u = strtolower(trim((string)$u)); foreach ([['length', 'btg', 'batang', 'lonjor'], ['ea', 'pcs', 'pc', 'unit', 'units', 'buah', 'bh'], ['m', 'meter', 'mtr']] as $g) if (in_array($u, $g, true)) return $g[0]; return $u; };
   $dq = (float)numv(jtext($it['qty'] ?? 0) ?? 0); $pq = (float)numv(jtext($pit['qty'] ?? 0) ?? 0);
-  if ($grp($it['unit'] ?? '') !== $grp($pit['unit'] ?? '') && abs($dq - $pq) > 0.0001)
-    return [null, 'Unit differs from PO (' . preg_replace('/-AMS-\d{6}-/', '-', $po['number']) . ': ' . rtrim(rtrim(number_format($pq, 2, '.', ''), '0'), '.') . ' ' . ($pit['unit'] ?? '') . ' @ ' . number_format($price, 0, '.', ',') . ')'];
-  return [$price, null, $po['number']];
+  // satuan DO beda dengan PO (mis. Can vs Ltr, Pcs vs Lot): ikut nilai baris PO — total baris PO dibagi qty DO
+  if ($grp($it['unit'] ?? '') !== $grp($pit['unit'] ?? '') && abs($dq - $pq) > 0.0001) {
+    if ($dq <= 0) return [null, 'Qty is empty'];
+    $line = rnd($pq * $price);
+    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . $pi, $line];
+  }
+  return [$price, null, $po['number'], 'unit', $po['number'] . '#' . $pi];
 }
 $FN['siakun_ci_create'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
@@ -594,14 +604,26 @@ $FN['siakun_ci_create'] = function (array $a) {
     if ($ex) throw new ApiError('This DO already has a CI: ' . $ex['number']);
     $dd = jdec($do['data']); if (!is_array($dd)) $dd = [];
     $dt = is_array($dd['deliver_to'] ?? null) ? $dd['deliver_to'] : []; $sh = is_array($dd['ship'] ?? null) ? $dd['ship'] : [];
-    $cache = []; $secs = [];
+    $cache = []; $secs = []; $lineUsed = [];
     foreach (($dd['sections'] ?? []) as $sec) {
       $items = [];
       foreach ((is_array($sec['items'] ?? null) ? $sec['items'] : []) as $it) {
         $row = ['no' => $it['no'] ?? '', 'desc' => $it['desc'] ?? '', 'qty' => $it['qty'] ?? '', 'unit' => $it['unit'] ?? '', 'remarks' => $it['remarks'] ?? '',
           'po_id' => $it['po_id'] ?? '', 'po_number' => $it['po_number'] ?? '', 'po_item' => $it['po_item'] ?? null];
         if (array_key_exists('ci_value', $it)) { $row['unit_value'] = (float)numv(jtext($it['ci_value']) ?? 0); $row['value_src'] = 'rule'; if (!empty($it['ci_remarks'])) $row['remarks'] = $it['ci_remarks']; }
-        else { $pr = ci_po_price($it, $cache); $row['unit_value'] = $pr[0]; if ($pr[0] === null) $row['flag'] = $pr[1]; else $row['value_src'] = $pr[2]; }
+        else {
+          $pr = ci_po_price($it, $cache); $row['unit_value'] = $pr[0];
+          if ($pr[0] === null) $row['flag'] = $pr[1];
+          else {
+            $row['value_src'] = $pr[2];
+            // satu baris PO yang dipecah ke beberapa item DO (beda satuan): nilai baris di item pertama, item lain 0
+            if (($pr[3] ?? '') === 'line') {
+              $key = $pr[4];
+              if (isset($lineUsed[$key])) { $row['unit_value'] = 0.0; $row['remarks'] = trim(($row['remarks'] !== '' ? $row['remarks'] . ' · ' : '') . 'Included in item ' . $lineUsed[$key]); }
+              else { $lineUsed[$key] = $row['no']; $row['value_note'] = 'PO line total ' . number_format($pr[5], 0, '.', ','); }
+            }
+          }
+        }
         $items[] = $row;
       }
       $secs[] = ['title' => $sec['title'] ?? '', 'items' => $items];
