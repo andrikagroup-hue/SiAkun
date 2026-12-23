@@ -20,7 +20,7 @@ button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit
 .hidden{display:none!important}
 
 /* ---------- LOGIN ---------- */
-#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;
+#login .lg-or{text-align:center;font-size:12px;color:#94a3b8;margin:4px 0 10px}#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;
   background:linear-gradient(135deg,#14b8a6 0%,#0f172a 100%);z-index:50}
 .lg-card{background:#fff;border-radius:22px;padding:34px 30px;width:100%;max-width:400px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .brand{text-align:center;margin-bottom:22px}
@@ -371,10 +371,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     <div class="fld"><label>Username or Email</label><input id="lg-user" class="inp" autocomplete="username" placeholder="Enter username or email"></div>
     <div class="fld"><label>Password</label><input id="lg-pass" class="inp" type="password" autocomplete="current-password" placeholder="Enter password"></div>
     <button id="lg-btn" class="btn btn-pri btn-block" onclick="doLogin()">Login →</button>
-    <button id="lg-google" class="btn btn-block hidden" onclick="doGoogleLogin()">
-      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-      <span id="lg-google-label">Continue with Google</span>
-    </button>
+    <div id="lg-google" class="hidden" style="margin-top:10px"><div class="lg-or">or</div><div id="lg-gbtn" style="display:flex;justify-content:center"></div></div>
     <div class="note">🔒 Restricted access for internal team</div>
   </div>
 </div>
@@ -554,33 +551,25 @@ async function doLogin(){
 }
 $('#lg-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
 $('#lg-user').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lg-pass').focus();});
-let _gClient=null;
-function gClient(){
-  if(_gClient)return _gClient;
-  throw new Error('Google sign-in is not available yet. Please log in with your username and password.');
-  return _gClient;
-}
-async function doGoogleLogin(){
-  try{$('#lg-google-label').textContent='Opening Google...';
-    const {error}=await gClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:APP_URL,queryParams:{prompt:'select_account'}}});
-    if(error)throw error;
-  }catch(e){showLoginError(e.message||'Could not open Google.');$('#lg-google-label').textContent='Continue with Google';}
-}
-async function completeGoogleLogin(){
-  const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,''));
-  if(!(q.has('code')||q.has('error')||h.has('access_token')||h.has('error')))return false;
-  let ok=false;
+// Login dengan Google (Google Identity Services). Client ID diambil dari server; tombol hanya muncul kalau sudah diatur.
+async function initGoogleLogin(){
   try{
-    const er=q.get('error_description')||h.get('error_description');if(er)throw new Error(er);
-    const {data,error}=await gClient().auth.getSession();if(error)throw error;
-    const at=data?.session?.access_token;if(!at)throw new Error('Google login could not be verified. Please try again.');
-    const r=await rpc('siakun_google_login',{},{bearer:at,noSession:true});
-    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'This Google account is not registered in SiAkun.');
-    storeSession(r.token,r.user);ok=true;
-  }catch(e){showLoginError(e.message||'Google login failed.');}
-  finally{history.replaceState({},document.title,location.pathname);try{await gClient().auth.signOut({scope:'local'});}catch(e){}}
-  return ok;
+    const cfg=await rpc('siakun_google_config',{},{noSession:true,timeout:6000});const cid=cfg&&cfg.client_id;if(!cid)return;
+    await new Promise((ok,no)=>{if(window.google?.accounts?.id)return ok();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});
+    google.accounts.id.initialize({client_id:cid,callback:onGoogleCredential,ux_mode:'popup',auto_select:false,itp_support:true});
+    google.accounts.id.renderButton($('#lg-gbtn'),{theme:'outline',size:'large',text:'continue_with',shape:'pill',width:300});
+    $('#lg-google').classList.remove('hidden');
+  }catch(e){}
 }
+async function onGoogleCredential(resp){
+  $('#lg-err').classList.add('hidden');
+  try{
+    const r=await rpc('siakun_google_login',{p_credential:resp.credential},{noSession:true});
+    if(!r||r.ok===false||!r.token)throw new Error(r?.error||'This Google account is not registered in SiAkun.');
+    storeSession(r.token,r.user);location.reload();
+  }catch(e){showLoginError(e.message||'Google login failed.');}
+}
+async function completeGoogleLogin(){return false;}
 async function logout(){
   try{await rpc('siakun_logout',{p_session_token:token()},{noSession:true,timeout:5000});}catch(e){}
   clearSession();location.reload();
@@ -600,9 +589,9 @@ function renderNav(){
 }
 function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 async function boot(){
-  if(!token()){$('#login').classList.remove('hidden');return;}
+  if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
-  catch(e){clearSession();$('#login').classList.remove('hidden');if(!/session/i.test(e.message))showLoginError(e.message);return;}
+  catch(e){clearSession();$('#login').classList.remove('hidden');initGoogleLogin();if(!/session/i.test(e.message))showLoginError(e.message);return;}
   $('#app').classList.remove('hidden');
   const isOwner=String(USER.username).toLowerCase()==='ratu'&&USER.role==='Admin';
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();

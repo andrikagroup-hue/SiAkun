@@ -140,7 +140,35 @@ $FN['siakun_logout'] = function (array $a) {
   return true;
 };
 $FN['siakun_validate_session'] = function (array $a) { return user_obj(require_session($a['p_session_token'] ?? null)); };
-$FN['siakun_google_login'] = function (array $a) { throw new ApiError('Google sign-in is not available yet. Please log in with your username and password.'); };
+// ----- Login dengan Google (Google Identity Services: ID token diverifikasi ke Google) -----
+// Client ID bukan rahasia (tampil di halaman login); boleh juga diisi lewat config: 'google_client_id'.
+const GOOGLE_CLIENT_ID = '';
+function google_client_id(): string { $c = cfg()['google_client_id'] ?? ''; return (string)($c ?: GOOGLE_CLIENT_ID); }
+function http_get_json(string $url): ?array {
+  if (function_exists('curl_init')) { $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_SSL_VERIFYPEER => true]); $b = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); if ($b === false || $code !== 200) return null; }
+  else { $b = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 10]])); if ($b === false) return null; }
+  $j = json_decode($b, true); return is_array($j) ? $j : null;
+}
+$FN['siakun_google_config'] = function (array $a) { return ['client_id' => google_client_id()]; };
+$FN['siakun_google_login'] = function (array $a) {
+  $cid = google_client_id();
+  if ($cid === '') return ['ok' => false, 'error' => 'Google sign-in is not set up yet. Please log in with your username and password.'];
+  $cred = s($a['p_credential'] ?? '');
+  if ($cred === '' || strlen($cred) > 4096) return ['ok' => false, 'error' => 'Google login could not be verified. Please try again.'];
+  $t = http_get_json('https://oauth2.googleapis.com/tokeninfo?id_token=' . rawurlencode($cred));
+  if (!$t || ($t['aud'] ?? '') !== $cid || !in_array($t['iss'] ?? '', ['accounts.google.com', 'https://accounts.google.com'], true)
+      || (int)($t['exp'] ?? 0) < time() || !in_array((string)($t['email_verified'] ?? ''), ['true', '1'], true) || empty($t['email']))
+    return ['ok' => false, 'error' => 'Google login could not be verified. Please try again.'];
+  $em = strtolower(trim((string)$t['email']));
+  $u = one('SELECT * FROM siakun_app_users WHERE is_active=1 AND (LOWER(google_email)=? OR LOWER(email)=?) ORDER BY CASE WHEN LOWER(google_email)=? THEN 0 ELSE 1 END LIMIT 1', [$em, $em, $em]);
+  if (!$u) return ['ok' => false, 'error' => 'This Google account (' . $em . ') is not registered in SiAkun. Ask the admin to link it.'];
+  $token = rand_hex(32);
+  q('DELETE FROM siakun_sessions WHERE expires_at<=?', [now6()]);
+  q('INSERT INTO siakun_sessions(token_hash,username,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)', [hash('sha256', $token), $u['username'], now6(), plus('+12 hours'), now6()]);
+  if (empty($u['google_linked_at'])) q('UPDATE siakun_app_users SET google_email=COALESCE(google_email,?), google_linked_at=? WHERE username=?', [$em, now6(), $u['username']]);
+  audit($u, 'login', 'Login', 'Google login completed (' . $em . ')');
+  return ['ok' => true, 'token' => $token, 'user' => user_obj($u)];
+};
 
 // ----- settings (cap perusahaan) -----
 $FN['siakun_setting_get'] = function (array $a) { require_session($a['p_session_token'] ?? null); return val('SELECT value FROM siakun_settings WHERE `key`=?', [s($a['p_key'] ?? null)]); };
