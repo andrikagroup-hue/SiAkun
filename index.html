@@ -2114,7 +2114,7 @@ D.print=async function(id){
   let r=D.byId(id);if(!r)return;
   let html;
   // DO lama yang datanya lengkap (format DO-1002) dicetak dari template yang sama dengan DO baru
-  const doTpl=r.doc_type==='DO'&&!!r.data?.sign?.sent_by;
+  const doTpl=r.doc_type==='DO'&&!!(r.data?.sign&&(r.data.sign.sent_by||r.data.sign.approved||r.data.sign.ack));
   if(r.has_snapshot&&!doTpl&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
     const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
     if(r.doc_type!=='PR')html=D.reframe(html,r.status==='Cancelled'?'CANCELLED':'');
@@ -2149,7 +2149,7 @@ body{font-family:Tahoma,Verdana,Arial,sans-serif;font-size:8pt;color:#000;-webki
 .hl{position:fixed;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}
 .hf{position:fixed;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}
 table.pg{width:100%;border-collapse:collapse}.pg>thead td{height:35mm}.pg>tfoot td{height:27mm}.pg>tbody>tr>td{padding:0 12mm 0 12mm}
-table.g{border-collapse:collapse;width:100%;table-layout:fixed}table.g td{padding:1.2pt 2pt;vertical-align:top;line-height:1.25}
+table.g{border-collapse:collapse;width:100%;table-layout:fixed}table.g td{padding:1.2pt 2pt;vertical-align:top;line-height:1.25;overflow-wrap:anywhere}
 .b{font-weight:700}.i{font-style:italic}.c{text-align:center}.r{text-align:right}.m{vertical-align:middle!important}
 .bx{border:.75pt solid #000}.bt{border-top:.75pt solid #000}.bb{border-bottom:.75pt solid #000}.bl{border-left:.75pt solid #000}.br{border-right:.75pt solid #000}
 .wm{position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(100,116,139,.15);transform:rotate(-24deg);pointer-events:none}
@@ -2205,10 +2205,20 @@ function prepLegacy(){
   // buang baris kosong di awal/akhir (tanpa teks/garis), lalu ukur lebar isi
   var o=w2.getBoundingClientRect();
   function empty(r){var a=extent(r,o,{n:0,x0:1e9,x1:-1e9});return a.n===0&&![].some.call(r.cells,function(c){return c.rowSpan>1;});}
-  while(bd.rows.length&&empty(bd.rows[0]))bd.rows[0].remove();
+  // baris kosong paling atas yang cuma berisi garis bawah sepotong (sisa tempat logo di Excel) dibuang, lalu garis atas kotak dilengkapi
+  function onlyBottom(r){if(r.textContent.trim()||[].some.call(r.cells,function(c){return c.rowSpan>1;}))return false;var any=false;
+    return [].every.call(r.cells,function(c){var cs=getComputedStyle(c);var on=function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none';};
+      if(on('Bottom'))any=true;return !on('Top')&&!on('Left')&&!on('Right');})&&any;}
+  var topFix=false;
+  while(bd.rows.length&&(empty(bd.rows[0])||onlyBottom(bd.rows[0]))){if(onlyBottom(bd.rows[0]))topFix=true;bd.rows[0].remove();}
+  if(topFix&&bd.rows.length)[].forEach.call(bd.rows[0].cells,function(c){var cs=getComputedStyle(c);if(parseFloat(cs.borderLeftWidth)>0||parseFloat(cs.borderRightWidth)>0||parseFloat(cs.borderTopWidth)>0)c.style.borderTop='0.75pt solid #000';});
   while(bd.rows.length&&empty(bd.rows[bd.rows.length-1]))bd.rows[bd.rows.length-1].remove();
   // lebar isi diukur dari garis/kotak tabel (bukan teks), supaya teks yang meluber tidak mempersempit tabel
   // lebar isi = garis/kotak yang terlihat + teks (supaya tidak ada teks yang keluar pinggir), plus 1 px untuk tebal garis
+  // teks Excel yang meluber ke kanan melewati garis tabel dibungkus (turun baris) di dalam tabel, supaya tidak keluar pinggir
+  var bx0=extent(tb,o,{n:0,x0:1e9,x1:-1e9},true);
+  if(bx0.n)tb.querySelectorAll('.ov').forEach(function(dv){var r=dv.getBoundingClientRect(),rg=document.createRange();rg.selectNodeContents(dv);var tr=rg.getBoundingClientRect();
+    var avail=bx0.x1-(r.left-o.left)-3;if(tr.right-o.left>bx0.x1&&avail>20){dv.style.width=avail+'px';dv.style.whiteSpace='pre-wrap';dv.style.overflow='visible';}});
   var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;a.x0-=1;a.x1+=1;
   var W=(210-2*${D.FRAME.side})*MM,s=W/(a.x1-a.x0);
   w2.style.transform='translateX('+(-a.x0*s)+'px) scale('+s+')';
@@ -2254,6 +2264,14 @@ G.forEach(function(g){var n=need(g);
   if(used>0&&used+n>H+TOL){fresh(g[0]);n=need(g);}
   if(used+n<=H+TOL)g.forEach(function(u){put(u);});
   else g.forEach(function(u){var m=need([u]);if(used>0&&used+m>H+TOL)fresh(u);put(u);});});
+// dokumen lama: di halaman yang terpotong, baris terakhir tabel diberi garis bawah supaya kotaknya tertutup
+if(document.body.hasAttribute('data-legacy'))P.forEach(function(p,i){if(i===P.length-1)return;p.cb.querySelectorAll('table[data-split]').forEach(function(t){var rs=t.rows;if(!rs.length)return;
+  var cells=[].slice.call(rs[rs.length-1].cells),on=function(c,k){var cs=getComputedStyle(c),col=cs['border'+k+'Color'];return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none'&&!/^(rgb\(255, 255, 255\)|rgba\(\d+, \d+, \d+, 0\)|transparent)$/.test(col);};
+  // sel gabungan (rowspan) dari baris di atas yang ikut menutup baris terakhir
+  var last=rs.length-1;for(var q=0;q<last;q++)[].forEach.call(rs[q].cells,function(c){if(c.rowSpan>1&&q+c.rowSpan-1>=last&&(on(c,'Left')||on(c,'Right'))&&!on(c,'Bottom'))c.style.borderBottom='0.75pt solid #000';});
+  // batas kotak = garis tegak paling kiri dan paling kanan di baris itu; hanya sel di dalam batas itu yang diberi garis bawah
+  var L=1e9,R=-1e9;cells.forEach(function(c){var r=c.getBoundingClientRect();if(on(c,'Left')){L=Math.min(L,r.left);R=Math.max(R,r.left);}if(on(c,'Right')){L=Math.min(L,r.right);R=Math.max(R,r.right);}});
+  if(R<=L)return;cells.forEach(function(c){var r=c.getBoundingClientRect();if(r.left>=L-1&&r.right<=R+1&&!on(c,'Bottom'))c.style.borderBottom='0.75pt solid #000';});});});
 var wm=document.body.getAttribute('data-wm')||'',N=P.length;
 P.forEach(function(p,i){var pg=p.pg;
   var l=document.createElement('img');l.className='akl';l.src='${D.FRAME.logo}';pg.appendChild(l);
@@ -2345,7 +2363,7 @@ D.prBody=function(r,d){
   <table class="g" data-split style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:4%"><col style="width:9%"><col style="width:15%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:5%"><col style="width:11%"><col style="width:9%"><col style="width:25%"></colgroup>
   <tr class="c" data-h><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Last Stock</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Remarks</td></tr>
   ${its}
-  <tr data-k="end"><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(total,dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td><td class="bx"></td></tr>
+  <tr data-k="end"><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" style="border-right:0;white-space:nowrap;overflow-wrap:normal">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(total,dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td><td class="bx"></td></tr>
   <tr data-k="end"><td colspan="10" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}${d.purpose==='sale'&&dn(d.selling_value)>0?`${d.description?'<br>':''}Selling value to customer: ${esc(cur)} ${esc(dfmt(d.selling_value,dec))} (excl. VAT)${d.sales_ref?' – '+esc(d.sales_ref):''}`:''}</td></tr></table></td></tr>
   <tr data-k="end"><td colspan="10" style="height:12pt" class="bl br"></td></tr>
   <tr class="c" data-k="end"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="3" class="bx">Approved by:</td></tr>
@@ -2363,7 +2381,16 @@ D.doBody=function(r,d){
   const cLabel=sh.container_label||(d.legacy&&d.dest_label&&/container/i.test(sh.route||'')?'Container No. (Sea Freight to '+d.dest_label+')':'Container No.');
   const sRows=[['Delivery Date',sh.delivery_date?esc(fmtDate(sh.delivery_date)):dots]];
   if(sh.po_no)sRows.push(['PO No.',esc(sh.po_no)]);if(sh.ship_from)sRows.push(['Ship From',esc(sh.ship_from)]);if(sh.forwarder)sRows.push(['Forwarder',esc(sh.forwarder)]);if(sh.route)sRows.push(['Route',esc(sh.route)]);
-  sRows.push([cLabel,esc(sh.container_no||'')||dots],['Pick-up Vehicle Plate No.',esc(sh.plate_no||'')||dots],['Pick-up Driver Name',esc(sh.driver||'')||dots],['Total Packages',esc(sh.total_packages||'')||dots]);
+  // DO lama hanya menampilkan baris yang memang ada di tab Excel-nya
+  const has=k=>!d.legacy||k in sh;
+  if(has('container_no'))sRows.push([cLabel,esc(sh.container_no||'')||dots]);if(has('plate_no'))sRows.push(['Pick-up Vehicle Plate No.',esc(sh.plate_no||'')||dots]);
+  if(has('driver'))sRows.push(['Pick-up Driver Name',esc(sh.driver||'')||dots]);if(has('total_packages'))sRows.push(['Total Packages',esc(sh.total_packages||'')||dots]);
+  // format tanda tangan DO-1001 (Approved / Acknowledge / Delivered / Received, 4 kolom)
+  const old4=!!d.legacy&&!sg.sent_by&&!!(sg.approved||sg.ack);
+  const hd=t=>`<td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6;width:25%">${t}</td>`;
+  const bx=(n,c)=>`<td style="height:54pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${n}</b><div style="font-size:6.5pt;color:#64748b">${esc(c||'')}</div></td>`;
+  const blank='(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)';
+  const sb4=`<table class="g" style="margin-top:12pt;page-break-inside:avoid"><tr>${hd('Approved by')}${hd('Acknowledge by')}${hd('Delivered by')}${hd('Received by')}</tr><tr>${bx(esc(sg.approved||''),'')}${bx(esc(sg.ack||''),'')}${bx(blank,sh.ship_from||'')}${bx(blank,dt.name||'')}</tr></table>`;
   let rows='';
   (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr data-i><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
     (s.items||[]).forEach(it=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr data-i><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
@@ -2371,7 +2398,7 @@ D.doBody=function(r,d){
     <tr><td style="height:46pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n1||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c1||'')}</div></td><td style="vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n2||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c2||'')}</div></td></tr>`;
   return`<div class="fl" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt">
   <div style="font-size:16pt;font-weight:700;color:${NAVY};margin-top:4pt">DELIVERY ORDER</div>
-  <div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>
+  ${old4?'':`<div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>`}
   <div style="margin-top:3pt">No. ${esc(r.number)}${d.date?' &nbsp;·&nbsp; Date: '+esc(fmtDate(d.date)):''}</div>
   <div style="height:1.5pt;background:linear-gradient(90deg,${NAVY} 85%,${OR} 85%);margin:6pt 0 14pt"></div>
   <table class="g"><colgroup><col style="width:56%"><col style="width:2%"><col style="width:42%"></colgroup>
@@ -2381,8 +2408,8 @@ D.doBody=function(r,d){
   <thead><tr data-h>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
   <tbody>${rows}</tbody></table>
   <div data-k="end">${(d.notes||[]).filter(Boolean).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(Boolean).map(n=>`<div style="margin-top:3pt">${esc(n)}</div>`).join('')}`:''}
-  <table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co)}</table>
-  <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${esc(d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.')}</div></div></div>`;
+  ${old4?sb4:`<table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co)}</table>`}
+  <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${(()=>{const t=d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.';return /^disclaimer/i.test(t)?esc(t):'<b>Disclaimer:</b> '+esc(t);})()}</div></div></div>`;
 };
 
 // ---------- Form (buat / edit) ----------
