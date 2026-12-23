@@ -240,7 +240,7 @@ table.ilist th:nth-child(1){width:150px}table.ilist th:nth-child(3){width:300px}
 table.ilist thead th{position:sticky;top:58px;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 var(--bdr);border-bottom:0}
 .icodebig{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:700;color:#0f172a;background:#f1f5f9;border-radius:6px;padding:3px 7px}.icat{background:#ccfbf1;color:#0f766e}
 .dnum{display:flex;align-items:flex-start;gap:8px}.dexp{width:24px;height:24px;flex:none;border:1px solid var(--bdr);background:#fff;border-radius:7px;cursor:pointer;color:#0f766e;font-size:12px;line-height:1;margin-top:1px}.dexp:hover{background:#f0fdfa;border-color:#5eead4}.dexp.off{color:#cbd5e1;cursor:default;background:#f8fafc}
-.dpocount{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}.drev{color:#92400e}
+.dpocount.dr{background:#fef3c7;color:#92400e}.dpocount{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}.drev{color:#92400e}
 tr.dopen>td{background:#f8fafc}tr.dsubrow>td{padding:0 16px 14px 48px!important;background:#f8fafc;height:auto!important}
 .dsubbox{background:#fff;border:1px solid var(--bdr);border-radius:10px;overflow:hidden}table.dsubt{width:100%;border-collapse:collapse;font-size:13px}table.dsubt th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;background:#fafafa;border-bottom:1px solid var(--bdr)}
 table.dsubt thead th{position:static!important;width:auto!important;box-shadow:none!important;top:auto!important}table.dsubt td{height:auto!important;padding:9px 12px;border-bottom:1px solid #f1f5f9}table.dsubt tr:last-child td{border-bottom:0}table.dsubt .r{text-align:right;font-variant-numeric:tabular-nums}table.dsubt a{color:#0f766e;font-weight:700;text-decoration:none}table.dsubt a:hover{text-decoration:underline}
@@ -1951,6 +1951,13 @@ D.deliveries=function(po){
   return [...out.values()];
 };
 D.posOfPR=pr=>D.of('PO').filter(p=>p.status!=='Revised'&&((p.data?.pr_base&&+p.data.pr_base===pr.base_no)||D.chain(pr).some(x=>x.id===p.data?.pr_id)));
+// PO yang dikirim lewat DO ini (versi terakhir, bukan Revised)
+D.posOfDO=function(d){const ids=new Set(),bases=new Set();(d.data?.sections||[]).forEach(s=>(s.items||[]).forEach(i=>{if(i.po_id)ids.add(i.po_id);if(i.po_base)bases.add(+i.po_base);}));
+  return D.of('PO').filter(p=>p.status!=='Revised'&&(D.chain(p).some(x=>ids.has(x.id))||(bases.has(p.base_no)&&p.year===d.year))).sort((a,b)=>a.base_no-b.base_no);};
+// Dokumen terkait yang tampil saat baris dibuka (▸): PR → PO; PO → PR asal + DO; DO → PO
+D.subsOf=function(r){if(r.doc_type==='PR')return D.posOfPR(r);
+  if(r.doc_type==='PO'){const pr=D.prOfPO(r);return [...(pr?[pr]:[]),...D.deliveries(r).map(x=>D.byId(x.id)).filter(Boolean)];}
+  return D.posOfDO(r);};
 D.prOfPO=po=>{const b=po.data?.pr_base;const c=D.of('PR').filter(r=>(b&&r.base_no===+b)||r.id===po.data?.pr_id).sort((a,b)=>b.rev-a.rev);return c[0]||null;};
 
 D.list=async function(t){
@@ -1984,7 +1991,7 @@ D.render=function(){
     if(t==='PO'){
       const pr=D.prOfPO(r);c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${pr?'From '+esc(shortNo(pr.number)):(d.pr_number?esc(d.pr_number):'')}${pr&&pr.status==='Draft'?' <span class="badge dprw" title="The PR this PO comes from is still Waiting Approval">PR not yet approved</span>':''}</div>`;
       c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
-      const dl=D.deliveries(r);c5=dl.map(x=>`<span class="badge ddl${x.draft?' dr':''}" title="${x.draft?'DO still Draft':''}">${esc(x.label)}</span>`).join(' ');
+      const dl=D.deliveries(r);c5=dl.length?`<span class="dpocount${dl.some(x=>x.draft)?' dr':''}" title="${esc(dl.map(x=>x.label).join(', '))}">${dl.length} DO${dl.length>1?'s':''}</span>`:'';
     }else if(t==='PR'){
       c2=`<div class="c1">${esc(d.description||(d.items||[]).map(i=>i.desc).join(', '))}</div><div class="c2 hint">${esc(r.party||'')}</div>`;
       c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
@@ -1992,17 +1999,17 @@ D.render=function(){
     }else{
       const n=(d.sections||[]).reduce((s,x)=>s+(x.items||[]).length,0),pos=new Set();(d.sections||[]).forEach(s=>(s.items||[]).forEach(i=>{if(i.po_number)pos.add(shortNo(i.po_number));}));
       c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${esc(d.ref||d.ship?.po_no||'')}</div>`;
-      c3=`${n} item${n===1?'':'s'}`;c5=[...pos].map(p=>`<span class="badge dpo">${esc(p)}</span>`).join(' ');
+      c3=`${n} item${n===1?'':'s'}`;const dp=D.posOfDO(r);c5=dp.length?`<span class="dpocount">${dp.length} PO${dp.length>1?'s':''}</span>`:(pos.size?`<span class="dpocount">${pos.size} PO${pos.size>1?'s':''}</span>`:'');
     }
-    const key=r.id,pos=t==='PR'?D.posOfPR(r):[],canX=pos.length>0,isOpen=canX&&D.open[key];
+    const key=r.id,subs=D.subsOf(r),canX=subs.length>0,isOpen=canX&&D.open[key];
     return `<tr class="${r.status==='Cancelled'?'dcan':''}${isOpen?' dopen':''}">
-      <td data-l="No."><div class="dnum">${t==='PR'?`<button class="dexp${canX?'':' off'}" ${canX?`onclick="D.open['${key}']=!D.open['${key}'];D.render()" title="Show POs from this PR"`:'disabled title="No PO yet"'}>${isOpen?'▾':'▸'}</button>`:''}<div><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${r.rev?` · <span class="drev">${D.chain(r).length-1} earlier version${D.chain(r).length>2?'s':''}</span>`:''}</div></div></div></td>
+      <td data-l="No."><div class="dnum"><button class="dexp${canX?'':' off'}" ${canX?`onclick="D.open['${key}']=!D.open['${key}'];D.render()" title="Show related documents"`:`disabled title="${t==='PR'?'No PO yet':t==='PO'?'No DO yet':'No PO linked'}"`}>${isOpen?'▾':'▸'}</button><div><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${r.rev?` · <span class="drev">${D.chain(r).length-1} earlier version${D.chain(r).length>2?'s':''}</span>`:''}</div></div></div></td>
       <td class="cust" data-l="${DT[t].party}">${c2}</td>
       <td class="amt" data-l="${t==='DO'?'Items':'Total'}">${c3}</td>
       <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(r.signed_date)):`<span class="ne">${t==='PR'?'Approved Date':'Signed date'} empty</span>`)}</div></td>
       <td data-l="${t==='PO'?'Delivery':t==='PR'?'PO':'PO'}" class="dlk">${c5||'<span class="ne">—</span>'}</td>
       <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="D.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="D.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`
-      +(isOpen?`<tr class="dsubrow"><td colspan="6"><div class="dsubbox"><table class="dsubt"><thead><tr><th>PO</th><th>Supplier</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${pos.map(p=>`<tr><td><a href="#" onclick="D.view('${p.id}');return false">${esc(p.number)}</a></td><td>${esc(p.party)}</td><td class="r">${esc(dmoney(p.total,p.currency||'IDR'))}</td><td>${D.stBadge(p)}</td></tr>`).join('')}</tbody></table></div></td></tr>`:'');
+      +(isOpen?`<tr class="dsubrow"><td colspan="6"><div class="dsubbox"><table class="dsubt"><thead><tr><th>Document</th><th>${t==='PR'?'Supplier':'Supplier / Destination'}</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${subs.map(p=>`<tr><td><a href="#" onclick="D.view('${p.id}');return false">${esc(p.number)}</a></td><td>${esc(p.doc_type==='DO'?'Delivered to '+(p.data?.dest_label||p.party||''):p.party||'')}</td><td class="r">${p.doc_type==='DO'?esc(((p.data?.sections||[]).reduce((s,x)=>s+(x.items||[]).length,0))+' items'):esc(dmoney(p.total,p.currency||'IDR'))}</td><td>${D.stBadge(p)}</td></tr>`).join('')}</tbody></table></div></td></tr>`:'');
   };
   const sums=[['all','All',all.filter(D.live).length,null],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
   c.innerHTML=`
@@ -2106,7 +2113,9 @@ D.view=function(id){
 D.print=async function(id){
   let r=D.byId(id);if(!r)return;
   let html;
-  if(r.has_snapshot&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
+  // DO lama yang datanya lengkap (format DO-1002) dicetak dari template yang sama dengan DO baru
+  const doTpl=r.doc_type==='DO'&&!!r.data?.sign?.sent_by;
+  if(r.has_snapshot&&!doTpl&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
     const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
     if(r.doc_type!=='PR')html=D.reframe(html,r.status==='Cancelled'?'CANCELLED':'');
     else if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
@@ -2160,7 +2169,7 @@ D.frameCss=`@page{size:A4;margin:0}html,body{margin:0;background:#cbd5e1}body{-w
 .apg>img.akl{position:absolute;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}
 .apg>img.akf{position:absolute;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}
 .apg>.apn{position:absolute;right:12mm;bottom:23.4mm;font:7pt Arial,Helvetica,sans-serif;color:#555}
-.apg>.acb{position:absolute;left:12mm;top:35mm;width:186mm;height:235mm;overflow:hidden}
+.apg>.acb{position:absolute;left:12mm;top:35mm;width:186mm;height:235mm;overflow:visible;clip-path:inset(0 -11mm 0 -11mm)}
 .apg>.awm{position:absolute;top:120mm;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(100,116,139,.15);transform:rotate(-24deg);pointer-events:none}
 .apg>.awm.can{color:rgba(220,38,38,.18)}
 #src{position:absolute;left:-10000px;top:0;width:186mm}
@@ -2199,11 +2208,14 @@ function prepLegacy(){
   while(bd.rows.length&&empty(bd.rows[0]))bd.rows[0].remove();
   while(bd.rows.length&&empty(bd.rows[bd.rows.length-1]))bd.rows[bd.rows.length-1].remove();
   // lebar isi diukur dari garis/kotak tabel (bukan teks), supaya teks yang meluber tidak mempersempit tabel
-  var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9},true);if(!a.n)a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;
+  // lebar isi = garis/kotak yang terlihat + teks (supaya tidak ada teks yang keluar pinggir), plus 1 px untuk tebal garis
+  var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;a.x0-=1;a.x1+=1;
   var W=(210-2*${D.FRAME.side})*MM,s=W/(a.x1-a.x0);
   w2.style.transform='translateX('+(-a.x0*s)+'px) scale('+s+')';
   // tandai: judul kolom, baris item, blok akhir (catatan/total/syarat/tanda tangan), baris yang tergabung (merge)
   var R=[].slice.call(bd.rows),tx=R.map(function(r){return r.textContent.replace(/\s+/g,' ');});
+  // nilai terbilang (Amount in words) selalu miring dan tebal; labelnya tetap biasa
+  R.forEach(function(r,i){if(/amount in words|in amount|terbilang/i.test(tx[i]))[].forEach.call(r.cells,function(c){var t=c.textContent.trim();if(!t||t===':'||/^(amount in words|in amount|terbilang)\s*:?$/i.test(t))return;[c].concat([].slice.call(c.querySelectorAll('*'))).forEach(function(e){e.style.fontStyle='italic';e.style.fontWeight='bold';});});});
   var hi=-1,ei=-1;
   for(var i=0;i<R.length;i++)if(/description/i.test(tx[i])&&/qty/i.test(tx[i])){hi=i;break;}
   R.forEach(function(r,i){[].forEach.call(r.cells,function(c){for(var j=1;j<c.rowSpan&&i+j<R.length;j++)R[i+j].setAttribute('data-glue','');});});
@@ -2297,7 +2309,7 @@ D.poBody=function(r,d){
       <tr><td class="r" colspan="2">Sub Total After Disc.</td><td class="r bx">${dfmt(T.net,dec)}</td></tr>
       ${vatRow}
       <tr><td class="r b" colspan="2">Total (${esc(cur)})</td><td class="r b bx">${dfmt(T.total,dec)}</td></tr></table></td></tr>
-  <tr data-k="end"><td colspan="9" class="bt bb"><table class="g"><tr><td style="width:17%">Amount in words</td><td style="width:3%">:</td><td class="i" style="width:40%">${esc(D.words(T.total,cur))}</td><td></td></tr></table></td></tr>
+  <tr data-k="end"><td colspan="9" class="bt bb"><table class="g"><tr><td style="width:17%">Amount in words</td><td style="width:3%">:</td><td class="i b" style="width:40%">${esc(D.words(T.total,cur))}</td><td></td></tr></table></td></tr>
   <tr data-k="end"><td colspan="5" class="br" style="padding-bottom:8pt"><table class="g">${L('Term of Payment',nlb(d.top||''))}</table>
       ${extra.map(x=>`<div style="margin-top:6pt">${esc(x)}</div>`).join('')}
       ${d.warranty?`<div style="margin-top:6pt"><b>Warranty:</b> ${esc(d.warranty)}</div>`:''}
@@ -2343,8 +2355,15 @@ D.prBody=function(r,d){
 D.doBody=function(r,d){
   const dt=d.deliver_to||{},sh=d.ship||{},sg=d.sign||{};const NAVY='#1f2f6e',OR='#e46c0a';
   const dots='...........................';
-  const L=(l,v)=>`<div>${l}: ${v||dots}</div>`;
+  // label | : | isi — sejajar seperti tabel 2 kolom; isi panjang turun ke baris baru dan tetap rata dengan baris pertama
+  const KV=(rows,lw)=>`<table class="g kv" style="line-height:1.45"><colgroup><col style="width:${lw}"><col style="width:9pt"><col></colgroup>${rows.map(([l,v,b])=>`<tr${b?' style="font-weight:700"':''}><td style="padding:1pt 2pt 1pt 0">${l}</td><td style="padding:1pt 0">:</td><td style="padding:1pt 0;overflow-wrap:anywhere">${v}</td></tr>`).join('')}</table>`;
   const addr=String(dt.address||'').split('\n');
+  const dRows=[['Name',esc(dt.name||''),1],['Address',addr.map(esc).join('<br>')]];
+  if(dt.project)dRows.push(['Project',esc(dt.project)]);if(dt.receiver)dRows.push(['Receiver',esc(dt.receiver)]);if(dt.phone)dRows.push(['Phone',esc(dt.phone)]);
+  const cLabel=sh.container_label||(d.legacy&&d.dest_label&&/container/i.test(sh.route||'')?'Container No. (Sea Freight to '+d.dest_label+')':'Container No.');
+  const sRows=[['Delivery Date',sh.delivery_date?esc(fmtDate(sh.delivery_date)):dots]];
+  if(sh.po_no)sRows.push(['PO No.',esc(sh.po_no)]);if(sh.ship_from)sRows.push(['Ship From',esc(sh.ship_from)]);if(sh.forwarder)sRows.push(['Forwarder',esc(sh.forwarder)]);if(sh.route)sRows.push(['Route',esc(sh.route)]);
+  sRows.push([cLabel,esc(sh.container_no||'')||dots],['Pick-up Vehicle Plate No.',esc(sh.plate_no||'')||dots],['Pick-up Driver Name',esc(sh.driver||'')||dots],['Total Packages',esc(sh.total_packages||'')||dots]);
   let rows='';
   (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr data-i><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
     (s.items||[]).forEach(it=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr data-i><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
@@ -2355,11 +2374,9 @@ D.doBody=function(r,d){
   <div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>
   <div style="margin-top:3pt">No. ${esc(r.number)}${d.date?' &nbsp;·&nbsp; Date: '+esc(fmtDate(d.date)):''}</div>
   <div style="height:1.5pt;background:linear-gradient(90deg,${NAVY} 85%,${OR} 85%);margin:6pt 0 14pt"></div>
-  <table class="g"><tr><td style="width:60%;background:${NAVY};color:#fff;font-weight:700;font-size:7pt">DELIVER TO</td><td style="background:${NAVY};color:#fff;font-weight:700;font-size:7pt">SHIPMENT DETAILS</td></tr>
-  <tr><td style="line-height:1.7"><div><b>Name &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${esc(dt.name||'')}</b></div><div>Address &nbsp;&nbsp;: ${esc(addr[0]||'')}</div>${addr.slice(1).map(x=>`<div style="padding-left:52pt">${esc(x)}</div>`).join('')}
-    ${dt.project?`<div>Project &nbsp;&nbsp;&nbsp;: ${esc(dt.project)}</div>`:''}${dt.receiver?`<div>Receiver &nbsp;: ${esc(dt.receiver)}</div>`:''}${dt.phone?`<div>Phone &nbsp;&nbsp;&nbsp;&nbsp;: ${esc(dt.phone)}</div>`:''}</td>
-  <td style="line-height:1.7">${L('Delivery Date',sh.delivery_date?fmtDate(sh.delivery_date):'')}${sh.po_no?L('PO No.',esc(sh.po_no)):''}${sh.ship_from?L('Ship From',esc(sh.ship_from)):''}${sh.forwarder?L('Forwarder',esc(sh.forwarder)):''}${sh.route?L('Route',esc(sh.route)):''}
-    ${L('Container No.',esc(sh.container_no||''))}${L('Pick-up Vehicle Plate No.',esc(sh.plate_no||''))}${L('Pick-up Driver Name',esc(sh.driver||''))}${L('Total Packages',esc(sh.total_packages||''))}</td></tr></table>
+  <table class="g"><colgroup><col style="width:56%"><col style="width:2%"><col style="width:42%"></colgroup>
+  <tr><td style="background:${NAVY};color:#fff;font-weight:700;font-size:7pt">DELIVER TO</td><td></td><td style="background:${NAVY};color:#fff;font-weight:700;font-size:7pt">SHIPMENT DETAILS</td></tr>
+  <tr><td style="padding:3pt 0 0">${KV(dRows,'18%')}</td><td></td><td style="padding:3pt 0 0">${KV(sRows,'44%')}</td></tr></table>
   <table class="g" data-split style="margin-top:12pt;font-size:7.5pt"><colgroup><col style="width:6%"><col style="width:52%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:16%"></colgroup>
   <thead><tr data-h>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
   <tbody>${rows}</tbody></table>
