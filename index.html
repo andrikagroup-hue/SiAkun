@@ -2108,6 +2108,7 @@ D.print=async function(id){
   let html;
   if(r.has_snapshot&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
     const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
+    if(r.doc_type!=='PR')html=D.reframe(html);
     if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
   else html=D.printHtml(r);
   const m=document.createElement('div');m.className='modal';
@@ -2150,15 +2151,52 @@ D.wrap=function(r,body,logo){
   const base=location.href.replace(/[^/]*$/,'');
   const wm=r.status==='Draft'?'<div class="wm">DRAFT</div>':r.status==='Cancelled'?'<div class="wm can">CANCELLED</div>':'';
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>${D.pageCss}</style></head><body>
-  <div class="sheet"><img class="hl" src="${logo||'assets/xl-logo.png'}"><img class="hf" src="assets/xl-footer.png">${wm}
+  <div class="sheet"><img class="hl" src="${D.FRAME.logo}"><img class="hf" src="${D.FRAME.footer}">${wm}
   <table class="pg"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table></div></body></html>`;
+};
+// Bingkai cetak standar AMS (sama dengan PR): kop logo kanan atas, bar footer full bleed, margin kiri-kanan 12 mm.
+// Dokumen lama hasil impor (PO/DO dari tab Excel) memakai isi tab Excel apa adanya; hanya kop, footer dan margin
+// yang diganti ke bingkai ini. Isinya diperbesar/diperkecil seragam supaya pas di area isi, jumlah halaman tetap.
+// Dokumen baru (PO, DO, nanti BTB, BAST, Invoice) memakai D.wrap supaya bingkainya sama.
+D.FRAME={logo:'assets/xl-logo.png',footer:'assets/xl-footer.png',top:35,bottom:27,side:12};
+D.reframe=function(html){
+  const F=D.FRAME;
+  const css=`<style>.pg>img.hl,.pg>img.hf{display:none!important}.pg>img.fl{position:absolute;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}.pg>img.ff{position:absolute;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}</style>`;
+  const js=`<script>(function(){
+  var MM=96/25.4,F=${JSON.stringify(F)};
+  function box(ct){
+    ct.style.transform='none';var o=ct.getBoundingClientRect(),x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    function add(r){if(!r||r.width<=0&&r.height<=0)return;x0=Math.min(x0,r.left-o.left);y0=Math.min(y0,r.top-o.top);x1=Math.max(x1,r.right-o.left);y1=Math.max(y1,r.bottom-o.top);}
+    ct.querySelectorAll('td').forEach(function(td){
+      var cs=getComputedStyle(td);
+      var bd=['Top','Right','Bottom','Left'].some(function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none';});
+      var bg=cs.backgroundColor&&cs.backgroundColor!=='rgba(0, 0, 0, 0)'&&cs.backgroundColor!=='transparent';
+      if(bd||bg)add(td.getBoundingClientRect());
+      var w=document.createTreeWalker(td,NodeFilter.SHOW_TEXT),n;
+      while((n=w.nextNode())){if(!n.nodeValue.trim())continue;var rg=document.createRange();rg.selectNodeContents(n);var rs=rg.getClientRects();for(var i=0;i<rs.length;i++)add(rs[i]);}
+      td.querySelectorAll('img').forEach(function(im){add(im.getBoundingClientRect());});
+    });
+    return x1>x0?{x:x0,y:y0,w:x1-x0,h:y1-y0}:null;
+  }
+  function go(){
+    var pgs=[].slice.call(document.querySelectorAll('.pg')),W=(210-2*F.side)*MM,H=(297-F.top-F.bottom)*MM,s=1e9,bs=[];
+    pgs.forEach(function(pg){var ct=pg.querySelector('.ct');var b=ct&&box(ct);bs.push(b);if(b)s=Math.min(s,W/b.w,H/b.h);});
+    pgs.forEach(function(pg,i){var ct=pg.querySelector('.ct'),b=bs[i];if(!b)return;
+      ct.style.transform='scale('+s+')';ct.style.left=(F.side*MM+(W-b.w*s)/2-b.x*s)+'px';ct.style.top=(F.top*MM-b.y*s)+'px';
+      var l=document.createElement('img');l.className='fl';l.src=F.logo;pg.appendChild(l);
+      var f=document.createElement('img');f.className='ff';f.src=F.footer;pg.appendChild(f);});
+    document.documentElement.setAttribute('data-framed','1');
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
+})();<\/script>`;
+  return html.replace('</head>',css+'</head>').replace('</body>',js+'</body>');
 };
 const nlb=s=>esc(s).replace(/\n/g,'<br>');
 D.printHtml=function(r){
   const d=r.data||{};const t=r.doc_type;
   if(t==='PO')return D.wrap(r,D.poBody(r,d));
   if(t==='PR')return D.wrap(r,D.prBody(r,d));
-  return D.wrap(r,D.doBody(r,d),'assets/xl-logo-do.png');
+  return D.wrap(r,D.doBody(r,d));
 };
 // PO — meniru tab PO-1013 (Excel)
 D.poBody=function(r,d){
