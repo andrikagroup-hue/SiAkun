@@ -2089,7 +2089,7 @@ D.revise=async function(id){
 };
 D.remove=async function(id){
   const r=D.byId(id);if(!r)return;
-  if(!confirm(`Delete draft ${r.number}?${r.rev?'\nThe previous version becomes active again.':''}`))return;
+  if(!confirm(`Delete draft ${r.number}?${r.doc_type==='CI'?'\nThe Delivery Order itself is not changed. You can create the CI again later.':''}${r.rev?'\nThe previous version becomes active again.':''}`))return;
   try{await dapi.del(id);toast('Draft deleted');await D.reload();}catch(e){toast(e.message,1);}
 };
 
@@ -2120,7 +2120,7 @@ D.view=function(id){
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
     <div style="margin-top:12px">${items}</div>${histHtml}`,
-    `<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
+    `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
 };
 
 // ---------- Print ----------
