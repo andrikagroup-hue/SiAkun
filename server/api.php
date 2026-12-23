@@ -142,7 +142,7 @@ $FN['siakun_logout'] = function (array $a) {
 $FN['siakun_validate_session'] = function (array $a) { return user_obj(require_session($a['p_session_token'] ?? null)); };
 // ----- Login dengan Google (Google Identity Services: ID token diverifikasi ke Google) -----
 // Client ID bukan rahasia (tampil di halaman login); boleh juga diisi lewat config: 'google_client_id'.
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '619380643561-ib1q54gp4pshhr80beao9hdj2j3dg2if.apps.googleusercontent.com';
 function google_client_id(): string { $c = cfg()['google_client_id'] ?? ''; return (string)($c ?: GOOGLE_CLIENT_ID); }
 function http_get_json(string $url): ?array {
   if (function_exists('curl_init')) { $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_SSL_VERIFYPEER => true]); $b = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); if ($b === false || $code !== 200) return null; }
@@ -168,6 +168,25 @@ $FN['siakun_google_login'] = function (array $a) {
   if (empty($u['google_linked_at'])) q('UPDATE siakun_app_users SET google_email=COALESCE(google_email,?), google_linked_at=? WHERE username=?', [$em, now6(), $u['username']]);
   audit($u, 'login', 'Login', 'Google login completed (' . $em . ')');
   return ['ok' => true, 'token' => $token, 'user' => user_obj($u)];
+};
+
+// Pengguna yang sudah login menautkan akun Google-nya sendiri (ID token diverifikasi ke Google).
+function google_verify(string $cred): ?string {
+  $cid = google_client_id(); if ($cid === '' || $cred === '' || strlen($cred) > 4096) return null;
+  $t = http_get_json('https://oauth2.googleapis.com/tokeninfo?id_token=' . rawurlencode($cred));
+  if (!$t || ($t['aud'] ?? '') !== $cid || !in_array($t['iss'] ?? '', ['accounts.google.com', 'https://accounts.google.com'], true)
+      || (int)($t['exp'] ?? 0) < time() || !in_array((string)($t['email_verified'] ?? ''), ['true', '1'], true) || empty($t['email'])) return null;
+  return strtolower(trim((string)$t['email']));
+}
+$FN['siakun_google_link'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  $em = google_verify(s($a['p_credential'] ?? ''));
+  if ($em === null) return ['ok' => false, 'error' => 'Google account could not be verified. Please try again.'];
+  $o = one('SELECT username FROM siakun_app_users WHERE (LOWER(google_email)=? OR LOWER(email)=?) AND username<>? LIMIT 1', [$em, $em, $u['username']]);
+  if ($o) return ['ok' => false, 'error' => $em . ' is already used by another SiAkun user.'];
+  q('UPDATE siakun_app_users SET google_email=?, google_linked_at=? WHERE username=?', [$em, now6(), $u['username']]);
+  audit($u, 'update', 'User', 'Linked Google account ' . $em);
+  return ['ok' => true, 'email' => $em];
 };
 
 // ----- settings (cap perusahaan) -----

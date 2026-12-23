@@ -393,6 +393,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         <div class="ava" id="ava">R</div>
         <div class="umenu" id="umenu">
           <div class="who"><b id="u-name"></b><span id="u-role"></span></div>
+          <div class="mi" onclick="linkGoogle()">🔗 Link Google account</div>
           <div class="mi" onclick="logout()">🚪 Logout</div>
         </div>
       </div>
@@ -570,6 +571,23 @@ async function onGoogleCredential(resp){
   }catch(e){showLoginError(e.message||'Google login failed.');}
 }
 async function completeGoogleLogin(){return false;}
+// Tautkan akun Google ke user yang sedang login, supaya berikutnya bisa login pakai tombol Google.
+async function loadGis(){if(window.google?.accounts?.id)return;await new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
+async function linkGoogle(){
+  try{
+    const cfg=await rpc('siakun_google_config',{},{noSession:true,timeout:6000});const cid=cfg&&cfg.client_id;
+    if(!cid){toast('Google sign-in is not set up yet.',true);return;}
+    await loadGis();
+    K.modal('Link Google account','<div class="hint" style="margin-bottom:10px">Choose the Google account you want to use to log in to SiAkun.</div><div id="lk-gbtn" style="display:flex;justify-content:center"></div>','<button class="btn" onclick="K.close()">Close</button>');
+    google.accounts.id.initialize({client_id:cid,callback:async resp=>{
+      try{const r=await rpc('siakun_google_link',{p_session_token:token(),p_credential:resp.credential});
+        if(!r||r.ok===false)throw new Error(r?.error||'Linking failed.');
+        K.close();toast('Google account linked: '+r.email);
+      }catch(e){toast(e.message||'Linking failed.',true);}
+    },ux_mode:'popup',auto_select:false});
+    google.accounts.id.renderButton($('#lk-gbtn'),{theme:'outline',size:'large',text:'continue_with',shape:'pill',width:280});
+  }catch(e){toast('Could not load Google sign-in.',true);}
+}
 async function logout(){
   try{await rpc('siakun_logout',{p_session_token:token()},{noSession:true,timeout:5000});}catch(e){}
   clearSession();location.reload();
