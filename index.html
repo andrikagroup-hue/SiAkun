@@ -240,7 +240,7 @@ table.ilist th:nth-child(1){width:150px}table.ilist th:nth-child(3){width:300px}
 table.ilist thead th{position:sticky;top:58px;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 var(--bdr);border-bottom:0}
 .icodebig{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:700;color:#0f172a;background:#f1f5f9;border-radius:6px;padding:3px 7px}.icat{background:#ccfbf1;color:#0f766e}
 .dnum{display:flex;align-items:flex-start;gap:8px}.dexp{width:24px;height:24px;flex:none;border:1px solid var(--bdr);background:#fff;border-radius:7px;cursor:pointer;color:#0f766e;font-size:12px;line-height:1;margin-top:1px}.dexp:hover{background:#f0fdfa;border-color:#5eead4}.dexp.off{color:#cbd5e1;cursor:default;background:#f8fafc}
-.dpocount.dr{background:#fef3c7;color:#92400e}.dpocount.dci{background:#e0f2fe;color:#0369a1}.dpocount{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}.drev{color:#92400e}
+.dpocount.dr{background:#fef3c7;color:#92400e}.dfx{display:block;font-size:10.5px;color:#64748b;font-style:normal;margin-top:1px}.dest{font-size:10px;color:#b45309;font-weight:600}.dpocount.dci{background:#e0f2fe;color:#0369a1}.dpocount{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}.drev{color:#92400e}
 tr.dopen>td{background:#f8fafc}tr.dsubrow>td{padding:0 16px 14px 48px!important;background:#f8fafc;height:auto!important}
 .dsubbox{background:#fff;border:1px solid var(--bdr);border-radius:10px;overflow:hidden}table.dsubt{width:100%;border-collapse:collapse;font-size:13px}table.dsubt th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;background:#fafafa;border-bottom:1px solid var(--bdr)}
 table.dsubt thead th{position:static!important;width:auto!important;box-shadow:none!important;top:auto!important}table.dsubt td{height:auto!important;padding:9px 12px;border-bottom:1px solid #f1f5f9}table.dsubt tr:last-child td{border-bottom:0}table.dsubt .r{text-align:right;font-variant-numeric:tabular-nums}table.dsubt a{color:#0f766e;font-weight:700;text-decoration:none}table.dsubt a:hover{text-decoration:underline}
@@ -1917,6 +1917,7 @@ const dapi={
   del:id=>rpc('siakun_doc_delete',{p_session_token:token(),p_id:id}),
   next:(t,d)=>rpc('siakun_doc_next_number',{p_session_token:token(),p_type:t,p_date:d}),
   ciCreate:doId=>rpc('siakun_ci_create',{p_session_token:token(),p_do_id:doId}),
+  setFx:(id,rate,st,src)=>rpc('siakun_doc_set_fx',{p_session_token:token(),p_id:id,p_rate:rate,p_status:st,p_source:src||''}),
 };
 const DT={PR:{t:'Purchase Requisition',party:'User'},PO:{t:'Purchase Order',party:'Supplier'},DO:{t:'Delivery Order',party:'Deliver to'},CI:{t:'Commercial Invoice',party:'Consignee'}};
 const D={rows:null,type:'PO',q:'',st:'active',ym:'all',open:{},f:null};
@@ -1960,6 +1961,17 @@ D.subsOf=function(r){if(r.doc_type==='PR')return D.posOfPR(r);
   if(r.doc_type==='PO'){const pr=D.prOfPO(r);return [...(pr?[pr]:[]),...D.deliveries(r).map(x=>D.byId(x.id)).filter(Boolean)];}
   const ci=D.ciOf(r);return [...D.posOfDO(r),...(ci?[ci]:[])];};
 // CI (Commercial Invoice) milik DO ini: versi terakhir
+// kurs PR/PO bukan IDR
+D.cur=c=>{c=String(c||'IDR').toUpperCase();return c==='EURO'?'EUR':c;};
+D.fx=r=>{const v=dn(r?.data?.fx_rate);return v>0?{rate:v,status:r.data.fx_status==='Actual'?'Actual':'Estimate'}:null;};
+D.editFx=function(id){const r=D.byId(id);if(!r)return;const fx=D.fx(r)||{rate:'',status:'Estimate'};
+  K.modal(`Exchange Rate — ${esc(r.number)}`,`<div class="hint" style="margin-bottom:8px">Only used to show this ${esc(D.cur(r.currency))} document in IDR totals. The document and its print stay in ${esc(D.cur(r.currency))}.</div>
+  <div class="grid g2">${D.fl('1 '+esc(D.cur(r.currency))+' = IDR',`<input class="inp" id="fx-r" value="${esc(fx.rate)}" placeholder="e.g. 20063.93">`)}${D.fl('Rate Status',`<select class="inp" id="fx-s"><option ${fx.status!=='Actual'?'selected':''}>Estimate</option><option ${fx.status==='Actual'?'selected':''}>Actual</option></select>`)}</div>
+  ${D.fl('Source / note',`<input class="inp" id="fx-n" value="${esc(r.data?.fx_source||'')}" placeholder="e.g. BI rate 20 Nov 2026, or actual payment rate">`)}`,
+  `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" onclick="D.saveFx('${id}')">Save</button>`);};
+D.saveFx=async function(id){const rate=$('#fx-r').value.replace(/,/g,'').trim(),st=$('#fx-s').value,src=$('#fx-n').value;
+  if(!(+rate>0))return toast('Exchange Rate is required.',1);
+  try{await dapi.setFx(id,rate,st,src);K.close();toast('Exchange rate saved');await D.load();D.render();D.view(id);}catch(e){toast(e.message,1);}};
 D.ciOf=d=>D.of('CI').filter(c=>c.year===d.year&&c.base_no===d.base_no&&c.status!=='Revised').sort((a,b)=>b.rev-a.rev)[0]||null;
 D.doOfCI=c=>D.of('DO').filter(d=>d.year===c.year&&d.base_no===c.base_no&&d.status!=='Revised').sort((a,b)=>b.rev-a.rev)[0]||null;
 D.createCI=async function(doId){
@@ -1983,7 +1995,11 @@ D.render=function(){
   const all=D.of(t),f=D.q.trim().toLowerCase();
   const latest=new Map();all.forEach(r=>{const k=r.year+'-'+r.base_no;const cur=latest.get(k);if(!cur||r.rev>cur.rev)latest.set(k,r);});
   const months=[...new Set(all.map(r=>r.ym))].sort().reverse();
-  const tot={};all.filter(r=>D.live(r)&&r.status!=='Draft'&&(r.currency||'IDR')==='IDR').forEach(r=>{tot[r.ym]=(tot[r.ym]||0)+dn(r.total);});
+  // total kartu = IDR + (mata uang asing x kurs), satu angka IDR; dokumen sendiri tetap mata uang aslinya
+  const tot={},fxm={};const addFx=(k,r,cur,fx)=>{const o=fxm[k]=fxm[k]||{est:false,parts:{},miss:{}};if(fx){o.parts[cur+'@'+fx.rate]=(o.parts[cur+'@'+fx.rate]||0)+dn(r.total);if(fx.status!=='Actual')o.est=true;}else o.miss[cur]=(o.miss[cur]||0)+dn(r.total);};
+  all.filter(r=>D.live(r)&&r.status!=='Draft').forEach(r=>{const cur=D.cur(r.currency);if(cur==='IDR'){tot[r.ym]=(tot[r.ym]||0)+dn(r.total);tot.all=(tot.all||0)+dn(r.total);return;}
+    const fx=D.fx(r);if(fx){const v=Math.round(dn(r.total)*fx.rate);tot[r.ym]=(tot[r.ym]||0)+v;tot.all=(tot.all||0)+v;}addFx(r.ym,r,cur,fx);addFx('all',r,cur,fx);});
+  const fxNote=k=>{const o=fxm[k];if(!o)return'';const ps=Object.entries(o.parts).map(([kk,v])=>{const [cu,ra]=kk.split('@');return`incl. ${cu} ${dfmt(v)} @ ${dfmt(+ra,2)}`;});const ms=Object.entries(o.miss).map(([cu,v])=>`${cu} ${dfmt(v)} not included (no rate)`);return[...ps,...ms].map(x=>`<i class="dfx">${esc(x)}</i>`).join('');};
   const cnt={};all.filter(D.live).forEach(r=>{cnt[r.ym]=(cnt[r.ym]||0)+1;});
   let heads=[...latest.values()];
   if(D.ym!=='all')heads=heads.filter(r=>r.ym===D.ym);
@@ -2019,7 +2035,7 @@ D.render=function(){
       <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="D.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="D.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`
       +(isOpen?`<tr class="dsubrow"><td colspan="6"><div class="dsubbox"><table class="dsubt"><thead><tr><th>Document</th><th>${t==='PR'?'Supplier':'Supplier / Destination'}</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${subs.map(p=>`<tr><td><a href="#" onclick="D.view('${p.id}');return false">${esc(p.number)}</a></td><td>${esc(p.doc_type==='DO'?'Delivered to '+(p.data?.dest_label||p.party||''):p.doc_type==='CI'?'Commercial Invoice (customs, no sale)':p.party||'')}</td><td class="r">${p.doc_type==='DO'?esc(((p.data?.sections||[]).reduce((s,x)=>s+(x.items||[]).length,0))+' items'):esc(dmoney(p.total,p.currency||'IDR'))}</td><td>${D.stBadge(p)}</td></tr>`).join('')}</tbody></table></div></td></tr>`:'');
   };
-  const sums=[['all','All',all.filter(D.live).length,null],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
+  const sums=[['all','All',all.filter(D.live).length,tot.all],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
   c.innerHTML=`
   <div class="toolbar">
     <input class="inp" id="d-q" placeholder="🔍 Search number, ${DT[t].party.toLowerCase()}, item…" value="${esc(D.q)}" oninput="D.q=this.value;D.render();const e=$('#d-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
@@ -2027,7 +2043,7 @@ D.render=function(){
     <div style="flex:1"></div>
     <button class="btn btn-pri" onclick="D.newDoc('${t}')">＋ New ${t}${t==='PO'?' from PR':''}</button>
   </div>
-  <div class="ksum dsum">${sums.map(([k,l,n,tt])=>`<button class="ks${D.ym===k?' on':''}" onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}</em>`:''}</span></button>`).join('')}</div>
+  <div class="ksum dsum">${sums.map(([k,l,n,tt])=>`<button class="ks${D.ym===k?' on':''}" onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}${fxm[k]?.est?' <small class="dest" title="Uses an estimated exchange rate">est.</small>':''}</em>${fxNote(k)}`:''}</span></button>`).join('')}</div>
   <div class="card kcard">${heads.length?`<table class="list dlist"><thead><tr><th>No.</th><th>${DT[t].party}${t==='PR'?' / Description':''}</th><th>${t==='DO'?'Items':'Total'}</th><th>Status</th><th>${t==='PO'?'Delivery':'PO'}</th><th></th></tr></thead><tbody>${heads.map(r=>row(r)).join('')}</tbody></table>`
     :`<div class="empty">${all.length?'No matching documents.':'No documents yet.'}</div>`}</div>
   ${t!=='DO'?`<div class="hint" style="margin-top:8px">Monthly totals count Signed documents only (latest version, not cancelled, IDR).</div>`:''}`;
@@ -2113,6 +2129,7 @@ D.view=function(id){
     <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
     ${t!=='DO'?ln('Total',`<b>${esc(dmoney(r.total,cur))}</b>`):''}
+    ${(t==='PR'||t==='PO')&&D.cur(cur)!=='IDR'?ln('Exchange Rate',(D.fx(r)?`1 ${esc(D.cur(cur))} = IDR ${esc(dfmt(D.fx(r).rate,2))} <span class="badge ${D.fx(r).status==='Actual'?'dst-Signed':'dst-Draft'}">${esc(D.fx(r).status)}</span> ≈ <b>IDR ${esc(dfmt(Math.round(dn(r.total)*D.fx(r).rate)))}</b>${r.data?.fx_source?`<div class="hint">${esc(r.data.fx_source)}</div>`:''}`:'<span style="color:#b45309">Not set — not included in IDR totals</span>')+(['Admin','Director'].includes(USER.role)?` <a href="#" onclick="D.editFx('${id}');return false">Edit rate</a>`:'')):''}
     ${ln(t==='PR'?'Approved Date':'Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
     ${t==='CI'?ln('Delivery Order',D.doOfCI(r)?`<a href="#" onclick="K.close();D.view('${D.doOfCI(r).id}');return false">${esc(D.doOfCI(r).number)}</a>`:esc(d.do_number||''))+ln('Note','Customs document only (no sale). Not a billing invoice: no receivable, journal or tax.')+(D.ciMissing(r).length?ln('No value yet',`<span style="color:#b45309">Item ${D.ciMissing(r).map(i=>esc(i.no)).join(', ')} — not in the total. Reason per item in the table below; fill in with Edit.</span>`):''):''}
     ${t==='DO'&&D.ciOf(r)?ln('Commercial Invoice',`<a href="#" onclick="K.close();D.view('${D.ciOf(r).id}');return false">${esc(D.ciOf(r).number)}</a> · ${esc(D.stLabel(D.ciOf(r)))}`):''}

@@ -560,6 +560,24 @@ $FN['siakun_doc_revise'] = function (array $a) {
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
   });
 };
+// ----- Kurs untuk PR/PO bukan IDR (hanya untuk total IDR di daftar; dokumen tetap mata uang aslinya) -----
+$FN['siakun_doc_set_fx'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? null));
+    if (!in_array($r['doc_type'], ['PR', 'PO'], true)) throw new ApiError('Exchange rate is only for PR/PO');
+    if (strtoupper((string)$r['currency']) === 'IDR') throw new ApiError('This document is in IDR');
+    $rate = (float)numv(jtext($a['p_rate'] ?? null) ?? 0);
+    if ($rate <= 0) throw new ApiError('Exchange Rate is required');
+    $st = s($a['p_status'] ?? 'Estimate'); if (!in_array($st, ['Estimate', 'Actual'], true)) throw new ApiError('Rate Status must be Estimate or Actual');
+    $d = jdec($r['data']); if (!is_array($d)) $d = [];
+    $old = ($d['fx_rate'] ?? '') . ' ' . ($d['fx_status'] ?? '');
+    $d['fx_rate'] = $rate; $d['fx_status'] = $st; $d['fx_source'] = trim(s(jtext($a['p_source'] ?? null) ?? '')); $d['fx_set_by'] = $u['username']; $d['fx_set_at'] = now6();
+    q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Exchange rate', $r['number'] . ': ' . trim($old) . ' → ' . $rate . ' ' . $st . ($d['fx_source'] ? ' (' . $d['fx_source'] . ')' : ''));
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
 // ----- Commercial Invoice (CI) dari DO -----
 function ci_amount($it): ?float { if (!is_array($it)) return null; $v = jtext($it['unit_value'] ?? null); if ($v === null || trim((string)$v) === '') return null; return rnd((float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv($v)); }
 function ci_total(array $d): float { $t = 0.0; foreach (($d['sections'] ?? []) as $sec) foreach ((is_array($sec['items'] ?? null) ? $sec['items'] : []) as $it) { $a = ci_amount($it); if ($a !== null) $t += $a; } return rnd($t); }
