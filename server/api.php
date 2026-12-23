@@ -574,25 +574,33 @@ function ci_po_price(array $it, array &$cache): array {
   $po = $cache[$k];
   if (!$po) return [null, 'PO not signed yet'];
   if (strtoupper((string)$po['currency']) !== 'IDR') return [null, 'PO in ' . $po['currency']];
-  $items = jdec($po['data'])['items'] ?? [];
+  $pd = jdec($po['data']); $items = $pd['items'] ?? [];
+  // Nilai = harga PO setelah diskon, belum PPN: diskon per item dikurangi di barisnya, diskon dokumen dibagi rata (proporsional) ke semua baris PO
+  $num = function ($v) { return (float)numv(jtext($v ?? 0) ?? 0); };
+  $lineNet = function ($x) use ($num) { return $num($x['qty'] ?? 0) * $num($x['price'] ?? 0) - $num($x['disc'] ?? 0); };
+  $sub = 0.0; foreach ($items as $x) if (is_array($x)) $sub += $lineNet($x);
+  $ddisc = $num($pd['discount'] ?? 0);
+  $f = ($sub > 0 && $ddisc > 0) ? ($sub - $ddisc) / $sub : 1.0;
+  $dn = ($ddisc > 0 && $sub > 0) ? ' · after PO discount ' . rtrim(rtrim(number_format($ddisc / $sub * 100, 2, '.', ''), '0'), '.') . '%' : '';
   // satu item DO dari beberapa baris PO (po_items, mis. Ferrule 2 baris pack): nilai = jumlah total baris PO
   if (is_array($it['po_items'] ?? null) && $it['po_items']) {
-    $line = 0.0; foreach ($it['po_items'] as $n) { $n = (int)$n; if (!isset($items[$n - 1])) return [null, 'PO item not matched (' . $po['number'] . ')']; $line += rnd((float)numv(jtext($items[$n - 1]['qty'] ?? 0) ?? 0) * (float)numv(jtext($items[$n - 1]['price'] ?? 0) ?? 0)); }
-    $dq = (float)numv(jtext($it['qty'] ?? 0) ?? 0); if ($dq <= 0) return [null, 'Qty is empty'];
-    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . implode('+', $it['po_items']), $line];
+    $line = 0.0; foreach ($it['po_items'] as $n) { $n = (int)$n; if (!isset($items[$n - 1])) return [null, 'PO item not matched (' . $po['number'] . ')']; $line += $lineNet($items[$n - 1]) * $f; }
+    $line = rnd($line); $dq = $num($it['qty'] ?? 0); if ($dq <= 0) return [null, 'Qty is empty'];
+    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . implode('+', $it['po_items']), $line, $dn];
   }
   if ($pi < 1 || !isset($items[$pi - 1])) return [null, 'PO item not matched (' . $po['number'] . ')'];
-  $pit = $items[$pi - 1]; $price = (float)numv(jtext($pit['price'] ?? 0) ?? 0);
-  // satuan harus sama (atau setara, mis. Length = Btg, Ea = Pcs) atau jumlahnya sama; kalau tidak, jangan ditebak
+  $pit = $items[$pi - 1];
+  // satuan harus sama (atau setara, mis. Length = Btg, Ea = Pcs) atau jumlahnya sama
   $grp = function ($u) { $u = strtolower(trim((string)$u)); foreach ([['length', 'btg', 'batang', 'lonjor'], ['ea', 'pcs', 'pc', 'unit', 'units', 'buah', 'bh'], ['m', 'meter', 'mtr']] as $g) if (in_array($u, $g, true)) return $g[0]; return $u; };
-  $dq = (float)numv(jtext($it['qty'] ?? 0) ?? 0); $pq = (float)numv(jtext($pit['qty'] ?? 0) ?? 0);
-  // satuan DO beda dengan PO (mis. Can vs Ltr, Pcs vs Lot): ikut nilai baris PO — total baris PO dibagi qty DO
+  $dq = $num($it['qty'] ?? 0); $pq = $num($pit['qty'] ?? 0);
+  // satuan DO beda dengan PO (mis. Can vs Ltr, Pcs vs Lot): ikut nilai baris PO — total baris PO (setelah diskon) dibagi qty DO
   if ($grp($it['unit'] ?? '') !== $grp($pit['unit'] ?? '') && abs($dq - $pq) > 0.0001) {
     if ($dq <= 0) return [null, 'Qty is empty'];
-    $line = rnd($pq * $price);
-    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . $pi, $line];
+    $line = rnd($lineNet($pit) * $f);
+    return [round($line / $dq, 6), null, $po['number'], 'line', $po['number'] . '#' . $pi, $line, $dn];
   }
-  return [$price, null, $po['number'], 'unit', $po['number'] . '#' . $pi];
+  $unit = $pq > 0 ? $lineNet($pit) / $pq : $num($pit['price'] ?? 0);
+  return [round($unit * $f, 6), null, $po['number'], 'unit', $po['number'] . '#' . $pi, null, $dn];
 }
 $FN['siakun_ci_create'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
@@ -620,8 +628,8 @@ $FN['siakun_ci_create'] = function (array $a) {
             if (($pr[3] ?? '') === 'line') {
               $key = $pr[4];
               if (isset($lineUsed[$key])) { $row['unit_value'] = 0.0; $row['remarks'] = trim(($row['remarks'] !== '' ? $row['remarks'] . ' · ' : '') . 'Included in item ' . $lineUsed[$key]); }
-              else { $lineUsed[$key] = $row['no']; $row['value_note'] = 'PO line total ' . number_format($pr[5], 0, '.', ','); }
-            }
+              else { $lineUsed[$key] = $row['no']; $row['value_note'] = 'PO line total ' . number_format($pr[5], 0, '.', ',') . ($pr[6] ?? ''); }
+            } elseif (!empty($pr[6])) $row['value_note'] = ltrim($pr[6], ' ·');
           }
         }
         $items[] = $row;
@@ -639,7 +647,7 @@ $FN['siakun_ci_create'] = function (array $a) {
       'sections' => $secs,
       'notes' => [
         'Value for customs purposes only. No sale: transfer of the company\'s own goods from the PT Andrika Mitra Solusi office to its ' . ($dest !== '' ? $dest . ' ' : '') . 'warehouse' . ($proj !== '' ? ' for the ' . $proj : '') . '.',
-        'Values are PT Andrika Mitra Solusi purchase prices, excluding VAT. Currency: IDR.',
+        'Values are PT Andrika Mitra Solusi purchase prices after supplier discounts, excluding VAT. Currency: IDR.',
         'Goods as per Delivery Order No. ' . $do['number'] . '. Weights and packages as per Packing List No. ' . $plNo . '.'],
       'authorized_by' => ''];
     $nid = uuid4(); $num = doc_number('CI', $do['ym'], (int)$do['base_no'], 0);
