@@ -233,7 +233,18 @@ tr:hover .kib2{opacity:1;color:#475569;border-color:var(--bdr);background:#fff}.
 @media (max-width:900px){.ksum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ks{min-width:0}.kib,.kib2{opacity:1}table.klist thead th{position:static}.kname{align-items:flex-start}.kacts{justify-content:flex-start}}
 /* ---------- DATA ENTRY (PR / PO / DO) ---------- */
 .dst-Draft{background:#f1f5f9;color:#475569}.dst-Signed{background:#dcfce7;color:#15803d}.dst-Revised{background:#fef3c7;color:#92400e}.dst-Cancelled{background:#fee2e2;color:#b91c1c;text-decoration:line-through}
-.ddl{background:#e0f2fe;color:#0369a1;white-space:normal;text-align:left;line-height:1.3}.ddl.dr{background:#f1f5f9;color:#64748b}.dpo{background:#ede9fe;color:#6d28d9;margin:1px 0}.dleg{background:#f1f5f9;color:#475569}.dprw{background:#fef3c7;color:#92400e;margin-left:4px}
+.ddl{background:#e0f2fe;color:#0369a1;white-space:normal;text-align:left;line-height:1.3}.ddl.dr{background:#f1f5f9;color:#64748b}.dpo{background:#ede9fe;color:#6d28d9;margin:1px 0}.dleg{background:#f1f5f9;color:#475569}
+.ditems table:has(.dipick){min-width:1380px}.dipick{display:flex;gap:4px}.dipick .inp{min-width:0;flex:1}.dipick .inp.bad{border-color:#f87171;background:#fef2f2}.dipick .btn{white-space:nowrap;padding:4px 8px}
+.isum .ks{min-width:0;align-items:flex-start}.isum .ks span{display:flex;flex-direction:column;line-height:1.25;text-align:left;font-size:12px}.icode{font-style:normal;font-weight:800;color:#0f766e;font-size:11px;letter-spacing:.04em}
+table.ilist th:nth-child(1){width:150px}table.ilist th:nth-child(3){width:300px}table.ilist th:nth-child(4){width:90px}table.ilist th:nth-child(5){width:110px}table.ilist th:nth-child(6){width:60px}
+table.ilist thead th{position:sticky;top:58px;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 var(--bdr);border-bottom:0}
+.icodebig{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:700;color:#0f172a;background:#f1f5f9;border-radius:6px;padding:3px 7px}.icat{background:#ccfbf1;color:#0f766e}
+.dnum{display:flex;align-items:flex-start;gap:8px}.dexp{width:24px;height:24px;flex:none;border:1px solid var(--bdr);background:#fff;border-radius:7px;cursor:pointer;color:#0f766e;font-size:12px;line-height:1;margin-top:1px}.dexp:hover{background:#f0fdfa;border-color:#5eead4}.dexp.off{color:#cbd5e1;cursor:default;background:#f8fafc}
+.dpocount{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}.drev{color:#92400e}
+tr.dopen>td{background:#f8fafc}tr.dsubrow>td{padding:0 16px 14px 48px!important;background:#f8fafc;height:auto!important}
+.dsubbox{background:#fff;border:1px solid var(--bdr);border-radius:10px;overflow:hidden}table.dsubt{width:100%;border-collapse:collapse;font-size:13px}table.dsubt th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;background:#fafafa;border-bottom:1px solid var(--bdr)}
+table.dsubt thead th{position:static!important;width:auto!important;box-shadow:none!important;top:auto!important}table.dsubt td{height:auto!important;padding:9px 12px;border-bottom:1px solid #f1f5f9}table.dsubt tr:last-child td{border-bottom:0}table.dsubt .r{text-align:right;font-variant-numeric:tabular-nums}table.dsubt a{color:#0f766e;font-weight:700;text-decoration:none}table.dsubt a:hover{text-decoration:underline}
+.dhist{border:1px solid var(--bdr);border-radius:10px;overflow:hidden}.dhrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f1f5f9}.dhrow:last-child{border-bottom:0}.dprw{background:#fef3c7;color:#92400e;margin-left:4px}
 table.dlist{table-layout:fixed}table.dlist th:nth-child(1){width:250px}table.dlist th:nth-child(2){width:auto}table.dlist th:nth-child(3){width:170px;text-align:right}table.dlist td:nth-child(3){text-align:right}
 table.dlist th:nth-child(4){width:150px}table.dlist th:nth-child(5){width:220px}table.dlist th:nth-child(6){width:84px}
 table.dlist td{height:auto;padding-top:11px;padding-bottom:11px}table.dlist tr.dcan td{opacity:.6}
@@ -424,7 +435,7 @@ const MENU=[
   {h:'ESSENTIAL DATA'},
   {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA'},
   {id:'kontak',ic:'👥',t:'Contacts'},
-  {id:'produk',ic:'📦',t:'Items',soon:1},
+  {id:'items',ic:'📦',t:'Item List'},
   {h:'FINANCE'},
   {id:'kas',ic:'🏦',t:'Cash & Bank',soon:1},
   {id:'laporan',ic:'📊',t:'Reports',soon:1},
@@ -587,7 +598,7 @@ function renderNav(){
   const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
-function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 async function boot(){
   if(!token()){$('#login').classList.remove('hidden');return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
@@ -1977,21 +1988,21 @@ D.render=function(){
     }else if(t==='PR'){
       c2=`<div class="c1">${esc(d.description||(d.items||[]).map(i=>i.desc).join(', '))}</div><div class="c2 hint">${esc(r.party||'')}</div>`;
       c3=`<b>${esc(dmoney(r.total,cur))}</b>`;
-      c5=D.posOfPR(r).map(p=>`<span class="badge dpo dst-${p.status}">${esc(shortNo(p.number))}</span>`).join(' ');
+      const pos=D.posOfPR(r);c5=pos.length?`<span class="dpocount">${pos.length} PO${pos.length>1?'s':''}</span>`:'';
     }else{
       const n=(d.sections||[]).reduce((s,x)=>s+(x.items||[]).length,0),pos=new Set();(d.sections||[]).forEach(s=>(s.items||[]).forEach(i=>{if(i.po_number)pos.add(shortNo(i.po_number));}));
       c2=`<div class="c1">${esc(r.party)}</div><div class="c2 hint">${esc(d.ref||d.ship?.po_no||'')}</div>`;
       c3=`${n} item${n===1?'':'s'}`;c5=[...pos].map(p=>`<span class="badge dpo">${esc(p)}</span>`).join(' ');
     }
-    const older=sub?[]:D.chain(r).filter(x=>x.id!==r.id);const key=r.year+'-'+r.base_no;
-    return `<tr class="${sub?'sub':''}${r.status==='Cancelled'?' dcan':''}">
-      <td data-l="No."><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${older.length?` · <a href="#" onclick="D.open['${key}']=!D.open['${key}'];D.render();return false">${D.open[key]?'hide':'show'} ${older.length} older version${older.length>1?'s':''}</a>`:''}</div></td>
+    const key=r.id,pos=t==='PR'?D.posOfPR(r):[],canX=pos.length>0,isOpen=canX&&D.open[key];
+    return `<tr class="${r.status==='Cancelled'?'dcan':''}${isOpen?' dopen':''}">
+      <td data-l="No."><div class="dnum">${t==='PR'?`<button class="dexp${canX?'':' off'}" ${canX?`onclick="D.open['${key}']=!D.open['${key}'];D.render()" title="Show POs from this PR"`:'disabled title="No PO yet"'}>${isOpen?'▾':'▸'}</button>`:''}<div><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${r.rev?` · <span class="drev">${D.chain(r).length-1} earlier version${D.chain(r).length>2?'s':''}</span>`:''}</div></div></div></td>
       <td class="cust" data-l="${DT[t].party}">${c2}</td>
       <td class="amt" data-l="${t==='DO'?'Items':'Total'}">${c3}</td>
       <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(r.signed_date)):`<span class="ne">${t==='PR'?'Approved Date':'Signed date'} empty</span>`)}</div></td>
       <td data-l="${t==='PO'?'Delivery':t==='PR'?'PO':'PO'}" class="dlk">${c5||'<span class="ne">—</span>'}</td>
       <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="D.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="D.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`
-      +(D.open[key]?older.map(o=>row(o,1)).join(''):'');
+      +(isOpen?`<tr class="dsubrow"><td colspan="6"><div class="dsubbox"><table class="dsubt"><thead><tr><th>PO</th><th>Supplier</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${pos.map(p=>`<tr><td><a href="#" onclick="D.view('${p.id}');return false">${esc(p.number)}</a></td><td>${esc(p.party)}</td><td class="r">${esc(dmoney(p.total,p.currency||'IDR'))}</td><td>${D.stBadge(p)}</td></tr>`).join('')}</tbody></table></div></td></tr>`:'');
   };
   const sums=[['all','All',all.filter(D.live).length,null],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
   c.innerHTML=`
@@ -2076,7 +2087,9 @@ D.view=function(id){
     items=`<table class="dmini"><thead><tr><th>No</th><th>Description</th><th class="r">Qty</th><th class="r">Total</th></tr></thead><tbody>${items}</tbody></table>`;}
   const reg=d.reg||{};
   const links=t==='PO'?D.deliveries(r).map(x=>esc(x.label)).join('<br>')+(D.prOfPO(r)?`${D.deliveries(r).length?'<br>':''}From ${esc(D.prOfPO(r).number)}`:'')
-    :t==='PR'?D.posOfPR(r).map(p=>`${esc(p.number)} · ${esc(p.party)} · ${esc(p.status)}`).join('<br>'):'';
+    :t==='PR'?D.posOfPR(r).map(p=>`<a href="#" onclick="K.close();D.view('${p.id}');return false">${esc(p.number)}</a> · ${esc(p.party)} · ${esc(D.stLabel(p))}`).join('<br>'):'';
+  const hist=D.chain(r).filter(x=>x.id!==r.id);
+  const histHtml=hist.length?`<div class="dh" style="margin-top:16px">Revision History</div><div class="dhist">${hist.map(h=>`<div class="dhrow"><div><b>${esc(h.number)}</b><div class="hint">${h.doc_date?esc(fmtDate(h.doc_date)):''}${h.signed_date?' · '+(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(h.signed_date)):''} · ${t!=='DO'?esc(dmoney(h.total,h.currency||'IDR')):''}</div></div><div>${D.stBadge(h)} <button class="btn btn-sm" onclick="K.close();D.view('${h.id}')">View</button> <button class="btn btn-sm" onclick="K.close();D.print('${h.id}')">🖨 Print</button></div></div>`).join('')}</div>`:'';
   K.modal(esc(r.number),`
     <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
@@ -2085,7 +2098,7 @@ D.view=function(id){
     ${ln(t==='PO'?'Links':'PO',links)}
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
-    <div style="margin-top:12px">${items}</div>`,
+    <div style="margin-top:12px">${items}</div>${histHtml}`,
     `<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
 };
 
@@ -2278,6 +2291,7 @@ D.blankItem=t=>t==='PR'?{code:'',desc:'',qty:1,last_stock:'',unit:'',price:0,pro
 D.openForm=async function(){
   const f=D.f;
   if(f.t==='PR'&&!Q.rows){try{Q.rows=await api.list()||[];}catch(e){Q.rows=null;}}
+  if(f.t==='PR'){try{await I.ensure();}catch(e){}}
   K.modal(`${f.id?'Edit':'New'} ${DT[f.t].t} · <span class="hint">${esc(f.number)}</span>`,D.formHtml(),
     `<button class="btn" onclick="D.preview()">👁 Preview</button><div style="flex:1"></div><button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-save" onclick="D.save()">Save Draft</button>`);
   document.querySelector('#kmodal .kbox')?.classList.add('dbox');
@@ -2305,7 +2319,7 @@ D.formHtml=function(){
 };
 D.itemsTable=function(cols,items,path){
   return`<div class="ditems"><table><thead><tr><th style="width:28px">#</th>${cols.map(c=>`<th style="${c.w?'width:'+c.w:''}">${c.l}</th>`).join('')}<th style="width:34px"></th></tr></thead><tbody>
-  ${items.map((it,k)=>`<tr><td class="c">${k+1}</td>${cols.map(c=>`<td>${c.ro?`<div class="dro">${c.ro(it)}</div>`:c.ta?`<textarea class="inp" rows="1" id="di-${path}-${k}-${c.k}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">${esc(it[c.k]??'')}</textarea>`
+  ${items.map((it,k)=>`<tr><td class="c">${k+1}</td>${cols.map(c=>`<td>${c.custom?c.custom(it,k):c.ro?`<div class="dro">${c.ro(it)}</div>`:c.ta?`<textarea class="inp" rows="1" id="di-${path}-${k}-${c.k}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">${esc(it[c.k]??'')}</textarea>`
     :c.sel?`<select class="inp" onchange="${c.sel.on(k)}">${c.sel.opts(it)}</select>`
     :`<input class="inp${c.num?' r':''}" id="di-${path}-${k}-${c.k}" ${c.list?`list="${c.list}"`:''} value="${esc(it[c.k]??'')}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">`}</td>`).join('')}
   <td><button class="kib2" title="Remove" onclick="D.f.doc.${path}.splice(${k},1);D.redraw()">✕</button></td></tr>`).join('')}</tbody></table>
@@ -2322,7 +2336,8 @@ D.prForm=function(d){
     +D.fl('Sales Reference * (SO or Quotation no.)',D.inp('sales_ref',d.sales_ref,'e.g. SO-AMS-202611-1001')):'<div class="hint" style="align-self:center">Internal Use: AMS\'s own use (e.g. PPE, office supplies). No selling value needed.</div>'}</div>
   ${d.purpose==='sale'?`<div class="grid g3">${D.fl('Selling Value * (to customer, excl. VAT)',`<input class="inp r" id="df-selling_value" value="${esc(d.selling_value??'')}" oninput="D.set('selling_value',this.value)">`)}</div>`:''}
   <div class="dh">Items</div>${D.supList()}
-  ${D.itemsTable([{k:'code',l:'Code',w:'90px'},{k:'desc',l:'Description',ta:1},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'last_stock',l:'Last Stock',w:'64px',num:1},{k:'price',l:'Price',w:'100px',num:1},{k:'unit',l:'Unit',w:'58px'},
+  ${I.datalist()}<div class="dnote" style="margin-top:0">Pick each item from the <b>Item List</b> (type to search by code or name). New item? Click <b>＋ New</b> on the row — the code is given automatically.</div>
+  ${D.itemsTable([{k:'code',l:'Code (Item List)',w:'210px',custom:(it,k)=>`<div class="dipick"><input class="inp${it.code&&it.code!=='-'&&!I.byCode(it.code)?' bad':''}" list="d-itemlist" value="${esc(it.code==='-'?'- — no code (discount / adjustment line)':(I.byCode(it.code)?I.label(I.byCode(it.code)):(it.code||'')))}" placeholder="Search item…" onchange="I.pickRow(${k},this.value)"><button class="btn btn-sm" title="Add a new item to the Item List" onclick="I.newForRow(${k})">＋ New</button></div>`},{k:'desc',l:'Description',ta:1,w:'220px'},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'last_stock',l:'Last Stock',w:'64px',num:1},{k:'price',l:'Price',w:'100px',num:1},{k:'unit',l:'Unit',w:'58px'},
     {k:'_t',l:'Total Price',w:'104px',ro:it=>dfmt(dn(it.qty)*dn(it.price),cur==='IDR'?0:2)},{k:'project',l:'Project',w:'100px'},{k:'supplier',l:'Supplier (Remarks)',w:'150px',list:'d-sup'},{k:'note',l:'Remarks',ta:1,w:'150px'}],d.items,'items')}
   <div id="d-tot" class="dtot">${D.totHtml()}</div>
   ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
@@ -2445,11 +2460,105 @@ D.save=async function(){
   if(f.t==='PO'&&!d.pr_id)return toast('Choose the PR first. A PO is always made from a PR.',1);
   if(f.t==='PO'&&!String(d.supplier?.name||'').trim())return toast('Supplier name is required.',1);
   if(f.t!=='DO'&&!d.items.length)return toast('Add at least one item.',1);
-  if(f.t==='PR'){if(d.purpose!=='sale'){delete d.selling_value;delete d.sales_ref;delete d.sales_ref_qid;}const pe=D.prPurposeError(d);if(pe)return toast(pe,1);}
+  if(f.t==='PR'){const bad=d.items.find(i=>String(i.code||'').trim()!=='-'&&!I.byCode(i.code));if(bad)return toast(`Item "${String(bad.desc||'').slice(0,40)}": pick it from the Item List (or add it with ＋ New).`,1);
+    if(d.purpose!=='sale'){delete d.selling_value;delete d.sales_ref;delete d.sales_ref_qid;}const pe=D.prPurposeError(d);if(pe)return toast(pe,1);}
   if(f.t==='DO'&&!String(d.deliver_to?.name||'').trim())return toast('"Deliver to" name is required.',1);
   const b=$('#d-save');if(b){b.disabled=true;b.textContent='Saving…';}
   try{const r=await dapi.save(f.t,f.id,d);K.close();toast((f.id?'Saved: ':'Created: ')+r.number);await D.load();D.render();}
   catch(e){toast(e.message,1);if(b){b.disabled=false;b.textContent='Save Draft';}}
+};
+
+// =====================================================================
+//  ITEM LIST (Daftar Barang) — kode AMS-[KATEGORI]-[nnn], nomor urut otomatis per kategori
+// =====================================================================
+const iapi={
+  list:()=>rpc('siakun_item_list',{p_session_token:token()}),
+  save:it=>rpc('siakun_item_save',{p_session_token:token(),p_item:it}),
+  cat:(code,name)=>rpc('siakun_item_category_save',{p_session_token:token(),p_code:code,p_name:name}),
+};
+const I={rows:null,cats:[],q:'',cat:'all'};
+I.load=async function(){const r=await iapi.list();I.rows=r.items||[];I.cats=r.categories||[];return I.rows;};
+I.ensure=async function(){if(!I.rows)await I.load();return I.rows;};
+I.catName=c=>(I.cats.find(x=>x.code===c)||{}).name||c;
+I.byCode=c=>(I.rows||[]).find(x=>x.code===String(c||'').trim().toUpperCase());
+I.label=it=>it.code+' — '+it.name;
+I.usage=function(code){const s=new Set();(D.rows||[]).filter(r=>r.doc_type==='PR'&&r.status!=='Revised').forEach(r=>(r.data?.items||[]).forEach(i=>{if(String(i.code||'').trim()===code)s.add(r.id);}));return s.size;};
+I.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Item List';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{await Promise.all([I.load(),D.rows?null:D.load()]);}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
+  I.render();
+};
+I.render=function(){
+  const c=$('#content');if(PAGE!=='items'||!c)return;
+  const rows=I.rows||[],f=I.q.trim().toLowerCase();
+  const list=rows.filter(r=>I.cat==='all'||r.category===I.cat).filter(r=>!f||(r.code+' '+r.name+' '+I.catName(r.category)).toLowerCase().includes(f));
+  const adm=D.canAdmin();
+  c.innerHTML=`
+  <div class="toolbar">
+    <input class="inp" id="i-q" placeholder="🔍 Search code, item name, category…" value="${esc(I.q)}" oninput="I.q=this.value;I.render();const e=$('#i-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <div style="flex:1"></div>
+    <button class="btn" onclick="I.editCat()">＋ Category</button>
+    <button class="btn btn-pri" onclick="I.newItem()">＋ New Item</button>
+  </div>
+  <div class="ksum isum"><button class="ks${I.cat==='all'?' on':''}" onclick="I.cat='all';I.render()"><b>${rows.length}</b><span>All items</span></button>
+    ${I.cats.map(k=>`<button class="ks${I.cat===k.code?' on':''}" title="${esc(k.name)}" onclick="I.cat='${k.code}';I.render()"><b>${rows.filter(r=>r.category===k.code).length}</b><span><i class="icode">${esc(k.code)}</i>${esc(k.name)}</span></button>`).join('')}</div>
+  <div class="card kcard">${list.length?`<table class="list ilist"><thead><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th>Used in PR</th><th></th></tr></thead><tbody>
+  ${list.map(r=>{const u=I.usage(r.code);return`<tr><td><span class="icodebig">${esc(r.code)}</span></td><td><div class="c1">${esc(r.name)}</div></td>
+    <td><span class="badge icat">${esc(r.category)}</span> <span class="hint">${esc(I.catName(r.category))}</span></td><td>${r.unit?esc(r.unit):'<span class="ne">—</span>'}</td>
+    <td>${u?`${u} PR${u>1?'s':''}`:'<span class="ne">—</span>'}</td>
+    <td class="actc"><div class="kacts">${adm?`<button class="kib2" title="Edit name / unit" onclick="I.edit('${r.id}')">${svgI('edit')}</button>`:''}</div></td></tr>`;}).join('')}
+  </tbody></table>`:`<div class="empty">${rows.length?'No matching items.':'No items yet.'}</div>`}</div>
+  <div class="hint" style="margin-top:8px">Codes follow AMS-[CATEGORY]-[3-digit number]. The number is given automatically per category. One item, one code — the same item name cannot be added twice.</div>`;
+};
+I.catOpts=sel=>I.cats.map(k=>`<option value="${k.code}" ${k.code===sel?'selected':''}>${esc(k.code)} — ${esc(k.name)}</option>`).join('');
+I.nextCode=cat=>{if(!cat)return'';const n=Math.max(0,...(I.rows||[]).filter(r=>r.category===cat).map(r=>r.seq))+1;return'AMS-'+cat+'-'+String(n).padStart(3,'0');};
+// onDone(item) dipanggil setelah barang baru tersimpan (dipakai dari form PR)
+I.newItem=function(onDone,preset){
+  I._done=onDone||null;
+  K.modal('New Item',`<div class="kf"><label class="hint">Category *</label><select class="inp" id="i-cat" onchange="$('#i-next').textContent=I.nextCode(this.value)||'—'"><option value="">— choose —</option>${I.catOpts('')}</select></div>
+    <div class="hint" style="margin:-4px 0 10px">Code: <b id="i-next">—</b> (automatic) · <a href="#" onclick="I.editCat(null,true);return false">＋ new category</a></div>
+    <div class="kf"><label class="hint">Item name *</label><input class="inp" id="i-name" value="${esc(preset?.name||'')}" placeholder="e.g. Ball Valve 1/2&quot; SS316"></div>
+    <div class="kf"><label class="hint">Unit</label><input class="inp" id="i-unit" value="${esc(preset?.unit||'')}" placeholder="Pcs, Set, m, Btg…"></div>`,
+    `<button class="btn" onclick="K.close();I._back&&I._back()">Cancel</button><button class="btn btn-pri" id="i-ok">Save item</button>`);
+  $('#i-ok').onclick=async()=>{
+    const it={category:$('#i-cat').value,name:$('#i-name').value.trim(),unit:$('#i-unit').value.trim()};
+    if(!it.category)return toast('Choose a category.',1);if(!it.name)return toast('Item name is required.',1);
+    const same=(I.rows||[]).find(r=>r.name.trim().toLowerCase().replace(/\s+/g,' ')===it.name.toLowerCase().replace(/\s+/g,' '));
+    if(same)return toast('This item already exists: '+same.code,1);
+    try{const r=await iapi.save(it);await I.load();K.close();toast('Item added: '+r.code);if(I._done)I._done(r);else I.render();}catch(e){toast(e.message,1);}
+  };
+};
+I.edit=function(id){
+  const r=(I.rows||[]).find(x=>x.id===id);if(!r)return;
+  K.modal('Edit Item · '+esc(r.code),`<div class="kf"><label class="hint">Item name *</label><input class="inp" id="i-name" value="${esc(r.name)}"></div>
+    <div class="kf"><label class="hint">Unit</label><input class="inp" id="i-unit" value="${esc(r.unit||'')}"></div><div class="hint">The code and category stay the same.</div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="i-ok">Save</button>`);
+  $('#i-ok').onclick=async()=>{try{await iapi.save({id,name:$('#i-name').value.trim(),unit:$('#i-unit').value.trim()});await I.load();K.close();toast('Saved');I.render();}catch(e){toast(e.message,1);}};
+};
+I.editCat=function(code,fromNew){
+  const k=code?I.cats.find(x=>x.code===code):null;
+  K.modal(k?'Edit Category':'New Category',`<div class="kf"><label class="hint">Code (2–6 letters, used in the item code) *</label><input class="inp" id="c-code" value="${esc(k?.code||'')}" ${k?'readonly':''} placeholder="e.g. VLV" style="text-transform:uppercase"></div>
+    <div class="kf"><label class="hint">Full name *</label><input class="inp" id="c-name" value="${esc(k?.name||'')}" placeholder="e.g. Valves"></div>
+    ${!k?`<div class="hint">Existing: ${I.cats.map(x=>esc(x.code)).join(', ')}</div>`:''}`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="c-ok">Save</button>`);
+  $('#c-ok').onclick=async()=>{const cd=$('#c-code').value.trim().toUpperCase(),nm=$('#c-name').value.trim();
+    if(!k&&I.cats.some(x=>x.code===cd))return toast('Category '+cd+' already exists',1);
+    try{await iapi.cat(cd,nm);await I.load();K.close();toast('Category saved: '+cd);if(fromNew)I.newItem(I._done);else I.render();}catch(e){toast(e.message,1);}};
+};
+// ----- dipakai di form PR -----
+I.datalist=()=>`<datalist id="d-itemlist">${(I.rows||[]).map(it=>`<option value="${esc(I.label(it))}">`).join('')}<option value="- — no code (discount / adjustment line)"></datalist>`;
+I.pickRow=function(k,val){
+  const it=D.f.doc.items[k];const v=String(val||'').trim();
+  if(v.startsWith('- ')||v==='-'){it.code='-';D.redraw();return;}
+  const code=v.split(' — ')[0].trim().toUpperCase();const x=I.byCode(code);
+  if(x){it.code=x.code;it.desc=x.name;if(x.unit)it.unit=x.unit;D.redraw();}
+  else{it.code=v;}
+};
+I.newForRow=function(k){
+  I._back=()=>D.openForm();
+  I.newItem(r=>{const it=D.f.doc.items[k];it.code=r.code;it.desc=r.name;it.unit=r.unit||it.unit;D.openForm();},{name:D.f.doc.items[k]?.desc||'',unit:D.f.doc.items[k]?.unit||''});
 };
 
 </script>

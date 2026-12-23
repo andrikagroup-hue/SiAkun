@@ -568,6 +568,62 @@ $FN['siakun_doc_delete'] = function (array $a) {
   });
 };
 
+// ----- Item List (Daftar Barang) -----
+function item_key(string $n): string { $n = ulower(trim(preg_replace('/\s+/u', ' ', $n))); return substr(hash('sha256', $n), 0, 64); }
+function item_row(array $r): array { return ['id' => $r['id'], 'code' => $r['code'], 'category' => $r['category'], 'seq' => (int)$r['seq'], 'name' => $r['name'], 'unit' => $r['unit'],
+  'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])]; }
+$FN['siakun_item_list'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null);
+  return ['categories' => array_map(fn($r) => ['code' => $r['code'], 'name' => $r['name']], q('SELECT code,name FROM siakun_item_categories ORDER BY code')->fetchAll()),
+          'items' => array_map('item_row', q('SELECT * FROM siakun_items ORDER BY category, seq')->fetchAll())];
+};
+$FN['siakun_item_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  $it = $a['p_item'] ?? []; if (!is_array($it)) $it = [];
+  $name = trim(preg_replace('/\s+/u', ' ', s(jtext($it['name'] ?? null) ?? '')));
+  $unit = trim(s(jtext($it['unit'] ?? null) ?? ''));
+  if ($name === '') throw new ApiError('Item name is required');
+  $id = nullif(trim(s(jtext($it['id'] ?? null) ?? '')));
+  return tx(function () use ($u, $it, $name, $unit, $id) {
+    $dup = one('SELECT id, code FROM siakun_items WHERE name_key=?', [item_key($name)]);
+    if ($dup && $dup['id'] !== $id) throw new ApiError('This item already exists: ' . $dup['code']);
+    if ($id !== null) {
+      if (!in_array($u['role'], ['Admin', 'Director'], true)) throw new ApiError('Access denied', 403);
+      $r = one('SELECT * FROM siakun_items WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Item not found');
+      q('UPDATE siakun_items SET name=?, name_key=?, unit=?, updated_by=?, updated_at=? WHERE id=?', [$name, item_key($name), $unit, $u['username'], now6(), $id]);
+      audit($u, 'item', 'Item updated', $r['code'] . ' ' . $name);
+      return item_row(one('SELECT * FROM siakun_items WHERE id=?', [$id]));
+    }
+    $cat = strtoupper(trim(s(jtext($it['category'] ?? null) ?? '')));
+    if (!one('SELECT 1 FROM siakun_item_categories WHERE code=?', [$cat])) throw new ApiError('Choose a category');
+    $seq = (int)val('SELECT COALESCE(MAX(seq),0)+1 FROM siakun_items WHERE category=? FOR UPDATE', [$cat]);
+    $code = 'AMS-' . $cat . '-' . str_pad((string)$seq, 3, '0', STR_PAD_LEFT);
+    $nid = uuid4();
+    q('INSERT INTO siakun_items(id,code,category,seq,name,name_key,unit,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [$nid, $code, $cat, $seq, $name, item_key($name), $unit, $u['username'], now6(), $u['username'], now6()]);
+    audit($u, 'item', 'Item created', $code . ' ' . $name);
+    return item_row(one('SELECT * FROM siakun_items WHERE id=?', [$nid]));
+  });
+};
+$FN['siakun_item_category_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  $code = strtoupper(trim(s($a['p_code'] ?? null))); $name = trim(s($a['p_name'] ?? null));
+  if (!preg_match('/^[A-Z]{2,6}$/', $code)) throw new ApiError('Category code must be 2–6 letters (e.g. VLV)');
+  if ($name === '') throw new ApiError('Category full name is required');
+  return tx(function () use ($u, $code, $name) {
+    $ex = one('SELECT code FROM siakun_item_categories WHERE code=?', [$code]);
+    if ($ex) {
+      if (!in_array($u['role'], ['Admin', 'Director'], true)) throw new ApiError('Category ' . $code . ' already exists');
+      q('UPDATE siakun_item_categories SET name=? WHERE code=?', [$name, $code]);
+      audit($u, 'item', 'Item category renamed', $code . ' = ' . $name);
+    } else {
+      q('INSERT INTO siakun_item_categories(code,name,created_by,created_at) VALUES(?,?,?,?)', [$code, $name, $u['username'], now6()]);
+      audit($u, 'item', 'Item category created', $code . ' = ' . $name);
+    }
+    return ['code' => $code, 'name' => $name];
+  });
+};
+
 // =====================================================================
 //  PINTU MASUK: POST /api.php  {"fn":"siakun_q_list","args":{...}}
 // =====================================================================
