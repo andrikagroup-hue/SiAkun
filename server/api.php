@@ -376,8 +376,8 @@ $FN['siakun_account_delete'] = function (array $a) {
 };
 
 // ----- PR / PO / DO (Data Entry) -----
-const DOC_TYPES = ['PR', 'PO', 'DO'];
-const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000];
+const DOC_TYPES = ['PR', 'PO', 'DO', 'CI'];
+const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000];
 function doc_number(string $t, string $ym, int $base, int $rev): string { return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : ''); }
 function row_d(array $r, bool $withSnap = false): array {
   $o = ['id' => $r['id'], 'doc_type' => $r['doc_type'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'ym' => $r['ym'],
@@ -445,7 +445,7 @@ $FN['siakun_doc_save'] = function (array $a) {
   $doc = $a['p_doc'] ?? []; if (!is_array($doc)) $doc = [];
   unset($doc['legacy'], $doc['source_tab']);
   $d = datev(jtext($doc['date'] ?? null));
-  if ($t !== 'DO' && $d === null) throw new ApiError('Date is required');
+  if ($t !== 'DO' && $t !== 'CI' && $d === null) throw new ApiError('Date is required');
   $cur = strtoupper(trim(s(jtext($doc['currency'] ?? null) ?? ''))) ?: 'IDR';
   $contact = null; $total = 0.0;
   if ($t === 'PR') {
@@ -468,6 +468,13 @@ $FN['siakun_doc_save'] = function (array $a) {
     $doc['pr_number'] = $pr['number']; $doc['pr_base'] = (int)$pr['base_no'];
     if (!is_array($doc['items'] ?? null) || !$doc['items']) throw new ApiError('Add at least one item');
     $tt = po_totals($doc); $total = $tt['total']; $doc['totals'] = $tt;
+  } elseif ($t === 'CI') {
+    // Commercial Invoice (lampiran DO, untuk bea cukai): bukan tagihan, tidak masuk piutang/jurnal/pajak
+    $cn = is_array($doc['consignee'] ?? null) ? $doc['consignee'] : [];
+    $party = trim(s(jtext($cn['company'] ?? null) ?? ''));
+    if ($party === '') throw new ApiError('Consignee company is required');
+    if (!is_array($doc['sections'] ?? null)) $doc['sections'] = [];
+    $total = ci_total($doc); $cur = 'IDR';
   } else {
     $dt = is_array($doc['deliver_to'] ?? null) ? $doc['deliver_to'] : [];
     $party = trim(s(jtext($dt['name'] ?? null) ?? ''));
@@ -476,6 +483,7 @@ $FN['siakun_doc_save'] = function (array $a) {
   }
   $id = $a['p_id'] ?? null; if ($id === '') $id = null;
   return tx(function () use ($u, $t, $doc, $d, $cur, $contact, $total, $party, $id) {
+    if ($id === null && $t === 'CI') throw new ApiError('Create the CI from its Delivery Order (Create CI)');
     if ($id === null) {
       $dd = $d ?? wib_today(); $y = (int)substr($dd, 0, 4); $ym = substr($dd, 0, 4) . substr($dd, 5, 2);
       q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
@@ -493,7 +501,8 @@ $FN['siakun_doc_save'] = function (array $a) {
     if ($r['doc_type'] !== $t) throw new ApiError('Wrong document type');
     if ($r['status'] !== 'Draft') throw new ApiError($r['number'] . ' is ' . $r['status'] . ' and locked. Create a revision to change it.');
     $ym = $r['ym'];
-    if ((int)$r['rev'] === 0 && $d !== null && substr($d, 0, 4) === (string)$r['year']) $ym = substr($d, 0, 4) . substr($d, 5, 2);
+    if ($t !== 'CI' && (int)$r['rev'] === 0 && $d !== null && substr($d, 0, 4) === (string)$r['year']) $ym = substr($d, 0, 4) . substr($d, 5, 2);
+    if ($t === 'CI') { $old = jdec($r['data']); foreach (['do_id', 'do_number'] as $k) $doc[$k] = $old[$k] ?? null; }
     q('UPDATE siakun_docs SET ym=?, number=?, doc_date=?, party=?, contact_id=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?',
       [$ym, doc_number($t, $ym, (int)$r['base_no'], (int)$r['rev']), $d, $party, $contact, $cur, $total, jenc($doc), $u['username'], now6(), $id]);
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$id]));
@@ -548,6 +557,73 @@ $FN['siakun_doc_revise'] = function (array $a) {
       [$nid, $o['doc_type'], $o['year'], $o['base_no'], $nr, $o['ym'], doc_number($o['doc_type'], $o['ym'], (int)$o['base_no'], $nr), $d, $o['party'], $o['contact_id'], 'Draft', $o['currency'], $o['total'], jenc($data), $u['username'], now6(), $u['username'], now6()]);
     q("UPDATE siakun_docs SET status='Revised', updated_by=?, updated_at=? WHERE id=?", [$u['username'], now6(), $o['id']]);
     audit($u, 'doc', $o['doc_type'] . ' revised', $o['number'] . ' -> Rev.' . $nr);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+  });
+};
+// ----- Commercial Invoice (CI) dari DO -----
+function ci_amount($it): ?float { if (!is_array($it)) return null; $v = jtext($it['unit_value'] ?? null); if ($v === null || trim((string)$v) === '') return null; return rnd((float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv($v)); }
+function ci_total(array $d): float { $t = 0.0; foreach (($d['sections'] ?? []) as $sec) foreach ((is_array($sec['items'] ?? null) ? $sec['items'] : []) as $it) { $a = ci_amount($it); if ($a !== null) $t += $a; } return rnd($t); }
+// Harga satuan (belum PPN) dari PO asal item: versi terakhir yang Signed
+function ci_po_price(array $it, array &$cache): array {
+  $pid = trim(s(jtext($it['po_id'] ?? null) ?? '')); $pi = (int)($it['po_item'] ?? 0);
+  if ($pid === '' && empty($it['po_base'])) return [null, 'No PO linked'];
+  $p = $pid !== '' ? one('SELECT year, base_no FROM siakun_docs WHERE id=? AND doc_type=\'PO\'', [$pid]) : null;
+  if (!$p) return [null, 'No PO linked'];
+  $k = $p['year'] . '-' . $p['base_no'];
+  if (!array_key_exists($k, $cache)) $cache[$k] = one("SELECT number, currency, data FROM siakun_docs WHERE doc_type='PO' AND year=? AND base_no=? AND status='Signed' ORDER BY rev DESC LIMIT 1", [$p['year'], $p['base_no']]);
+  $po = $cache[$k];
+  if (!$po) return [null, 'PO not signed yet'];
+  if (strtoupper((string)$po['currency']) !== 'IDR') return [null, 'PO in ' . $po['currency']];
+  $items = jdec($po['data'])['items'] ?? [];
+  if ($pi < 1 || !isset($items[$pi - 1])) return [null, 'PO item not matched (' . $po['number'] . ')'];
+  $pit = $items[$pi - 1]; $price = (float)numv(jtext($pit['price'] ?? 0) ?? 0);
+  // satuan harus sama (atau setara, mis. Length = Btg, Ea = Pcs) atau jumlahnya sama; kalau tidak, jangan ditebak
+  $grp = function ($u) { $u = strtolower(trim((string)$u)); foreach ([['length', 'btg', 'batang', 'lonjor'], ['ea', 'pcs', 'pc', 'unit', 'units', 'buah', 'bh'], ['m', 'meter', 'mtr']] as $g) if (in_array($u, $g, true)) return $g[0]; return $u; };
+  $dq = (float)numv(jtext($it['qty'] ?? 0) ?? 0); $pq = (float)numv(jtext($pit['qty'] ?? 0) ?? 0);
+  if ($grp($it['unit'] ?? '') !== $grp($pit['unit'] ?? '') && abs($dq - $pq) > 0.0001)
+    return [null, 'Unit differs from PO (' . preg_replace('/-AMS-\d{6}-/', '-', $po['number']) . ': ' . rtrim(rtrim(number_format($pq, 2, '.', ''), '0'), '.') . ' ' . ($pit['unit'] ?? '') . ' @ ' . number_format($price, 0, '.', ',') . ')'];
+  return [$price, null, $po['number']];
+}
+$FN['siakun_ci_create'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $do = doc_get_lock(s($a['p_do_id'] ?? null));
+    if ($do['doc_type'] !== 'DO') throw new ApiError('Not a Delivery Order');
+    if (in_array($do['status'], ['Cancelled', 'Revised'], true)) throw new ApiError($do['number'] . ' is ' . $do['status']);
+    $ex = one("SELECT number FROM siakun_docs WHERE doc_type='CI' AND year=? AND base_no=? ORDER BY rev DESC LIMIT 1", [$do['year'], $do['base_no']]);
+    if ($ex) throw new ApiError('This DO already has a CI: ' . $ex['number']);
+    $dd = jdec($do['data']); if (!is_array($dd)) $dd = [];
+    $dt = is_array($dd['deliver_to'] ?? null) ? $dd['deliver_to'] : []; $sh = is_array($dd['ship'] ?? null) ? $dd['ship'] : [];
+    $cache = []; $secs = [];
+    foreach (($dd['sections'] ?? []) as $sec) {
+      $items = [];
+      foreach ((is_array($sec['items'] ?? null) ? $sec['items'] : []) as $it) {
+        $row = ['no' => $it['no'] ?? '', 'desc' => $it['desc'] ?? '', 'qty' => $it['qty'] ?? '', 'unit' => $it['unit'] ?? '', 'remarks' => $it['remarks'] ?? '',
+          'po_id' => $it['po_id'] ?? '', 'po_number' => $it['po_number'] ?? '', 'po_item' => $it['po_item'] ?? null];
+        if (array_key_exists('ci_value', $it)) { $row['unit_value'] = (float)numv(jtext($it['ci_value']) ?? 0); $row['value_src'] = 'rule'; if (!empty($it['ci_remarks'])) $row['remarks'] = $it['ci_remarks']; }
+        else { $pr = ci_po_price($it, $cache); $row['unit_value'] = $pr[0]; if ($pr[0] === null) $row['flag'] = $pr[1]; else $row['value_src'] = $pr[2]; }
+        $items[] = $row;
+      }
+      $secs[] = ['title' => $sec['title'] ?? '', 'items' => $items];
+    }
+    $dest = trim(s(jtext($dd['dest_label'] ?? null) ?? '')); $proj = trim(s(jtext($dt['project'] ?? null) ?? ''));
+    $isBatam = stripos($dest . ' ' . ($dt['address'] ?? ''), 'batam') !== false;
+    $plNo = 'PL-AMS-' . $do['ym'] . '-' . $do['base_no'];
+    $doc = ['do_id' => $do['id'], 'do_number' => $do['number'], 'date' => '', 'print_mode' => 'lumpsum',
+      'shipper' => ['company' => 'PT ANDRIKA MITRA SOLUSI', 'address' => "Ruko Venice Arcade, Jl. Boulevard Graha Raya Blok JD No. 15, Pakujaya, Serpong Utara, Kota Tangerang Selatan, Banten 15324", 'npwp' => '1000 0000 0866 0147'],
+      'consignee' => ['company' => $dt['name'] ?? '', 'address' => str_replace("\n", ' ', (string)($dt['address'] ?? '')), 'npwp' => stripos((string)($dt['name'] ?? ''), 'ANDRIKA MITRA SOLUSI') !== false ? '1000 0000 0866 0147' : ''],
+      'details' => ['project' => $proj, 'terms' => 'No commercial value (no sale)'],
+      'shipment' => ['port_loading' => $isBatam ? 'Tanjung Priok, Jakarta' : '', 'destination' => $isBatam ? 'Batam (Free Trade Zone)' : $dest, 'vessel' => '', 'bl_no' => '', 'container_no' => $sh['container_no'] ?? ''],
+      'sections' => $secs,
+      'notes' => [
+        'Value for customs purposes only. No sale: transfer of the company\'s own goods from the PT Andrika Mitra Solusi office to its ' . ($dest !== '' ? $dest . ' ' : '') . 'warehouse' . ($proj !== '' ? ' for the ' . $proj : '') . '.',
+        'Values are PT Andrika Mitra Solusi purchase prices, excluding VAT. Currency: IDR.',
+        'Goods as per Delivery Order No. ' . $do['number'] . '. Weights and packages as per Packing List No. ' . $plNo . '.'],
+      'authorized_by' => ''];
+    $nid = uuid4(); $num = doc_number('CI', $do['ym'], (int)$do['base_no'], 0);
+    q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,NULL,?,NULL,?,?,?,NULL,?,NULL,?,?,?,?)',
+      [$nid, 'CI', $do['year'], $do['base_no'], $do['ym'], $num, $doc['consignee']['company'], 'Draft', 'IDR', ci_total($doc), jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+    audit($u, 'doc', 'CI created', $num . ' from ' . $do['number']);
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
   });
 };
