@@ -2167,11 +2167,14 @@ D.frameCss=`@page{size:A4;margin:0}html,body{margin:0;background:#cbd5e1}body{-w
 @media print{html,body{background:#fff}.apg{margin:0}}`;
 D.PAGER=String.raw`(function(){
 var MM=96/25.4,H=(297-${D.FRAME.top}-${D.FRAME.bottom})*MM,TOL=1.5,src=document.getElementById('src');
-function hasBox(td){var cs=getComputedStyle(td);
-  if(['Top','Right','Bottom','Left'].some(function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none';}))return true;
-  return cs.backgroundColor&&cs.backgroundColor!=='rgba(0, 0, 0, 0)'&&cs.backgroundColor!=='transparent';}
-function extent(el,o,acc){
-  el.querySelectorAll('td').forEach(function(td){if(hasBox(td))add(td.getBoundingClientRect());
+// Bagian kotak sel yang benar-benar terlihat (garis/isi berwarna). Garis kiri saja = hanya tepi kiri sel, dst.
+function visSpan(td){var cs=getComputedStyle(td),r=td.getBoundingClientRect();
+  var inv=function(c){return !c||/^(transparent|rgba\(\d+, \d+, \d+, 0\)|rgb\(255, 255, 255\)|rgba\(255, 255, 255, 1\))$/.test(c);};
+  var on=function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none'&&!inv(cs['border'+k+'Color']);};
+  if(!inv(cs.backgroundColor)||on('Top')||on('Bottom'))return [r.left,r.right];
+  var L=on('Left'),R=on('Right');if(L&&R)return [r.left,r.right];if(L)return [r.left,r.left+1];if(R)return [r.right-1,r.right];return null;}
+function extent(el,o,acc,boxOnly){
+  el.querySelectorAll('td').forEach(function(td){var v=visSpan(td);if(v)add({left:v[0],right:v[1],width:v[1]-v[0],height:1});if(boxOnly)return;
     var w=document.createTreeWalker(td,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode())){if(!n.nodeValue.trim())continue;var rg=document.createRange();rg.selectNodeContents(n);var rs=rg.getClientRects();for(var i=0;i<rs.length;i++)add(rs[i]);}
     td.querySelectorAll('img').forEach(function(im){add(im.getBoundingClientRect());});});
   function add(r){if(!r||(r.width<=0&&r.height<=0))return;acc.n++;acc.x0=Math.min(acc.x0,r.left-o.left);acc.x1=Math.max(acc.x1,r.right-o.left);}
@@ -2195,7 +2198,8 @@ function prepLegacy(){
   function empty(r){var a=extent(r,o,{n:0,x0:1e9,x1:-1e9});return a.n===0&&![].some.call(r.cells,function(c){return c.rowSpan>1;});}
   while(bd.rows.length&&empty(bd.rows[0]))bd.rows[0].remove();
   while(bd.rows.length&&empty(bd.rows[bd.rows.length-1]))bd.rows[bd.rows.length-1].remove();
-  var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;
+  // lebar isi diukur dari garis/kotak tabel (bukan teks), supaya teks yang meluber tidak mempersempit tabel
+  var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9},true);if(!a.n)a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;
   var W=(210-2*${D.FRAME.side})*MM,s=W/(a.x1-a.x0);
   w2.style.transform='translateX('+(-a.x0*s)+'px) scale('+s+')';
   // tandai: judul kolom, baris item, blok akhir (catatan/total/syarat/tanda tangan), baris yang tergabung (merge)
