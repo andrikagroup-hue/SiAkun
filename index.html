@@ -2108,8 +2108,8 @@ D.print=async function(id){
   let html;
   if(r.has_snapshot&&(r.doc_type!=='PR'||D.excelOrig)){D.excelOrig=false;try{const full=await dapi.get(id);html=full.snapshot;}catch(e){return toast(e.message,1);}
     const base=location.href.replace(/[^/]*$/,'');html=html.replace('<head>',`<head><base href="${base}">`);
-    if(r.doc_type!=='PR')html=D.reframe(html);
-    if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
+    if(r.doc_type!=='PR')html=D.reframe(html,r.status==='Cancelled'?'CANCELLED':'');
+    else if(r.status==='Cancelled')html=html.replace('</body>','<div style="position:fixed;top:40%;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(220,38,38,.18);transform:rotate(-24deg);pointer-events:none">CANCELLED</div></body>');}
   else html=D.printHtml(r);
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b><button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
@@ -2147,49 +2147,113 @@ table.g{border-collapse:collapse;width:100%;table-layout:fixed}table.g td{paddin
 .wm.can{color:rgba(220,38,38,.18)}
 @media screen{.hl,.hf{position:absolute}.wm{position:absolute;top:120mm}}
 @media print{html,body{background:#fff}.sheet{margin:0;min-height:0}}`;
-D.wrap=function(r,body,logo){
-  const base=location.href.replace(/[^/]*$/,'');
-  const wm=r.status==='Draft'?'<div class="wm">DRAFT</div>':r.status==='Cancelled'?'<div class="wm can">CANCELLED</div>':'';
-  return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>${D.pageCss}</style></head><body>
-  <div class="sheet"><img class="hl" src="${D.FRAME.logo}"><img class="hf" src="${D.FRAME.footer}">${wm}
-  <table class="pg"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table></div></body></html>`;
-};
-// Bingkai cetak standar AMS (sama dengan PR): kop logo kanan atas, bar footer full bleed, margin kiri-kanan 12 mm.
-// Dokumen lama hasil impor (PO/DO dari tab Excel) memakai isi tab Excel apa adanya; hanya kop, footer dan margin
-// yang diganti ke bingkai ini. Isinya diperbesar/diperkecil seragam supaya pas di area isi, jumlah halaman tetap.
-// Dokumen baru (PO, DO, nanti BTB, BAST, Invoice) memakai D.wrap supaya bingkainya sama.
+// ---------- Bingkai cetak standar AMS (dipakai PR, PO, DO, dan nanti BTB, BAST, Invoice) ----------
+// Tiap halaman A4: logo AMS kanan atas, bar footer full bleed, nomor halaman "Page x of y", isi di area
+// kiri-kanan 12 mm, atas 35 mm, bawah 27 mm. Isi yang panjang lanjut ke halaman berikutnya:
+//  - baris item tidak terpotong, judul kolom tabel diulang di halaman lanjutan,
+//  - blok total + syarat + tanda tangan (data-k="end") tidak dipisah halaman.
+// Dokumen lama hasil impor (PO/DO dari tab Excel) memakai isi tab Excel apa adanya; hanya bingkainya yang diganti.
 D.FRAME={logo:'assets/xl-logo.png',footer:'assets/xl-footer.png',top:35,bottom:27,side:12};
-D.reframe=function(html){
-  const F=D.FRAME;
-  const css=`<style>.pg>img.hl,.pg>img.hf{display:none!important}.pg>img.fl{position:absolute;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}.pg>img.ff{position:absolute;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}</style>`;
-  const js=`<script>(function(){
-  var MM=96/25.4,F=${JSON.stringify(F)};
-  function box(ct){
-    ct.style.transform='none';var o=ct.getBoundingClientRect(),x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-    function add(r){if(!r||r.width<=0&&r.height<=0)return;x0=Math.min(x0,r.left-o.left);y0=Math.min(y0,r.top-o.top);x1=Math.max(x1,r.right-o.left);y1=Math.max(y1,r.bottom-o.top);}
-    ct.querySelectorAll('td').forEach(function(td){
-      var cs=getComputedStyle(td);
-      var bd=['Top','Right','Bottom','Left'].some(function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none';});
-      var bg=cs.backgroundColor&&cs.backgroundColor!=='rgba(0, 0, 0, 0)'&&cs.backgroundColor!=='transparent';
-      if(bd||bg)add(td.getBoundingClientRect());
-      var w=document.createTreeWalker(td,NodeFilter.SHOW_TEXT),n;
-      while((n=w.nextNode())){if(!n.nodeValue.trim())continue;var rg=document.createRange();rg.selectNodeContents(n);var rs=rg.getClientRects();for(var i=0;i<rs.length;i++)add(rs[i]);}
-      td.querySelectorAll('img').forEach(function(im){add(im.getBoundingClientRect());});
-    });
-    return x1>x0?{x:x0,y:y0,w:x1-x0,h:y1-y0}:null;
-  }
-  function go(){
-    var pgs=[].slice.call(document.querySelectorAll('.pg')),W=(210-2*F.side)*MM,H=(297-F.top-F.bottom)*MM,s=1e9,bs=[];
-    pgs.forEach(function(pg){var ct=pg.querySelector('.ct');var b=ct&&box(ct);bs.push(b);if(b)s=Math.min(s,W/b.w,H/b.h);});
-    pgs.forEach(function(pg,i){var ct=pg.querySelector('.ct'),b=bs[i];if(!b)return;
-      ct.style.transform='scale('+s+')';ct.style.left=(F.side*MM+(W-b.w*s)/2-b.x*s)+'px';ct.style.top=(F.top*MM-b.y*s)+'px';
-      var l=document.createElement('img');l.className='fl';l.src=F.logo;pg.appendChild(l);
-      var f=document.createElement('img');f.className='ff';f.src=F.footer;pg.appendChild(f);});
-    document.documentElement.setAttribute('data-framed','1');
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
-})();<\/script>`;
-  return html.replace('</head>',css+'</head>').replace('</body>',js+'</body>');
+D.frameCss=`@page{size:A4;margin:0}html,body{margin:0;background:#cbd5e1}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.apg{width:210mm;height:297mm;position:relative;background:#fff;margin:10px auto;overflow:hidden;page-break-after:always;break-after:page;box-sizing:border-box}
+.apg:last-child{page-break-after:auto;break-after:auto}
+.apg>img.akl{position:absolute;top:0;right:8mm;width:28mm;height:28mm;object-fit:contain}
+.apg>img.akf{position:absolute;bottom:0;left:0;width:210mm;height:22.7mm;object-fit:fill}
+.apg>.apn{position:absolute;right:12mm;bottom:23.4mm;font:7pt Arial,Helvetica,sans-serif;color:#555}
+.apg>.acb{position:absolute;left:12mm;top:35mm;width:186mm;height:235mm;overflow:hidden}
+.apg>.awm{position:absolute;top:120mm;left:0;right:0;text-align:center;font:800 90px Arial;color:rgba(100,116,139,.15);transform:rotate(-24deg);pointer-events:none}
+.apg>.awm.can{color:rgba(220,38,38,.18)}
+#src{position:absolute;left:-10000px;top:0;width:186mm}
+@media print{html,body{background:#fff}.apg{margin:0}}`;
+D.PAGER=String.raw`(function(){
+var MM=96/25.4,H=(297-${D.FRAME.top}-${D.FRAME.bottom})*MM,TOL=1.5,src=document.getElementById('src');
+function hasBox(td){var cs=getComputedStyle(td);
+  if(['Top','Right','Bottom','Left'].some(function(k){return parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none';}))return true;
+  return cs.backgroundColor&&cs.backgroundColor!=='rgba(0, 0, 0, 0)'&&cs.backgroundColor!=='transparent';}
+function extent(el,o,acc){
+  el.querySelectorAll('td').forEach(function(td){if(hasBox(td))add(td.getBoundingClientRect());
+    var w=document.createTreeWalker(td,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode())){if(!n.nodeValue.trim())continue;var rg=document.createRange();rg.selectNodeContents(n);var rs=rg.getClientRects();for(var i=0;i<rs.length;i++)add(rs[i]);}
+    td.querySelectorAll('img').forEach(function(im){add(im.getBoundingClientRect());});});
+  function add(r){if(!r||(r.width<=0&&r.height<=0))return;acc.n++;acc.x0=Math.min(acc.x0,r.left-o.left);acc.x1=Math.max(acc.x1,r.right-o.left);}
+  return acc;}
+// Dokumen lama: gabungkan halaman-halaman tab Excel jadi satu tabel, buang judul yang diulang, skalakan ke lebar area isi
+function prepLegacy(){
+  var pgs=[].slice.call(document.querySelectorAll('.pg'));if(!pgs.length)return;
+  var tabs=pgs.map(function(p){return p.querySelector('.ct table');});
+  var t0=tabs[0],seen={},rows=[].slice.call(t0.rows);
+  rows.forEach(function(r){if(r.textContent.trim())seen[r.outerHTML]=1;});
+  for(var k=1;k<tabs.length;k++){var rs=[].slice.call(tabs[k].rows),j=0;while(j<rs.length&&rs[j].textContent.trim()&&seen[rs[j].outerHTML])j++;rows=rows.concat(rs.slice(j));}
+  var tb=document.createElement('table');tb.setAttribute('data-split','');tb.style.width=t0.style.width;
+  var cg=t0.querySelector('colgroup');if(cg)tb.appendChild(cg.cloneNode(true));
+  var bd=document.createElement('tbody');tb.appendChild(bd);rows.forEach(function(r){bd.appendChild(r);});
+  var w1=document.createElement('div');w1.className='fl';
+  var w2=document.createElement('div');w2.className='fl';w2.style.width=t0.style.width;w2.style.transformOrigin='0 0';
+  w2.appendChild(tb);w1.appendChild(w2);src.appendChild(w1);
+  pgs.forEach(function(p){p.remove();});
+  // buang baris kosong di awal/akhir (tanpa teks/garis), lalu ukur lebar isi
+  var o=w2.getBoundingClientRect();
+  function empty(r){var a=extent(r,o,{n:0,x0:1e9,x1:-1e9});return a.n===0&&![].some.call(r.cells,function(c){return c.rowSpan>1;});}
+  while(bd.rows.length&&empty(bd.rows[0]))bd.rows[0].remove();
+  while(bd.rows.length&&empty(bd.rows[bd.rows.length-1]))bd.rows[bd.rows.length-1].remove();
+  var a=extent(tb,o,{n:0,x0:1e9,x1:-1e9});if(!a.n)return;
+  var W=(210-2*${D.FRAME.side})*MM,s=W/(a.x1-a.x0);
+  w2.style.transform='translateX('+(-a.x0*s)+'px) scale('+s+')';
+  // tandai: judul kolom, baris item, blok akhir (catatan/total/syarat/tanda tangan), baris yang tergabung (merge)
+  var R=[].slice.call(bd.rows),tx=R.map(function(r){return r.textContent.replace(/\s+/g,' ');});
+  var hi=-1,ei=-1;
+  for(var i=0;i<R.length;i++)if(/description/i.test(tx[i])&&/qty/i.test(tx[i])){hi=i;break;}
+  R.forEach(function(r,i){[].forEach.call(r.cells,function(c){for(var j=1;j<c.rowSpan&&i+j<R.length;j++)R[i+j].setAttribute('data-glue','');});});
+  if(hi>=0){R[hi].setAttribute('data-h','');var q=hi+1;while(q<R.length&&R[q].hasAttribute('data-glue')){R[q].setAttribute('data-h','');q++;}
+    for(i=q+1;i<R.length;i++)if(/(^|\s)(notes?|catatan)\s*:?|sub\s*total/i.test(tx[i])){ei=i;break;}
+    for(i=q;i<(ei<0?R.length:ei);i++)R[i].setAttribute('data-i','');
+    if(ei>=0)for(i=ei;i<R.length;i++)R[i].setAttribute('data-k','end');}
+}
+if(document.body.hasAttribute('data-legacy'))prepLegacy();
+var U=[],HD=new Map();
+function collect(el){[].forEach.call(el.children,function(c){
+  if(c.hasAttribute('data-split')){[].forEach.call(c.querySelectorAll('tr'),function(tr){if(tr.closest('table')!==c)return;var u={el:tr,tbl:c};U.push(u);if(tr.hasAttribute('data-h')){if(!HD.has(c))HD.set(c,[]);HD.get(c).push(u);}});}
+  else if(c.classList.contains('fl'))collect(c);
+  else if(!/^(STYLE|SCRIPT)$/.test(c.tagName))U.push({el:c});});}
+collect(src);
+U.forEach(function(u){u.ch=chain(u);});
+U.forEach(function(u){var r=u.el.getBoundingClientRect(),cs=getComputedStyle(u.el);
+  u.h=r.height+(u.tbl?0:(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0));
+  u.k=u.el.getAttribute('data-k');u.hd=u.el.hasAttribute('data-h');u.it=u.el.hasAttribute('data-i');u.glue=u.el.hasAttribute('data-glue');
+  if(u.tbl&&u.tm==null){var ts=getComputedStyle(u.tbl);u.tm=(parseFloat(ts.marginTop)||0)+(parseFloat(ts.marginBottom)||0);}});
+var G=[];U.forEach(function(u,i){var p=U[i-1];
+  if(p&&((u.k&&u.k===p.k)||u.glue||(p.hd&&!u.hd&&u.tbl===p.tbl)||(u.hd&&p.hd)))G[G.length-1].push(u);else G.push([u]);});
+var P=[],cur,used;
+function newPage(){var pg=document.createElement('div');pg.className='apg';var cb=document.createElement('div');cb.className='acb';pg.appendChild(cb);document.body.appendChild(pg);
+  cur={pg:pg,cb:cb,cl:new Map()};P.push(cur);used=0;}
+function chain(u){var a=[],p=u.el.parentNode;while(p&&p!==src){a.unshift(p);p=p.parentNode;}return a;}
+function extra(u,seen){var t=u.tbl;if(!t||cur.cl.has(t)||seen.has(t))return 0;seen.add(t);var s=getComputedStyle(t);return (parseFloat(s.marginTop)||0)+(parseFloat(s.marginBottom)||0);}
+function need(g){var seen=new Set();return g.reduce(function(s,u){return s+u.h+extra(u,seen);},0);}
+function host(u){var par=cur.cb;u.ch.forEach(function(a){var c=cur.cl.get(a);
+  if(!c){c=a.cloneNode(false);if(a.tagName==='TABLE'){var cg=a.querySelector(':scope>colgroup');if(cg)c.appendChild(cg.cloneNode(true));used+=extra({tbl:a},new Set());}par.appendChild(c);cur.cl.set(a,c);}par=c;});return par;}
+function put(u,clone){var h=host(u);h.appendChild(clone?u.el.cloneNode(true):u.el);used+=u.h;}
+function repeatHdr(u){if(u&&u.it&&u.tbl&&HD.has(u.tbl))HD.get(u.tbl).forEach(function(hu){put(hu,true);});}
+function fresh(u){newPage();repeatHdr(u);}
+newPage();
+G.forEach(function(g){var n=need(g);
+  if(used>0&&used+n>H+TOL){fresh(g[0]);n=need(g);}
+  if(used+n<=H+TOL)g.forEach(function(u){put(u);});
+  else g.forEach(function(u){var m=need([u]);if(used>0&&used+m>H+TOL)fresh(u);put(u);});});
+var wm=document.body.getAttribute('data-wm')||'',N=P.length;
+P.forEach(function(p,i){var pg=p.pg;
+  var l=document.createElement('img');l.className='akl';l.src='${D.FRAME.logo}';pg.appendChild(l);
+  var f=document.createElement('img');f.className='akf';f.src='${D.FRAME.footer}';pg.appendChild(f);
+  var pn=document.createElement('div');pn.className='apn';pn.textContent='Page '+(i+1)+' of '+N;pg.appendChild(pn);
+  if(wm){var w=document.createElement('div');w.className='awm'+(wm==='CANCELLED'?' can':'');w.textContent=wm;pg.appendChild(w);}});
+src.remove();document.documentElement.setAttribute('data-framed',String(N));
+})();`;
+D.wrap=function(r,body){
+  const base=location.href.replace(/[^/]*$/,'');
+  const wm=r.status==='Draft'?'DRAFT':r.status==='Cancelled'?'CANCELLED':'';
+  return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>${D.pageCss}${D.frameCss}</style></head><body data-wm="${wm}">
+  <div id="src">${body}</div><script>${D.PAGER}<\/script></body></html>`;
+};
+D.reframe=function(html,wm){
+  return html.replace('</head>',`<style>${D.frameCss}</style></head>`).replace('<body>',`<body data-legacy data-wm="${wm||''}">`).replace('</body>',`<div id="src"></div><script>${D.PAGER}<\/script></body>`);
 };
 const nlb=s=>esc(s).replace(/\n/g,'<br>');
 D.printHtml=function(r){
@@ -2203,13 +2267,13 @@ D.poBody=function(r,d){
   const cur=r.currency||'IDR',T=D.poTotals(d),s=d.supplier||{},dec=cur==='IDR'?0:2;
   const m=v=>dn(v)?dfmt(v,dec):'-';
   const its=(d.items||[]).map((it,k)=>{const amt=dn(it.qty)*dn(it.price);
-    return`<tr><td class="bx c m">${k+1}.</td><td class="bx c m" colspan="3">${nlb(it.desc)}${(it.details||[]).filter(Boolean).map(x=>`<br>${esc(x)}`).join('')}</td><td class="bx c m">${esc(it.qty)} ${esc(it.unit||'')}</td><td class="bx c m">${m(it.price)}</td><td class="bx c m">${m(amt)}</td><td class="bx c m">${m(it.disc)}</td><td class="bx c m">${m(amt-dn(it.disc))}</td></tr>`;}).join('');
+    return`<tr data-i><td class="bx c m">${k+1}.</td><td class="bx c m" colspan="3">${nlb(it.desc)}${(it.details||[]).filter(Boolean).map(x=>`<br>${esc(x)}`).join('')}</td><td class="bx c m">${esc(it.qty)} ${esc(it.unit||'')}</td><td class="bx c m">${m(it.price)}</td><td class="bx c m">${m(amt)}</td><td class="bx c m">${m(it.disc)}</td><td class="bx c m">${m(amt-dn(it.disc))}</td></tr>`;}).join('');
   const vatRow=(d.vat_mode||'dpp12')==='dpp12'?`<tr><td class="r" colspan="2">DPP Nilai Lain (11/12)</td><td class="r bx">${dfmt(T.dpp,dec)}</td></tr><tr><td class="r" colspan="2">VAT 12%</td><td class="r bx">${dfmt(T.vat,dec)}</td></tr>`
     :d.vat_mode==='vat11'?`<tr><td class="r" colspan="2">VAT 11%</td><td class="r bx">${dfmt(T.vat,dec)}</td></tr>`:`<tr><td class="r" colspan="2">VAT</td><td class="r bx">-</td></tr>`;
   const extra=String(d.extra_terms||'').split('\n').filter(x=>x.trim());
   const terms=PO_TERMS.map(x=>x.t===''?'<br>':`<div${x.red?' style="color:#e00000"':''}>${x.b?`<b>${esc(x.t)}</b>`:esc(x.t)}${x.after?esc(x.after):''}</div>`).join('');
   const L=(l,v)=>`<tr><td style="width:17%">${l}</td><td style="width:3%">:</td><td>${v}</td></tr>`;
-  return`<table class="g bx" style="font-size:8pt">
+  return`<table class="g bx" data-split style="font-size:8pt">
   <colgroup><col style="width:5%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:11%"><col style="width:12%"><col style="width:12%"><col style="width:15%"></colgroup>
   <tr><td colspan="9" class="c b bb" style="font-size:16pt;padding:16pt 0;line-height:1.15">PT ANDRIKA MITRA SOLUSI<br>PURCHASE ORDER</td></tr>
   <tr><td colspan="5"></td><td colspan="4"><table class="g"><tr><td style="width:38%"></td><td style="width:25%">Currency</td><td style="width:4%">:</td><td>${esc(r.currency||'IDR')}</td></tr></table></td></tr>
@@ -2220,17 +2284,17 @@ D.poBody=function(r,d){
   <tr><td colspan="9" class="bb"><table class="g"><tr><td style="width:17%">To</td><td style="width:3%">:</td><td></td></tr>
     <tr><td colspan="3" class="b">${esc(s.name||r.party)}</td></tr><tr><td colspan="3" style="width:60%">${nlb(s.address||'')}</td></tr></table></td></tr>
   <tr><td colspan="9" class="bb"><table class="g">${L('Attn',esc(s.attn||'-'))}${L('Phone',esc(s.phone||'-'))}${L('NPWP',esc(s.npwp||'-'))}${L('Email',s.email?`<u style="color:#1155cc">${esc(s.email)}</u>`:'-')}</table></td></tr>
-  <tr class="b c"><td class="bx m">No.</td><td class="bx m" colspan="3">Description</td><td class="bx m">Qty</td><td class="bx m">Unit Price</td><td class="bx m">Amount</td><td class="bx m">Disc. Amount</td><td class="bx m">Total Amount</td></tr>
+  <tr class="b c" data-h><td class="bx m">No.</td><td class="bx m" colspan="3">Description</td><td class="bx m">Qty</td><td class="bx m">Unit Price</td><td class="bx m">Amount</td><td class="bx m">Disc. Amount</td><td class="bx m">Total Amount</td></tr>
   ${its}
-  <tr><td colspan="5" class="br"><table class="g">${L('Notes',nlb(d.notes||''))}<tr><td colspan="3" style="height:6pt"></td></tr>${L('Deliver to',nlb(d.deliver_to||''))}</table></td>
+  <tr data-k="end"><td colspan="5" class="br"><table class="g">${L('Notes',nlb(d.notes||''))}<tr><td colspan="3" style="height:6pt"></td></tr>${L('Deliver to',nlb(d.deliver_to||''))}</table></td>
     <td colspan="4"><table class="g"><colgroup><col style="width:30%"><col style="width:35%"><col style="width:35%"></colgroup>
       <tr><td class="r" colspan="2">Sub Total</td><td class="r bx">${dfmt(T.sub,dec)}</td></tr>
       <tr><td class="r" colspan="2">Discount</td><td class="r bx">${T.disc?dfmt(T.disc,dec):'-'}</td></tr>
       <tr><td class="r" colspan="2">Sub Total After Disc.</td><td class="r bx">${dfmt(T.net,dec)}</td></tr>
       ${vatRow}
       <tr><td class="r b" colspan="2">Total (${esc(cur)})</td><td class="r b bx">${dfmt(T.total,dec)}</td></tr></table></td></tr>
-  <tr><td colspan="9" class="bt bb"><table class="g"><tr><td style="width:17%">Amount in words</td><td style="width:3%">:</td><td class="i" style="width:40%">${esc(D.words(T.total,cur))}</td><td></td></tr></table></td></tr>
-  <tr><td colspan="5" class="br" style="padding-bottom:8pt"><table class="g">${L('Term of Payment',nlb(d.top||''))}</table>
+  <tr data-k="end"><td colspan="9" class="bt bb"><table class="g"><tr><td style="width:17%">Amount in words</td><td style="width:3%">:</td><td class="i" style="width:40%">${esc(D.words(T.total,cur))}</td><td></td></tr></table></td></tr>
+  <tr data-k="end"><td colspan="5" class="br" style="padding-bottom:8pt"><table class="g">${L('Term of Payment',nlb(d.top||''))}</table>
       ${extra.map(x=>`<div style="margin-top:6pt">${esc(x)}</div>`).join('')}
       ${d.warranty?`<div style="margin-top:6pt"><b>Warranty:</b> ${esc(d.warranty)}</div>`:''}
       <div style="margin-top:8pt">${terms}</div></td>
@@ -2238,7 +2302,7 @@ D.poBody=function(r,d){
       <tr><td style="width:30%">Invoice to</td><td style="width:4%">:</td><td>ANDRIKA MITRA SOLUSI</td></tr><tr><td colspan="3" style="height:6pt"></td></tr>
       <tr><td>NPWP</td><td>:</td><td>1000 0000 0866 0147</td></tr></table>
       <table class="g" style="position:absolute;bottom:2pt;left:0"><tr><td style="width:30%">Attn</td><td style="width:4%">:</td><td>Finance</td></tr></table></td></tr>
-  <tr class="c"><td colspan="3" class="bx" style="height:60pt;vertical-align:top">Approved By<div style="margin-top:44pt">Andri</div></td>
+  <tr class="c" data-k="end"><td colspan="3" class="bx" style="height:60pt;vertical-align:top">Approved By<div style="margin-top:44pt">Andri</div></td>
     <td colspan="3" class="bx" style="vertical-align:top">Acknowledge By<div style="margin-top:44pt">${esc(d.sign?.ack||'Ratu')}</div></td>
     <td colspan="3" class="bx" style="vertical-align:top">Applied By<div style="margin-top:44pt">${esc(d.sign?.applied||'')}</div></td></tr>
   </table>`;
@@ -2252,7 +2316,7 @@ D.prBody=function(r,d){
   const its=(d.items||[]).map((it,k)=>{const tot=itTot(it),st=it.strike?';text-decoration:line-through':'';
     const rem=leg?String(it.note||''):[it.supplier,it.note].filter(x=>String(x||'').trim()).join('\n');
     const ls=String(it.last_stock??'').trim();
-    return`<tr style="${st}"><td class="bx c m">${k+1}</td><td class="bx c m">${esc(it.code||'')}</td><td class="bx m">${nlb(it.desc)}</td><td class="bx c m">${esc(it.qty)}</td><td class="bx c m">${esc(ls)}</td><td class="bx r m">${dn(it.price)?dfmt(it.price,dec):''}</td><td class="bx c m">${esc(it.unit||'')}</td><td class="bx r m">${tot?dfmt(tot,dec):''}</td><td class="bx c m">${nlb(it.project||'')}</td><td class="bx m" style="font-size:6.5pt">${nlb(rem)}</td></tr>`;}).join('');
+    return`<tr data-i style="${st}"><td class="bx c m">${k+1}</td><td class="bx c m">${esc(it.code||'')}</td><td class="bx m">${nlb(it.desc)}</td><td class="bx c m">${esc(it.qty)}</td><td class="bx c m">${esc(ls)}</td><td class="bx r m">${dn(it.price)?dfmt(it.price,dec):''}</td><td class="bx c m">${esc(it.unit||'')}</td><td class="bx r m">${tot?dfmt(tot,dec):''}</td><td class="bx c m">${nlb(it.project||'')}</td><td class="bx m" style="font-size:6.5pt">${nlb(rem)}</td></tr>`;}).join('');
   const total=leg?dn(d.total):D.prTotal(d);
   const L=(l,v,u)=>`<tr><td style="width:16%">${l}</td><td style="width:2%">:</td><td style="width:22%"${u?' class="bb"':''}>${v}</td><td></td></tr>`;
   const dd=/^\d{4}-\d\d-\d\d$/.test(d.date||'')?esc(fmtDateLong(d.date)).replace(', ',',<br>'):nlb(d.date||'');
@@ -2262,14 +2326,14 @@ D.prBody=function(r,d){
   ${L('Target Date',nlb(d.target_date||''),1)}
   <tr><td>User</td><td>:</td><td class="bb">${esc(d.user||'')}</td><td><table class="g"><tr><td style="width:62%"></td><td style="width:12%">Currency</td><td>: ${esc(cur)}</td></tr></table></td></tr>
   ${L('Approved Date',r.signed_date?esc(fmtDateLong(r.signed_date)).replace(', ',',<br>'):esc(d.approved_date||''),1)}${d.purpose?L('Purpose',d.purpose==='sale'?'For Sale / Project':'Internal Use',1):''}</table>
-  <table class="g" style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:4%"><col style="width:9%"><col style="width:15%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:5%"><col style="width:11%"><col style="width:9%"><col style="width:25%"></colgroup>
-  <tr class="c"><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Last Stock</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Remarks</td></tr>
+  <table class="g" data-split style="margin-top:12pt;font-size:8pt"><colgroup><col style="width:4%"><col style="width:9%"><col style="width:15%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:5%"><col style="width:11%"><col style="width:9%"><col style="width:25%"></colgroup>
+  <tr class="c" data-h><td class="bx m" style="height:24pt">No</td><td class="bx m">Code</td><td class="bx m">Description</td><td class="bx m">PR Qty</td><td class="bx m">Last Stock</td><td class="bx m">Price</td><td class="bx m">Unit</td><td class="bx m">Total Price</td><td class="bx m">Project</td><td class="bx m">Remarks</td></tr>
   ${its}
-  <tr><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(total,dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td><td class="bx"></td></tr>
-  <tr><td colspan="10" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}${d.purpose==='sale'&&dn(d.selling_value)>0?`${d.description?'<br>':''}Selling value to customer: ${esc(cur)} ${esc(dfmt(d.selling_value,dec))} (excl. VAT)${d.sales_ref?' – '+esc(d.sales_ref):''}`:''}</td></tr></table></td></tr>
-  <tr><td colspan="10" style="height:12pt" class="bl br"></td></tr>
-  <tr class="c"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="3" class="bx">Approved by:</td></tr>
-  <tr class="c"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
+  <tr data-k="end"><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx"></td><td class="bx b r" style="border-right:0">TOTAL</td><td class="bx b r" style="border-left:0">${dfmt(total,dec)}</td><td class="bx i" style="font-size:6.5pt">${esc(d.total_note||'')}</td><td class="bx"></td></tr>
+  <tr data-k="end"><td colspan="10" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}${d.purpose==='sale'&&dn(d.selling_value)>0?`${d.description?'<br>':''}Selling value to customer: ${esc(cur)} ${esc(dfmt(d.selling_value,dec))} (excl. VAT)${d.sales_ref?' – '+esc(d.sales_ref):''}`:''}</td></tr></table></td></tr>
+  <tr data-k="end"><td colspan="10" style="height:12pt" class="bl br"></td></tr>
+  <tr class="c" data-k="end"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="3" class="bx">Approved by:</td></tr>
+  <tr class="c" data-k="end"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
 };
 // DO — meniru tab DO-1002 (Excel)
 D.doBody=function(r,d){
@@ -2278,11 +2342,11 @@ D.doBody=function(r,d){
   const L=(l,v)=>`<div>${l}: ${v||dots}</div>`;
   const addr=String(dt.address||'').split('\n');
   let rows='';
-  (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
-    (s.items||[]).forEach(it=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
+  (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr data-i><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
+    (s.items||[]).forEach(it=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr data-i><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
   const sb=(t1,n1,c1,t2,n2,c2)=>`<tr><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6;width:50%">${t1}</td><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6">${t2}</td></tr>
     <tr><td style="height:46pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n1||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c1||'')}</div></td><td style="vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n2||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c2||'')}</div></td></tr>`;
-  return`<div style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt">
+  return`<div class="fl" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt">
   <div style="font-size:16pt;font-weight:700;color:${NAVY};margin-top:4pt">DELIVERY ORDER</div>
   <div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>
   <div style="margin-top:3pt">No. ${esc(r.number)}${d.date?' &nbsp;·&nbsp; Date: '+esc(fmtDate(d.date)):''}</div>
@@ -2292,12 +2356,12 @@ D.doBody=function(r,d){
     ${dt.project?`<div>Project &nbsp;&nbsp;&nbsp;: ${esc(dt.project)}</div>`:''}${dt.receiver?`<div>Receiver &nbsp;: ${esc(dt.receiver)}</div>`:''}${dt.phone?`<div>Phone &nbsp;&nbsp;&nbsp;&nbsp;: ${esc(dt.phone)}</div>`:''}</td>
   <td style="line-height:1.7">${L('Delivery Date',sh.delivery_date?fmtDate(sh.delivery_date):'')}${sh.po_no?L('PO No.',esc(sh.po_no)):''}${sh.ship_from?L('Ship From',esc(sh.ship_from)):''}${sh.forwarder?L('Forwarder',esc(sh.forwarder)):''}${sh.route?L('Route',esc(sh.route)):''}
     ${L('Container No.',esc(sh.container_no||''))}${L('Pick-up Vehicle Plate No.',esc(sh.plate_no||''))}${L('Pick-up Driver Name',esc(sh.driver||''))}${L('Total Packages',esc(sh.total_packages||''))}</td></tr></table>
-  <table class="g" style="margin-top:12pt;font-size:7.5pt"><colgroup><col style="width:6%"><col style="width:52%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:16%"></colgroup>
-  <thead><tr>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
+  <table class="g" data-split style="margin-top:12pt;font-size:7.5pt"><colgroup><col style="width:6%"><col style="width:52%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:16%"></colgroup>
+  <thead><tr data-h>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
   <tbody>${rows}</tbody></table>
-  ${(d.notes||[]).filter(Boolean).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(Boolean).map(n=>`<div style="margin-top:3pt">${esc(n)}</div>`).join('')}`:''}
+  <div data-k="end">${(d.notes||[]).filter(Boolean).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(Boolean).map(n=>`<div style="margin-top:3pt">${esc(n)}</div>`).join('')}`:''}
   <table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co)}</table>
-  <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${esc(d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.')}</div></div>`;
+  <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${esc(d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.')}</div></div></div>`;
 };
 
 // ---------- Form (buat / edit) ----------
