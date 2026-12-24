@@ -566,6 +566,7 @@ function pc_ensure(): void {
   pc_fix_v3();
   pc_fix_v4();
   pc_fix_v5();
+  pc_post_tr1();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
@@ -625,6 +626,20 @@ function pc_fix_v5(): void {
     }
     setting_put('pc_fix_v5', jenc(['result' => $res, 'at' => now6()]));
     q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Petty cash account corrected', implode('; ', $res), now6()]);
+  });
+}
+// Sekali jalan (24 Des 2026, permintaan Ratu): Post transfer pembukaan TR.12.0001 yang sudah disimpan sebagai Draft lewat form.
+function pc_post_tr1(): void {
+  if (setting_get('pc_post_tr1') !== null || db()->inTransaction()) return;
+  tx(function () {
+    $r = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no=? FOR UPDATE", [pc_base('tr', 12, 1)]);
+    if (!$r) return;
+    if ($r['status'] === 'Draft' && $r['number'] === 'TR.12.0001' && $r['doc_date'] === '2026-12-01') {
+      $d = dget($r); $d['journal'] = pc_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $r['created_by'];
+      q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), 'system', now6(), $r['id']]);
+      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['doc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Petty cash voucher posted', $r['number'] . ' (one-time, requested by Ratu)', now6()]);
+    }
+    setting_put('pc_post_tr1', jenc(['status_before' => $r['status'], 'at' => now6()]));
   });
 }
 // arah: out = Cash Out (CR), in = Cash In (DB), tr = Cash Transfer antar akun kas (TR)
