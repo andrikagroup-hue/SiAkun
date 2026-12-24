@@ -1017,13 +1017,24 @@ P.saved=function(r){const i=(D.rows||[]).findIndex(x=>x.id===r.id);if(i>=0)D.row
   D.load().then(()=>{if(PAGE==='kas'&&!Q.editing&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''))C.render();}).catch(e=>toast('Could not refresh: '+e.message,1));};
 P.form=async function(id,dir){try{await P.ready(id);}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};if(d.dir==='tr')return P.tform(id);
   P.pf={id:r?.id||'',dir:r?d.dir:dir,cash_account:d.cash_account||'1-11100',date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
+  P.pf.lines.forEach(l=>{const x=l.std_id&&(P.std||[]).find(t=>t.id===l.std_id);if(x&&x.account!==l.account)P.setAcc(l,l.account);});
   K.modal((r?'Edit ':'New ')+(P.pf.dir==='in'?'Cash In':'Cash Out')+(r?' · '+esc(r.number):''),`<div id="pf-b"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="P.save()">Save as Draft</button>`);P.draw();};
 P.tot=()=>P.pf.lines.reduce((s,l)=>s+(+String(l.amount).replace(/,/g,'')||0),0);
 // pilihan Standard Transaction sesuai arah voucher, yang paling sering dipakai di atas
 P.stdFor=dir=>(P.std||[]).filter(x=>x.active&&(x.dir==='both'||x.dir===dir)).sort((a,b)=>b.used-a.used||a.name.localeCompare(b.name));
 P.pickStd=function(i,v){const l=P.pf.lines[i],x=P.stdFor(P.pf.dir).find(t=>t.name.toLowerCase()===String(v).trim().toLowerCase());
-  if(x){if(l.std_id!==x.id){l.std_id=x.id;l.desc=x.name;l.account=x.account;}}else{l.std_id='';l.desc=v;}P.draw();};
+  if(x){if(l.std_id!==x.id){l.std_id=x.id;l.desc=x.name;l.account=x.account;}l.byAcc=false;}else{l.std_id='';l.desc=v;if(!String(v).trim())l.byAcc=false;}P.draw();};
+// Pilih CoA -> Transaction ikut CoA: satu pilihan = terisi otomatis, lebih dari satu = pilih dari transaksi CoA itu saja, tidak ada = kosong.
+// byAcc = CoA dipilih duluan dan Transaction belum dipilih (daftar dibatasi ke CoA itu)
+P.stdOf=(dir,acc)=>acc?P.stdFor(dir).filter(x=>x.account===acc):[];
+P.setAcc=function(l,acc){l.account=acc;const cur=l.std_id&&(P.std||[]).find(t=>t.id===l.std_id);if(cur&&cur.account===acc)return;
+  const o=P.stdOf(P.pf.dir,acc),x=o.length===1?o[0]:null;l.std_id=x?x.id:'';l.desc=x?x.name:'';l.byAcc=!!acc&&!x;};
+P.pickAcc=function(i,acc){P.setAcc(P.pf.lines[i],acc);P.draw();};
+P.stdCell=function(l,i){const o=l.byAcc&&!l.std_id?P.stdOf(P.pf.dir,l.account):[];
+  return`<input class="inp" list="${o.length?'pf-std-'+i:'pf-std'}" value="${esc(l.desc||'')}" placeholder="Type to search…" onchange="P.pickStd(${i},this.value)" style="${l.std_id?'':'border-color:#f59e0b'}">`+
+   (o.length?`<datalist id="pf-std-${i}">${o.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist><div class="hint" style="color:#b45309">Choose one for this account:</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">${o.map(x=>`<button type="button" class="btn btn-sm" onclick="P.pickStd(${i},this.textContent)">${esc(x.name)}</button>`).join('')}</div>`
+    :l.std_id?'':`<div class="hint" style="color:#b45309">${l.byAcc?'No Standard Transaction for this account':'Choose from the list'}</div>`);};
 P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts();const bsi=f.dir==='in'&&f.lines.some(l=>l.account==='1-11200');const sl=P.stdFor(f.dir);
   const cn=P.cashName(f.cash_account)+' ('+f.cash_account+')';
   el.innerHTML=`<div class="grid g3">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.date)}" onchange="P.pf.date=this.value">`)}
@@ -1031,8 +1042,8 @@ P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts
    ${D.fl(P.partyLabel(f.dir)+' * (from Contacts or type)',`<input class="inp" list="pf-ct" value="${esc(f.party)}" oninput="P.pf.party=this.value;P.pf.contact_id=((K.rows||[]).find(c=>c.name===this.value)||{}).id||''"><datalist id="pf-ct">${(K.rows||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`)}</div>
   <datalist id="pf-std">${sl.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
   <table class="dmini"><thead><tr><th style="width:27%">Transaction *</th><th style="width:27%">Account (CoA)</th><th>Notes</th><th class="r" style="width:120px">Amount (IDR)</th><th style="width:34px"></th></tr></thead><tbody>
-  ${f.lines.map((l,i)=>`<tr><td><input class="inp" list="pf-std" value="${esc(l.desc||'')}" placeholder="Type to search…" onchange="P.pickStd(${i},this.value)" style="${l.std_id?'':'border-color:#f59e0b'}">${l.std_id?'':'<div class="hint" style="color:#b45309">Choose from the list</div>'}</td>
-   <td><select class="inp" onchange="P.pf.lines[${i}].account=this.value;P.draw()"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select></td>
+  ${f.lines.map((l,i)=>`<tr><td>${P.stdCell(l,i)}</td>
+   <td><select class="inp" onchange="P.pickAcc(${i},this.value)"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select></td>
    <td><input class="inp" value="${esc(l.note||'')}" oninput="P.pf.lines[${i}].note=this.value" placeholder="e.g. 10 sheets, TDT meeting"></td>
    <td><input class="inp r" value="${esc(l.amount)}" oninput="P.pf.lines[${i}].amount=this.value.replace(/[^0-9.]/g,'');$('#pf-t').textContent='IDR '+dfmt(P.tot());$('#pf-w').textContent=D.words(P.tot(),'IDR')"></td>
    <td>${f.lines.length>1?`<button class="btn btn-sm" onclick="P.pf.lines.splice(${i},1);P.draw()"><i data-g3="close" data-s="14"></i></button>`:''}</td></tr>`).join('')}</tbody>
