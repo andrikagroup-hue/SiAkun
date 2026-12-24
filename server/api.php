@@ -111,7 +111,7 @@ function user_menus(array $u): ?array {
 }
 function can_menu(array $u, string $menu): bool { $m = user_menus($u); return $m === null || in_array($menu, $m, true); }
 function need_menu(array $u, string $menu): void { if (!can_menu($u, $menu)) throw new ApiError('You do not have access to this menu', 403); }
-function doc_menu(string $t): string { return $t === 'CI' ? 'do' : (in_array($t, ['PRF', 'BPV'], true) ? 'kas' : strtolower($t)); }
+function doc_menu(string $t): string { return $t === 'CI' ? 'do' : (in_array($t, ['PRF', 'BPV', 'PCV'], true) ? 'kas' : strtolower($t)); }
 
 // ---------- nomor quotation ----------
 function roman(int $m): ?string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][$m - 1] ?? null; }
@@ -214,7 +214,7 @@ $FN['siakun_google_link'] = function (array $a) {
 // =====================================================================
 const ACC_AP = '2-11100';   // Accounts Payable – Trade (Hutang Usaha)
 const ACC_ADV = '1-14100';  // Advances to Suppliers (Uang Muka Pembelian)
-const CB_TYPES = ['PRF', 'BPV'];
+const CB_TYPES = ['PRF', 'BPV', 'PCV'];
 const FX_CURS = ['EUR', 'USD', 'SGD'];
 const PRF_DOCS = ['invoice' => 'Invoice', 'tax2' => 'Tax Invoice (2 copies)', 'do' => 'Delivery Order', 'btb' => 'BTB (Goods Receipt)', 'po_copy' => 'PO copy'];
 function ensure_cb_schema(): void {
@@ -502,7 +502,7 @@ $FN['siakun_file_put'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
   return tx(function () use ($a, $u) {
     $r = doc_get_lock(s($a['p_doc_id'] ?? ''));
-    if ($r['doc_type'] !== 'BPV' || $r['status'] === 'Reversed') throw new ApiError('Upload is only for an active Bank Payment Voucher');
+    if (!in_array($r['doc_type'], ['BPV', 'PCV'], true) || in_array($r['status'], ['Reversed', 'Void'], true)) throw new ApiError('Upload is only for an active payment voucher');
     $name = trim(basename(s($a['p_name'] ?? 'file'))) ?: 'file'; $mime = s($a['p_mime'] ?? '');
     if (!preg_match('#^(image/(png|jpeg|webp)|application/pdf)$#', $mime)) throw new ApiError('Only PDF, JPG, PNG or WEBP files');
     $bin = base64_decode(s($a['p_data'] ?? ''), true); if ($bin === false || $bin === '') throw new ApiError('Empty file');
@@ -521,6 +521,130 @@ $FN['siakun_file_get'] = function (array $a) {
   if (!$f) throw new ApiError('File not found');
   need_menu($u, doc_menu($f['doc_type']));
   return ['name' => $f['name'], 'mime' => $f['mime'], 'data' => base64_encode($f['data'])];
+};
+
+// =====================================================================
+//  PETTY CASH (Kas Kecil 1-11100) — voucher CASH IN/OUT pengganti form tulis tangan.
+//  Nomor: Cash Out = CR.MM.NNNN, Cash In = DB.MM.NNNN, urut ulang tiap bulan; tahun disimpan (year) supaya tidak bentrok.
+//  Disimpan di siakun_docs doc_type 'PCV'. base_no = arah(0=out,1=in)*1000000 + bulan*10000 + urut  → unik per tahun.
+// =====================================================================
+const ACC_PETTY = '1-11100';
+const ACC_BSI = '1-11200';
+const PC_KINDS = [['CR', 'Petty Cash Out', 'CR.{MM}.{N4}', 1, 'Per bulan', 'Petty cash voucher (Cash Out), issued by SiAkun', 0, 0, 1],
+                  ['DB', 'Petty Cash In', 'DB.{MM}.{N4}', 1, 'Per bulan', 'Petty cash voucher (Cash In), issued by SiAkun', 0, 0, 1]];
+function pc_ensure(): void {
+  static $done = false; if ($done) return; $done = true;
+  foreach (PC_KINDS as $k) if (!one('SELECT code FROM siakun_reg_kinds WHERE code=?', [$k[0]]))
+    q('INSERT IGNORE INTO siakun_reg_kinds VALUES(?,?,?,?,?,?,?,?,?,?)', [$k[0], $k[1], $k[2], $k[3], $k[4], $k[5], $k[6], $k[7], $k[8], (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_kinds')]);
+}
+function pc_code(string $dir): string { return $dir === 'in' ? 'DB' : 'CR'; }
+function pc_number(string $dir, int $m, int $n): string { return pc_code($dir) . '.' . sprintf('%02d', $m) . '.' . sprintf('%04d', $n); }
+function pc_base(string $dir, int $m, int $n): int { return ($dir === 'in' ? 1000000 : 0) + $m * 10000 + $n; }
+// nomor berikutnya untuk arah+tahun+bulan (aman: kunci baris counter + UNIQUE di register)
+function pc_next(string $dir, int $y, int $m, bool $lock = false): int {
+  $cn = 'PC' . pc_code($dir) . sprintf('%02d', $m);
+  if ($lock) { q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,0)', [$cn, $y]); }
+  $last = (int)(val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?' . ($lock ? ' FOR UPDATE' : ''), [$cn, $y]) ?? 0);
+  $lo = $m * 10000; $rmax = (int)(val('SELECT MAX(seq) FROM siakun_doc_register WHERE kind=? AND year=? AND seq BETWEEN ? AND ?', [pc_code($dir), $y, $lo, $lo + 9999]) ?? $lo) - $lo;
+  return max($last, $rmax, 0) + 1;
+}
+function pc_lines(array $lines, string $dir): array {
+  $out = [];
+  foreach ($lines as $i => $l) {
+    $desc = trim(s($l['desc'] ?? '')); $code = s($l['account'] ?? ''); $amt = round((float)numv(s($l['amount'] ?? '0')));
+    if ($desc === '' && $code === '' && $amt == 0) continue;
+    if ($desc === '') throw new ApiError('Line ' . ($i + 1) . ': description is required');
+    $ac = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]);
+    if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active']) throw new ApiError('Line ' . ($i + 1) . ': choose an active detail account');
+    if ($ac['code'] === ACC_PETTY) throw new ApiError('Line ' . ($i + 1) . ': the petty cash account itself cannot be used on a line');
+    if ($amt <= 0) throw new ApiError('Line ' . ($i + 1) . ': amount must be more than 0');
+    $out[] = ['desc' => $desc, 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => $amt];
+  }
+  if (!$out) throw new ApiError('Add at least one line');
+  return $out;
+}
+function pc_journal(array $d): array {
+  $pc = acct(ACC_PETTY); $j = []; $tot = array_sum(array_column($d['lines'], 'amount'));
+  if ($d['dir'] === 'in') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => 'Cash in from ' . $d['party'], 'debit' => $tot, 'credit' => 0];
+  foreach ($d['lines'] as $l) $j[] = ['date' => $d['date'], 'account' => $l['account'], 'account_name' => $l['account_name'], 'memo' => $l['desc'], 'debit' => $d['dir'] === 'out' ? $l['amount'] : 0, 'credit' => $d['dir'] === 'in' ? $l['amount'] : 0];
+  if ($d['dir'] === 'out') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => 'Paid to ' . $d['party'], 'debit' => 0, 'credit' => $tot];
+  return $j;
+}
+$FN['siakun_pc_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); pc_ensure();
+  $p = $a['p_pc'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $id = s($p['id'] ?? ''); $old = $id !== '' ? doc_get_lock($id) : null;
+    if ($old && ($old['doc_type'] !== 'PCV' || $old['status'] !== 'Draft')) throw new ApiError('Only a Draft voucher can be edited');
+    $od = $old ? dget($old) : [];
+    $dir = $old ? $od['dir'] : (s($p['dir'] ?? '') === 'in' ? 'in' : 'out');
+    $d = datev(s($p['date'] ?? '')); if (!$d) throw new ApiError('Date is required');
+    if ($old && substr($d, 0, 7) !== substr($old['doc_date'], 0, 7)) throw new ApiError('The month cannot be changed after the number is issued (' . $old['number'] . '). Void this voucher and make a new one.');
+    $party = trim(s($p['party'] ?? '')); if ($party === '') throw new ApiError(($dir === 'in' ? 'Receipt From' : 'Paid To') . ' is required');
+    $lines = pc_lines(is_array($p['lines'] ?? null) ? $p['lines'] : [], $dir);
+    $bsi = $dir === 'in' && in_array(ACC_BSI, array_column($lines, 'account'), true);
+    $doc = ['dir' => $dir, 'date' => $d, 'party' => $party, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'lines' => $lines, 'note' => trim(s($p['note'] ?? '')),
+      'bsi_withdrawal' => $bsi, 'bsi_ref' => $bsi ? trim(s($p['bsi_ref'] ?? '')) : '', 'files' => $od['files'] ?? [], 'prepared_by' => 'Ratu', 'approved_by' => 'Andri'];
+    $doc['journal'] = pc_journal($doc);
+    $tot = (float)array_sum(array_column($lines, 'amount'));
+    if (!$old) {
+      $y = (int)substr($d, 0, 4); $m = (int)substr($d, 5, 2);
+      $n = pc_next($dir, $y, $m, true);
+      q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, 'PC' . pc_code($dir) . sprintf('%02d', $m), $y]);
+      $num = pc_number($dir, $m, $n); $nid = uuid4();
+      q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,?,?,\'Draft\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
+        [$nid, $y, pc_base($dir, $m, $n), $y . sprintf('%02d', $m), $num, $d, $party, $doc['contact_id'], $tot, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+      reg_issue(pc_code($dir), $y, $m * 10000 + $n, $num, $d, $party, implode('; ', array_column($lines, 'desc')), 'docs', $nid, $u['username']);
+      audit($u, 'doc', 'Petty cash voucher created', $num);
+    } else {
+      $nid = $old['id'];
+      q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$d, $party, $doc['contact_id'], $tot, jenc($doc), $u['username'], now6(), $nid]);
+      audit($u, 'doc', 'Petty cash voucher updated', $old['number']);
+    }
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+  });
+};
+$FN['siakun_pc_post'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'PCV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft voucher can be posted');
+    $d = dget($r); $d['lines'] = pc_lines($d['lines'], $d['dir']); $d['journal'] = pc_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
+    q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Petty cash voucher posted', $r['number'] . ' IDR ' . number_format((float)$r['total'], 0, '.', ','));
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Batal: Draft → Void (tetap tercatat, tidak dihitung). Posted → Reversal (jurnal balik), juga tidak dihitung.
+$FN['siakun_pc_void'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'PCV' || !in_array($r['status'], ['Draft', 'Posted'], true)) throw new ApiError('This voucher cannot be cancelled');
+    $reason = trim(s($a['p_reason'] ?? '')); if ($reason === '') throw new ApiError('Reason is required');
+    $d = dget($r); $rd = datev(s($a['p_date'] ?? '')) ?? wib_today();
+    if ($r['status'] === 'Posted') {
+      $d['reversal'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason,
+        'journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Reversal of ' . $r['number'] . ' — ' . $reason, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
+      $st = 'Reversed';
+    } else { $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason]; $st = 'Void'; }
+    q('UPDATE siakun_docs SET status=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$st, jenc($d), $u['username'], now6(), $r['id']]);
+    q("UPDATE siakun_doc_register SET status='Batal', note=TRIM(CONCAT(note, IF(note='', '', ' | '), ?)), updated_at=? WHERE ref_id=?", [($st === 'Void' ? 'VOID' : 'Reversed') . ': ' . $reason, now6(), $r['id']]);
+    audit($u, 'doc', 'Petty cash voucher ' . strtolower($st), $r['number'] . ' — ' . $reason);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Saldo awal kas kecil (diisi Admin) + catatan per bulan
+$FN['siakun_pc_settings'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  if (isset($a['p_opening']) || isset($a['p_notes'])) {
+    if (!in_array($u['role'], ['Admin', 'Director'], true)) throw new ApiError('Only Admin or Director can change this', 403);
+    if (isset($a['p_opening'])) { $o = $a['p_opening']; $d = datev(s($o['date'] ?? '')); if (!$d) throw new ApiError('Opening date is required');
+      setting_put('pc_opening', jenc(['date' => $d, 'amount' => round((float)numv(s($o['amount'] ?? '0')), 2), 'by' => $u['username'], 'at' => now6()])); audit($u, 'settings', 'Petty cash opening balance', $d . ' IDR ' . s($o['amount'] ?? '')); }
+    if (isset($a['p_notes'])) { $ym = s($a['p_ym'] ?? ''); if (!preg_match('/^\d{4}-\d{2}$/', $ym)) throw new ApiError('Invalid month'); setting_put('pc_notes_' . $ym, trim(s($a['p_notes']))); }
+  }
+  $notes = []; foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_notes\\_%'")->fetchAll() as $r) $notes[substr($r['key'], 9)] = $r['value'];
+  return ['opening' => jdec(setting_get('pc_opening') ?? 'null'), 'notes' => $notes];
 };
 
 // =====================================================================
@@ -568,7 +692,7 @@ function roman_m(int $m): string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'V
 // Sama dengan rumus Excel kolom NOMOR DOKUMEN
 function reg_format(string $pat, int $n, string $code, string $date, ?int $mpo): string {
   $y = (int)substr($date, 0, 4); $m = (int)substr($date, 5, 2);
-  return strtr($pat, ['{N3}' => str_pad((string)$n, 3, '0', STR_PAD_LEFT), '{N}' => (string)$n, '{S}' => $code, '{R}' => roman_m($m), '{YM}' => $y . sprintf('%02d', $m), '{YYMM}' => substr((string)$y, 2) . sprintf('%02d', $m), '{Y}' => (string)$y, '{MPO}' => $mpo === null ? '{MPO}' : sprintf('%02d', (int)$mpo)]);
+  return strtr($pat, ['{N3}' => str_pad((string)$n, 3, '0', STR_PAD_LEFT), '{N}' => (string)$n, '{S}' => $code, '{R}' => roman_m($m), '{YM}' => $y . sprintf('%02d', $m), '{YYMM}' => substr((string)$y, 2) . sprintf('%02d', $m), '{Y}' => (string)$y, '{MM}' => sprintf('%02d', $m), '{N4}' => str_pad((string)$n, 4, '0', STR_PAD_LEFT), '{MPO}' => $mpo === null ? '{MPO}' : sprintf('%02d', (int)$mpo)]);
 }
 // Sama dengan rumus Excel kolom NAMA FILE
 function reg_file(string $no, string $party, string $pic): string { return str_replace('/', '-', $no) . ($party !== '' ? '_' . $party : '') . ($pic !== '' ? ' (' . $pic . ')' : ''); }
@@ -608,7 +732,7 @@ function reg_live(array $r): array {
   } else {
     $base = one('SELECT doc_type,year,base_no FROM siakun_docs WHERE id=?', [$r['ref_id']]); if (!$base) return $r;
     $d = one('SELECT * FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['doc_type'], $base['year'], $base['base_no']]);
-    $st = $d['status']; $r['status'] = $st === 'Draft' ? 'Draft' : (in_array($st, ['Cancelled', 'Reversed'], true) ? 'Batal' : (in_array($st, ['Returned'], true) ? 'Terkirim' : 'Selesai'));
+    $st = $d['status']; $r['status'] = $st === 'Draft' ? 'Draft' : (in_array($st, ['Cancelled', 'Reversed', 'Void'], true) ? 'Batal' : (in_array($st, ['Returned'], true) ? 'Terkirim' : 'Selesai'));
     $r['live_no'] = $d['number']; $r['live_status'] = $st;
   }
   return $r;
@@ -628,11 +752,15 @@ function reg_row_out(array $r): array {
     'dup_legacy' => (bool)$r['dup_legacy'], 'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])];
 }
 $FN['siakun_reg_list'] = function (array $a) {
-  require_session($a['p_session_token'] ?? null); ensure_reg_schema();
+  require_session($a['p_session_token'] ?? null); ensure_reg_schema(); pc_ensure();
   $kinds = q('SELECT * FROM siakun_reg_kinds ORDER BY sort, name')->fetchAll(); $y = (int)substr(wib_today(), 0, 4);
   $sum = [];
   foreach ($kinds as $k) {
     $last = one('SELECT doc_no FROM siakun_doc_register WHERE kind=? AND year=? ORDER BY seq DESC, legacy_row DESC LIMIT 1', [$k['code'], $y]);
+    if (in_array($k['code'], ['CR', 'DB'], true)) { $mm = (int)substr(wib_today(), 5, 2); $nn = pc_next($k['code'] === 'DB' ? 'in' : 'out', $y, $mm);
+      $sum[] = ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'start_no' => (int)$k['start_no'], 'reset' => $k['reset_rule'], 'note' => $k['note'], 'uses_code' => false, 'needs_mpo' => false, 'native' => true,
+        'count' => (int)val('SELECT COUNT(*) FROM siakun_doc_register WHERE kind=? AND year=?', [$k['code'], $y]), 'last_no' => $last['doc_no'] ?? null, 'next_seq' => $mm * 10000 + $nn, 'next_no' => pc_number($k['code'] === 'DB' ? 'in' : 'out', $mm, $nn)];
+      continue; }
     $n = reg_next($k, $y);
     $sum[] = ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'start_no' => (int)$k['start_no'], 'reset' => $k['reset_rule'], 'note' => $k['note'], 'uses_code' => (bool)$k['uses_code'], 'needs_mpo' => (bool)$k['needs_mpo'], 'native' => (bool)$k['native'],
       'count' => (int)val('SELECT COUNT(*) FROM siakun_doc_register WHERE kind=? AND year=?', [$k['code'], $y]), 'last_no' => $last['doc_no'] ?? null, 'next_seq' => $n,
@@ -1081,8 +1209,8 @@ $FN['siakun_account_delete'] = function (array $a) {
 };
 
 // ----- PR / PO / DO (Data Entry) -----
-const DOC_TYPES = ['PR', 'PO', 'DO', 'CI', 'PRF', 'BPV'];
-const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000, 'PRF' => 1000, 'BPV' => 1000];
+const DOC_TYPES = ['PR', 'PO', 'DO', 'CI', 'PRF', 'BPV', 'PCV'];
+const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000, 'PRF' => 1000, 'BPV' => 1000, 'PCV' => 0];
 function doc_number(string $t, string $ym, int $base, int $rev): string { return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : ''); }
 function row_d(array $r, bool $withSnap = false): array {
   $o = ['id' => $r['id'], 'doc_type' => $r['doc_type'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'ym' => $r['ym'],
@@ -1467,7 +1595,7 @@ $FN['siakun_item_category_save'] = function (array $a) {
 function menu_gate(string $fn, array $a): void {
   static $fixed = ['siakun_contact_save' => 'kontak', 'siakun_contact_delete' => 'kontak', 'siakun_account_save' => 'coa', 'siakun_account_delete' => 'coa',
     'siakun_item_save' => 'items', 'siakun_item_category_save' => 'items'];
-  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : (preg_match('/^siakun_(prf|bpv|file)_/', $fn) ? 'kas' : null));
+  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : (preg_match('/^siakun_(prf|bpv|pc|file)_/', $fn) ? 'kas' : null));
   $isDoc = in_array($fn, ['siakun_doc_save', 'siakun_doc_next_number', 'siakun_doc_revise', 'siakun_doc_delete', 'siakun_doc_set_status', 'siakun_doc_set_signed_date', 'siakun_doc_set_fx', 'siakun_ci_create'], true);
   if ($menu === null && !$isDoc) return;
   $tok = $a['p_session_token'] ?? null; if ($tok === null) return; // fungsi sendiri yang menolak
