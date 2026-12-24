@@ -809,6 +809,7 @@ P.all=()=>D.of('PCV');
 P.counted=r=>r.status==='Posted';
 P.dirLabel=r=>r.data?.dir==='in'?'Cash In':'Cash Out';
 P.badge=r=>r.status==='Void'?'<span class="badge cbst-Reversed">VOID</span>':`<span class="badge cbst-${r.status}">${esc(r.status)}</span>`;
+P.tags=r=>(r.data?.imported?' <span class="badge" title="Imported from the petty cash journal (Excel)">Imported</span>':'')+(r.data?.dup_legacy?' <span class="badge" style="background:#fee2e2;color:#991b1b" title="The same Ref. No is used on another date in the old records">Duplicate (legacy)</span>':'');
 P.pettyAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&a.code!=='1-11100');
 P.load=async function(){await C.load();P.set=await papi.settings();if(!P.ym)P.ym=today().slice(0,7);};
 P.months=()=>{const s=new Set(P.all().map(r=>String(r.doc_date).slice(0,7)));s.add(today().slice(0,7));return[...s].sort().reverse();};
@@ -831,7 +832,7 @@ P.html=function(){const ym=P.ym||today().slice(0,7),op=P.opening(ym),adm=isAdmDi
    <div class="ks on"><b>${dfmt(op.amount+din-dout)}</b><span>Balance</span></div></div>
   <div class="card kcard">${list.length?`<table class="list ulist"><thead><tr><th>Ref. No</th><th>Date</th><th>Type</th><th>Receipt From / Paid To</th><th>Description</th><th style="text-align:right!important">Amount (IDR)</th><th>Status</th></tr></thead><tbody>
   ${list.map(r=>`<tr style="cursor:pointer${['Void','Reversed'].includes(r.status)?';opacity:.55':''}" onclick="P.view('${r.id}')"><td><b>${esc(r.number)}</b></td><td>${esc(fmtDate(r.doc_date))}</td><td>${P.dirLabel(r)}${r.data?.bsi_withdrawal?' <span class="badge" title="Cash withdrawal from Bank BSI — match with the BSI statement">BSI withdrawal</span>':''}</td>
-    <td>${esc(r.party)}</td><td class="hint">${esc((r.data?.lines||[]).map(l=>l.desc).join('; '))}</td><td class="r amt">${r.data?.dir==='in'?'':'('}${dfmt(r.total)}${r.data?.dir==='in'?'':')'}</td><td>${P.badge(r)}</td></tr>`).join('')}</tbody></table>`
+    <td>${esc(r.party)}</td><td class="hint">${esc((r.data?.lines||[]).map(l=>l.desc).join('; '))}</td><td class="r amt">${r.data?.dir==='in'?'':'('}${dfmt(r.total)}${r.data?.dir==='in'?'':')'}</td><td>${P.badge(r)}${P.tags(r)}</td></tr>`).join('')}</tbody></table>`
   :'<div class="empty hint" style="padding:30px;text-align:center">No petty cash vouchers this month.</div>'}</div>`;};
 P.openingDlg=function(){const o=P.set?.opening||{};
   K.modal('Petty cash opening balance',`<div class="hint" style="margin-bottom:10px">Cash on hand in petty cash (1-11100) on the start date. Vouchers before this date are not counted.</div>
@@ -864,12 +865,12 @@ P.save=async function(){const f=P.pf,b=$('#pf-ok');b.disabled=true;
 // ---------- view ----------
 P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdmDir();const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
-  K.modal(esc(r.number)+' · '+P.dirLabel(r),`<div style="margin-bottom:10px">${P.badge(r)} ${d.bsi_withdrawal?'<span class="badge">BSI withdrawal</span>':''}</div>
+  K.modal(esc(r.number)+' · '+P.dirLabel(r),`<div style="margin-bottom:10px">${P.badge(r)}${P.tags(r)} ${d.bsi_withdrawal?'<span class="badge">BSI withdrawal</span>':''}</div>
     ${ln('Date',esc(fmtDate(d.date)))}${ln(d.dir==='in'?'Receipt From':'Paid To',esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
     ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${ln('Note',esc(d.note||''))}
     ${ln('Receipts / notes',(files||'<span class="ne">none yet</span>')+(['Void','Reversed'].includes(r.status)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="P.upload('${id}',this.files)"></label>`))}
     ${d.void?ln('VOID',esc(fmtDate(d.void.date))+' · '+esc(d.void.by)+' — '+esc(d.void.reason)):''}${d.reversal?ln('Reversed',esc(fmtDate(d.reversal.date))+' · '+esc(d.reversal.by)+' — '+esc(d.reversal.reason)):''}
-    <table class="dmini" style="margin-top:10px"><thead><tr><th>Description</th><th>Account</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${(d.lines||[]).map(l=>`<tr><td>${esc(l.desc)}</td><td class="hint">${esc(l.account)} ${esc(l.account_name)}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('')}</tbody></table>
+    <table class="dmini" style="margin-top:10px"><thead><tr><th>Description</th><th>Account</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${(d.lines||[]).map(l=>`<tr><td>${esc(l.desc)}${l.note?`<div class="hint">${esc(l.note)}</div>`:''}</td><td class="hint">${esc(l.account)} ${esc(l.account_name)}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('')}</tbody></table>
     ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal'):''}`,
     `${adm&&r.status==='Draft'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Void</button>`:''}${adm&&r.status==='Posted'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Reversal</button>`:''}<div style="flex:1"></div>
      <button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();P.form('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="P.post('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();P.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};

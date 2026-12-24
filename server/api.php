@@ -565,9 +565,9 @@ function pc_lines(array $lines, string $dir): array {
 }
 function pc_journal(array $d): array {
   $pc = acct(ACC_PETTY); $j = []; $tot = array_sum(array_column($d['lines'], 'amount'));
-  if ($d['dir'] === 'in') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => 'Cash in from ' . $d['party'], 'debit' => $tot, 'credit' => 0];
+  if ($d['dir'] === 'in') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => $d['party'] !== '' ? 'Cash in from ' . $d['party'] : 'Petty cash in', 'debit' => $tot, 'credit' => 0];
   foreach ($d['lines'] as $l) $j[] = ['date' => $d['date'], 'account' => $l['account'], 'account_name' => $l['account_name'], 'memo' => $l['desc'], 'debit' => $d['dir'] === 'out' ? $l['amount'] : 0, 'credit' => $d['dir'] === 'in' ? $l['amount'] : 0];
-  if ($d['dir'] === 'out') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => 'Paid to ' . $d['party'], 'debit' => 0, 'credit' => $tot];
+  if ($d['dir'] === 'out') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => $d['party'] !== '' ? 'Paid to ' . $d['party'] : 'Petty cash out', 'debit' => 0, 'credit' => $tot];
   return $j;
 }
 $FN['siakun_pc_save'] = function (array $a) {
@@ -646,6 +646,69 @@ $FN['siakun_pc_settings'] = function (array $a) {
   $notes = []; foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_notes\\_%'")->fetchAll() as $r) $notes[substr($r['key'], 9)] = $r['value'];
   return ['opening' => jdec(setting_get('pc_opening') ?? 'null'), 'notes' => $notes];
 };
+
+// Import riwayat kas kecil (sekali, Admin). Data dikirim dari luar repo (tidak ada data bisnis di GitHub).
+// Ref asli disimpan apa adanya; Ref sama di tanggal berbeda = voucher terpisah bertanda "Duplicate (legacy)".
+// Ref kosong ('-') diberi nomor standar CR/DB.MM.NNNN dari Document Register (lanjut setelah urut tertinggi bulan itu).
+// Saldo awal dinolkan (riwayat mulai dari 0). Kode akun yang tidak ada di CoA = import dibatalkan + daftar kodenya.
+// CATATAN untuk import Jurnal Bank nanti: baris Jurnal Bank yang DEBIT 1-11100 dan sudah ada sebagai Cash In bertanda
+// bsi_withdrawal di Petty Cash harus DILEWATI (jangan dicatat dua kali).
+$FN['siakun_pc_import'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin']); pc_ensure(); ensure_reg_schema();
+  $vs = $a['p_vouchers'] ?? null; if (!is_array($vs) || !$vs) throw new ApiError('No data');
+  $dry = !empty($a['p_dry']);
+  if ((int)val("SELECT COUNT(*) FROM siakun_docs WHERE doc_type='PCV' AND data LIKE '%\"imported\":true%'") > 0) throw new ApiError('Petty cash history has already been imported');
+  // 1) cek kode akun
+  $missing = [];
+  foreach ($vs as $v) foreach (($v['lines'] ?? []) as $l) { $c = s($l['account'] ?? ''); $ac = one('SELECT kind,active FROM siakun_accounts WHERE code=?', [$c]);
+    if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active']) $missing[$c] = true; }
+  if ($missing) throw new ApiError('Account codes not found in the SiAkun CoA (nothing imported): ' . implode(', ', array_keys($missing)));
+  usort($vs, fn($x, $y) => strcmp(s($x['date'] ?? ''), s($y['date'] ?? '')) ?: ((int)($x['row'] ?? 0) <=> (int)($y['row'] ?? 0)));
+  return tx(function () use ($vs, $u, $dry) {
+    $sum = ['vouchers' => 0, 'lines' => 0, 'debit' => 0.0, 'credit' => 0.0, 'duplicates' => [], 'new_numbers' => [], 'shared_seq' => [], 'months' => []];
+    $pend = [];
+    foreach ($vs as $v) {
+      $dir = s($v['dir'] ?? '') === 'in' ? 'in' : 'out'; $d = datev(s($v['date'] ?? '')); if (!$d) throw new ApiError('Invalid date (row ' . ($v['row'] ?? '?') . ')');
+      $ref = trim(s($v['ref'] ?? '')); if ($ref === '-') $ref = '';
+      $lines = []; foreach ($v['lines'] as $l) { $ac = acct(s($l['account'])); $amt = round((float)$l['amount'], 2);
+        if ($ac['code'] === ACC_PETTY || $amt <= 0) throw new ApiError('Invalid line (row ' . ($l['row'] ?? '?') . ')');
+        $lines[] = ['desc' => trim(s($l['desc'] ?? '')), 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => $amt, 'note' => trim(s($l['note'] ?? '')), 'src_row' => (int)($l['row'] ?? 0)]; }
+      $v2 = ['dir' => $dir, 'date' => $d, 'ref' => $ref, 'lines' => $lines, 'dup' => !empty($v['dup'])];
+      if ($ref === '') { $pend[] = $v2; continue; }
+      if (!preg_match('/(\d{1,4})$/', $ref, $mm)) throw new ApiError('Cannot read the sequence of ' . $ref);
+      $v2['n'] = (int)$mm[1]; $sum = pc_imp_one($v2, $u, $sum);
+    }
+    foreach ($pend as $v2) { $y = (int)substr($v2['date'], 0, 4); $m = (int)substr($v2['date'], 5, 2); $v2['n'] = pc_next($v2['dir'], $y, $m, true); $v2['ref'] = pc_number($v2['dir'], $m, $v2['n']); $sum['new_numbers'][] = $v2['ref'] . ' (' . $v2['date'] . ')'; $sum = pc_imp_one($v2, $u, $sum); }
+    $o = jdec(setting_get('pc_opening') ?? 'null');
+    $sum['opening_before'] = $o; setting_put('pc_opening', jenc(['date' => '2025-10-23', 'amount' => 0, 'by' => $u['username'], 'at' => now6(), 'note' => 'History imported from 0']));
+    audit($u, 'doc', 'Petty cash history imported', $sum['vouchers'] . ' vouchers, ' . $sum['lines'] . ' lines');
+    if ($dry) { db()->rollBack(); db()->beginTransaction(); }
+    $sum['dry_run'] = $dry; return $sum;
+  });
+};
+function pc_imp_one(array $v, array $u, array $sum): array {
+  $dir = $v['dir']; $d = $v['date']; $y = (int)substr($d, 0, 4); $m = (int)substr($d, 5, 2); $n = $v['n']; $code = pc_code($dir);
+  $tot = (float)array_sum(array_column($v['lines'], 'amount'));
+  $doc = ['dir' => $dir, 'date' => $d, 'party' => '', 'contact_id' => null, 'lines' => $v['lines'], 'note' => '', 'bsi_withdrawal' => $dir === 'in' && in_array(ACC_BSI, array_column($v['lines'], 'account'), true), 'bsi_ref' => '',
+    'files' => [], 'prepared_by' => 'Ratu', 'approved_by' => 'Andri', 'imported' => true, 'dup_legacy' => $v['dup'], 'posted_at' => now6(), 'posted_by' => 'import'];
+  $doc['journal'] = pc_journal($doc);
+  $base = pc_base($dir, $m, $n); while (one("SELECT id FROM siakun_docs WHERE doc_type='PCV' AND year=? AND base_no=?", [$y, $base])) $base += 2000000;
+  $id = uuid4();
+  q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,\'\',NULL,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
+    [$id, $y, $base, $y . sprintf('%02d', $m), $v['ref'], $d, $tot, jenc($doc), 'import', now6(), 'import', now6()]);
+  $seq = $m * 10000 + $n; $k = reg_key($code, $y, $seq); $taken = (bool)one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k]);
+  if ($taken && !$v['dup']) $sum['shared_seq'][] = $v['ref'] . ' (' . $d . ')';
+  $note = 'Imported' . ($v['dup'] ? ' | Duplicate (legacy)' : '');
+  q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,dup_legacy,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,\'\',NULL,?,?,?,\'\',\'\',\'Selesai\',\'\',?,\'siakun\',\'docs\',?,?,?,?,?,?,?)',
+    [uuid4(), $code, $y, $seq, $m, $d, $v['ref'], reg_file($v['ref'], '', ''), mb_substr(implode('; ', array_column($v['lines'], 'desc')), 0, 2000), $note, $id, $v['dup'] ? 1 : 0, ($taken || $v['dup']) ? null : $k, 'import', now6(), 'import', now6()]);
+  $cn = 'PC' . $code . sprintf('%02d', $m);
+  q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_no=GREATEST(last_no,VALUES(last_no))', [$cn, $y, $n]);
+  $sum['vouchers']++; $sum['lines'] += count($v['lines']);
+  foreach ($doc['journal'] as $j) { $sum['debit'] += $j['debit']; $sum['credit'] += $j['credit']; }
+  if ($v['dup']) $sum['duplicates'][] = $v['ref'] . ' (' . $d . ')';
+  $ym = substr($d, 0, 7); $sum['months'][$ym] = ($sum['months'][$ym] ?? 0) + ($dir === 'in' ? $tot : -$tot);
+  return $sum;
+}
 
 // =====================================================================
 //  DOCUMENT REGISTER — menggantikan Excel "Registrasi & Database Standar Penomoran Standar Dokumen AMS 2026".
