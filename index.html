@@ -697,11 +697,12 @@ const ERR_EN=[
 function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))return m.replace(re,to);}return m;}
 async function rpc(fn,body,opt={}){
   // Server SiAkun sendiri (hosting AMS): POST api.php {fn,args} — nama fungsi & argumen sama seperti dulu
+  const _t0=performance.now();/*PERF*/
   const ctrl=new AbortController();const tm=setTimeout(()=>ctrl.abort(),opt.timeout||15000);
   try{
     const res=await fetch(API_URL,{method:'POST',signal:ctrl.signal,credentials:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({fn,args:body||{}})});
-    const raw=await res.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
+    const raw=await res.text();if(window.PF)PF.log.push([fn.replace('siakun_',''),Math.round(_t0),Math.round(performance.now()-_t0),+res.headers.get('X-App-Ms')||0,Math.round(raw.length/1024)]);/*PERF*/let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
     if(!res.ok){
       const msg=trErr((data&&data.message)||raw||('HTTP '+res.status));
       if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Your session has expired. Please log in again.\n\nYour unsaved work is kept in this browser. After logging in, click "Continue".');location.reload();}
@@ -1494,6 +1495,19 @@ function showPrivacy(){
   <h2 style="font-size:17px">Your choices</h2><p>You can stop using Google sign-in at any time. To remove your account or ask about your data, contact <a href="mailto:admin@andrikagroup.com">admin@andrikagroup.com</a>.</p>
   <p style="margin-top:30px"><a href="/">← Back to SiAkun</a></p></div>`;
 }
+/*PERF-START*/
+if(/^\?perf\b/.test(location.search)){window.PF={log:[]};PF.idle=async()=>{const c=$('#content');for(;;){await new Promise(r=>requestAnimationFrame(r));if(c.children.length&&!c.querySelector('.loading')&&!$('#app').classList.contains('hidden'))return performance.now();}};
+PF.run=async()=>{const out=[],mark=()=>PF.log.length,seg=(n,ms,i)=>{const L=PF.log.slice(i);out.push(`## ${n}: ${(ms/1000).toFixed(2)} s | req ${L.length} | ${L.reduce((s,x)=>s+x[4],0)} KB`);L.forEach(x=>out.push(`   ${x[0]} start+${x[1]} total ${x[2]} server ${x[3]} ms ${x[4]} KB`));};
+ const nav=performance.getEntriesByType('navigation')[0];const t=await PF.idle();seg('open',t,0);out.push(`   html ttfb ${Math.round(nav.responseStart)} done ${Math.round(nav.responseEnd)} transfer ${Math.round(nav.transferSize/1024)} KB of ${Math.round(nav.decodedBodySize/1024)}; dcl ${Math.round(nav.domContentLoadedEventEnd)}`);
+ performance.getEntriesByType('resource').filter(e=>!/api\.php/.test(e.name)).forEach(e=>out.push(`   res ${e.name.slice(-40)} ${Math.round(e.startTime)}+${Math.round(e.duration)} ${Math.round(e.transferSize/1024)} KB`));
+ const go2=async(n,f)=>{const i=mark(),t0=performance.now();f();$('#content').firstElementChild||0;await new Promise(r=>setTimeout(r,0));const e=await PF.idle();seg(n,e-t0,i);await new Promise(r=>setTimeout(r,400));};
+ for(const k of['1st','2nd'])for(const[n,f]of[['Petty Cash',()=>{C.tab='pc';go('kas');}],['Purchase Order',()=>go('po')],['Document Register',()=>go('register')],['Chart of Accounts',()=>go('coa')],['Quotation',()=>go('quotation')]])await go2(n+' '+k,f);
+ C.tab='pc';go('kas');await PF.idle();if(!P.std)P.std=await papi.stdList();const s=P.std.find(x=>x.name==='Parking');for(const k of[1,2]){const i=mark(),t0=performance.now();await rpc('siakun_perf_save',{p_session_token:token(),p_pc:{dir:'out',date:'2026-12-24',party:'Speed test',lines:[{std_id:s.id,account:s.account,amount:'1000'}]}});await (P.afterSave?P.afterSave():D.load());C.render();seg('Save Draft '+k,performance.now()-t0,i);}
+ out.push('DB '+JSON.stringify(await rpc('siakun_perf_db',{p_session_token:token()})));
+ const h=PF.hash?await PF.hash():'';out.push('CHECK '+P.months().map(m=>m+':'+['1-11100','1-11400','all'].map(c=>P.sum(m,c).close).join('/')).join(' '));
+ const p=document.createElement('pre');p.style.cssText='font-size:11px;white-space:pre-wrap';p.textContent='PERF DONE\n'+out.join('\n');$('#content').innerHTML='';$('#content').append(p);};
+}
+/*PERF-END*/
 async function boot(){
   G3.init();
   if(/^\?privacy\b/.test(location.search)){showPrivacy();return;}
@@ -1505,6 +1519,7 @@ async function boot(){
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();
   $('#u-name').textContent=USER.name||USER.username;$('#u-role').textContent=(isOwner?'Owner':USER.role)+' · '+USER.username;
   renderNav();await Promise.all([loadSigners(),loadStamp()]);go(canMenu('quotation')?'quotation':firstMenu());
+  if(window.PF)PF.run();/*PERF*/
 }
 
 // =====================================================================

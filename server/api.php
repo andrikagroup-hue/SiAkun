@@ -1036,6 +1036,12 @@ $FN['siakun_pc_save'] = function (array $a) {
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
   });
 };
+//PERF-START (alat ukur sementara, ?perf)
+$FN['siakun_perf_save'] = function (array $a) { require_session($a['p_session_token'] ?? null, ['Admin']); pc_ensure(); pc_std_schema(); db()->beginTransaction(); try { return $GLOBALS['FN']['siakun_pc_save']($a); } finally { if (db()->inTransaction()) db()->rollBack(); } };
+$FN['siakun_perf_db'] = function (array $a) { require_session($a['p_session_token'] ?? null, ['Admin']); $o = ['db' => (string)val('SELECT VERSION()'), 'php' => PHP_VERSION, 'opcache' => function_exists('opcache_get_status') ? (bool)@opcache_get_status(false) : null, 'zlib' => ini_get('zlib.output_compression')];
+  foreach (q("SELECT doc_type t, COUNT(*) n, ROUND(SUM(LENGTH(data))/1024) kb, ROUND(SUM(LENGTH(snapshot))/1024) snap FROM siakun_docs GROUP BY doc_type")->fetchAll() as $r) $o['docs'][] = implode(' ', $r);
+  $o['quot'] = implode(' ', one("SELECT COUNT(*) n, ROUND(SUM(LENGTH(data))/1024) kb FROM siakun_quotations")); foreach (['siakun_doc_register', 'siakun_contacts', 'siakun_accounts', 'siakun_items', 'siakun_audit_logs', 'siakun_sessions'] as $t) $o[$t] = (int)val("SELECT COUNT(*) FROM $t"); $t0 = microtime(true); for ($i = 0; $i < 20; $i++) val('SELECT 1'); $o['db_roundtrip_ms'] = round((microtime(true) - $t0) * 50, 2); return $o; };
+//PERF-END
 $FN['siakun_pc_post'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
   return tx(function () use ($a, $u) {
@@ -2154,6 +2160,7 @@ if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
     if (!is_array($args) || !isset($FN[$fn])) throw new ApiError('Unknown function', 404);
     menu_gate($fn, $args);
     $out = $FN[$fn]($args);
+    header('X-App-Ms: ' . round((microtime(true) - $_SERVER['REQUEST_TIME_FLOAT']) * 1000)); //PERF
     echo jenc($out);
   } catch (ApiError $e) {
     http_response_code($e->http);
