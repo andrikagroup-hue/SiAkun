@@ -280,7 +280,7 @@ table.dmini td{padding:5px;border-bottom:1px solid #f1f5f9;vertical-align:top}ta
 @media (max-width:900px){.grid.g3,.grid.g4{grid-template-columns:1fr 1fr}table.dlist thead th{position:static}}
 /* ---------- CHART OF ACCOUNTS ---------- */
 .ad-all{background:#334155}.ad-1{background:#1F2A44}.ad-2{background:#e11d48}.ad-3{background:#7c3aed}.ad-4{background:#1F2A44}.ad-5{background:#f59e0b}.ad-6{background:#ea580c}.ad-789{background:#64748b}
-.asum .ks{min-width:0}
+.asum{display:grid!important;grid-template-columns:repeat(8,minmax(0,1fr))}.asum .ks{min-width:0!important}.asum .ks span{white-space:nowrap}@media (max-width:1280px){.asum{grid-template-columns:repeat(4,minmax(0,1fr))}}@media (max-width:600px){.asum{grid-template-columns:1fr 1fr}}
 table.alist th:nth-child(1){width:110px}table.alist th:nth-child(2){width:auto}table.alist th:nth-child(3){width:110px}table.alist th:nth-child(4){width:140px}table.alist th:nth-child(5){width:110px}table.alist th:nth-child(6){width:96px}
 table.alist td{padding-top:11px;padding-bottom:11px}
 .acode{font-variant-numeric:tabular-nums;font-weight:600;color:#475569;white-space:nowrap}
@@ -628,6 +628,7 @@ const MENU=[
   {id:'aset',ic:'assets',t:'Fixed Assets',soon:1},
   {h:'SETTINGS',admin:1},
   {id:'users',ic:'users',t:'Users',admin:1},
+  {id:'signatories',ic:'edit',t:'Signatories',admin:1},
 ];
 // Hak akses menu: Admin/Director semua menu; Staff hanya menu yang dicentang di menu Users (null = semua).
 const isAdmDir=()=>!!USER&&['Admin','Director'].includes(USER.role);
@@ -798,7 +799,7 @@ U.render=function(){
   const c=$('#content');if(PAGE!=='users'||!c)return;const rows=U.rows||[];
   c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()"><i data-g3="add"></i> New User</button></div>
   <div class="card kcard"><table class="list ulist"><thead><tr><th>Name</th><th>Username</th><th>Email (Google login)</th><th>Role</th><th>Menu access</th><th>Status</th><th></th></tr></thead><tbody>
-  ${rows.map((r,i)=>`<tr${r.is_active?'':' style="opacity:.55"'}><td><div class="c1">${esc(r.name)}</div></td><td>${esc(r.username)}</td>
+  ${rows.map((r,i)=>`<tr${r.is_active?'':' style="opacity:.55"'}><td><div class="c1">${esc(r.name)}</div>${r.job_title?`<div class="hint">${esc(r.job_title)}</div>`:''}</td><td>${esc(r.username)}</td>
     <td>${r.email?esc(r.email):'<span class="ne">—</span>'}${r.google_email&&r.google_email!==r.email?`<div class="hint">Google: ${esc(r.google_email)}</div>`:''}${r.google_linked_at?' <span class="hint" title="Has logged in with Google"><i data-g3="check" data-s="12"></i> Google</span>':''}</td>
     <td>${esc(r.role)}</td><td>${U.access(r)}</td><td>${r.is_active?'<span class="badge dst-Signed">Active</span>':'<span class="badge">Inactive</span>'}${r.has_password?'':'<div class="hint">Google only</div>'}</td>
     <td class="actc"><div class="kacts"><button class="kib2" title="Edit" onclick="U.edit(${i})">${svgI('edit')}</button></div></td></tr>`).join('')}
@@ -808,7 +809,8 @@ U.edit=function(i){
   const r=i==null?null:U.rows[i];const f=r?{...r,menu_access:Array.isArray(r.menu_access)?r.menu_access:UMENUS.map(x=>x[0])}:{username:'',name:'',email:'',role:'Staff',is_active:true,menu_access:[]};
   const roles=['Staff','Director','Admin'].filter(x=>x!=='Admin'||USER.role==='Admin'||f.role==='Admin');
   K.modal(r?'Edit User · '+esc(r.username):'New User',`
-    <div class="kf"><label class="hint">Full name <b class="req">*</b></label><input class="inp" id="um-nm" value="${esc(f.name)}"></div>
+    <div class="grid g2"><div class="kf"><label class="hint">Full name <b class="req">*</b></label><input class="inp" id="um-nm" value="${esc(f.name)}"></div>
+    <div class="kf"><label class="hint">Job Title (English, printed under the signature)</label><input class="inp" id="um-jt" maxlength="150" value="${esc(f.job_title||'')}" placeholder="Leave blank to print the name only"></div></div>
     <div class="grid g2"><div class="kf"><label class="hint">Username <b class="req">*</b></label><input class="inp" id="um-un" value="${esc(f.username)}" ${r?'readonly':''} placeholder="e.g. faldi" style="text-transform:lowercase"></div>
     <div class="kf"><label class="hint">Role</label><select class="inp" id="um-role" onchange="U.roleChg()">${roles.map(x=>`<option ${x===f.role?'selected':''}>${x}</option>`).join('')}</select></div></div>
     <div class="kf"><label class="hint">Email <b class="req">*</b> — this Gmail/Google email can log in with "Continue with Google"</label><input class="inp" id="um-em" value="${esc(f.email||'')}" placeholder="name@gmail.com"></div>
@@ -819,11 +821,33 @@ U.edit=function(i){
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="um-ok">Save</button>`);
   U.roleChg();
   $('#um-ok').onclick=async()=>{const b=$('#um-ok');b.disabled=true;
-    try{await rpc('siakun_user_save',{p_session_token:token(),p_user:{existing:!!r,username:$('#um-un').value.trim().toLowerCase(),name:$('#um-nm').value.trim(),email:$('#um-em').value.trim(),role:$('#um-role').value,
+    try{await rpc('siakun_user_save',{p_session_token:token(),p_user:{existing:!!r,username:$('#um-un').value.trim().toLowerCase(),name:$('#um-nm').value.trim(),job_title:$('#um-jt').value.trim(),email:$('#um-em').value.trim(),role:$('#um-role').value,
       menu_access:[...document.querySelectorAll('#um-menus input:checked')].map(x=>x.value),password:$('#um-pw').value,is_active:$('#um-act').checked}});
       K.close();toast('User saved');U.list();}catch(e){toast(e.message,1);b.disabled=false;}};
 };
 U.roleChg=function(){const st=$('#um-role').value==='Staff';$('#um-menus').style.display=st?'':'none';$('#um-allm').style.display=st?'none':'';};
+
+// =====================================================================
+//  SETTINGS › SIGNATORIES — nama + jabatan tanda tangan Reviewed By / Approved By
+// =====================================================================
+const SG={d:null};
+SG.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Signatories';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{SG.d=await rpc('siakun_signatories',{p_session_token:token()});}catch(e){c.innerHTML=`<div class="card err">Failed to load: ${esc(e.message)}</div>`;return;}
+  if(PAGE!=='signatories')return;
+  const row=(k,l,h)=>`<div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">${l}</div><div class="hint" style="margin-bottom:6px">${h}</div><div class="grid g2">
+    <div class="kf"><label class="hint">Name <b class="req">*</b></label><input class="inp" id="sg-${k}-n" maxlength="100" value="${esc(SG.d[k].name)}"></div>
+    <div class="kf"><label class="hint">Job title (English)</label><input class="inp" id="sg-${k}-t" maxlength="100" value="${esc(SG.d[k].title)}" placeholder="Leave blank to print the name only"></div></div></div>`;
+  c.innerHTML=`<div class="card" style="max-width:760px;padding:20px">
+    ${row('reviewed','Reviewed By','Petty Cash Report')}${row('approved','Approved By','Petty Cash Report and Cash In / Cash Out / Cash Transfer vouchers')}
+    <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">Prepared By</div><div class="hint">Filled in automatically with the name and job title of the user who makes the voucher or report. Set the job title in the <a href="#" onclick="go('users');return false">Users</a> menu.</div></div>
+    <div class="hint" style="margin-bottom:14px">Changes apply to new documents. Posted vouchers and issued reports keep the names they were made with.</div>
+    <div style="display:flex;justify-content:flex-end"><button class="btn btn-pri" id="sg-ok" onclick="SG.save()">Save</button></div></div>`;
+};
+SG.save=async function(){const b=$('#sg-ok'),v=k=>({name:$('#sg-'+k+'-n').value,title:$('#sg-'+k+'-t').value});b.disabled=true;
+  try{SG.d=await rpc('siakun_signatories',{p_session_token:token(),p_sign:{reviewed:v('reviewed'),approved:v('approved')}});toast('Signatories saved');SG.list();}catch(e){toast(e.message,1);b.disabled=false;}};
 
 // =====================================================================
 //  PETTY CASH — voucher CASH IN/OUT (kas kecil 1-11100) + Petty Cash Report bulanan
@@ -839,37 +863,57 @@ const papi={
   stdDel:id=>rpc('siakun_pc_std_delete',{p_session_token:token(),p_id:id}),
   voidv:(id,reason)=>rpc('siakun_pc_void',{p_session_token:token(),p_id:id,p_reason:reason,p_date:today()}),
   settings:x=>rpc('siakun_pc_settings',{p_session_token:token(),...(x||{})}),
+  repSign:(ym,refresh)=>rpc('siakun_pc_report_sign',{p_session_token:token(),p_ym:ym,...(refresh?{p_refresh:true}:{})}),
 };
+// Akun kas modul ini. Voucher tanpa cash_account (data lama) = Petty Cash.
+P.CASH=[['1-11100','Petty Cash'],['1-11400','Flazz']];P.ac='all';
+P.cashName=c=>(P.CASH.find(x=>x[0]===c)||[c,c])[1];
+P.isCash=c=>P.CASH.some(x=>x[0]===c);
+P.cashOf=r=>r.data?.cash_account||'1-11100';
+// Pengaruh voucher ke akun kas ac ('all' = semua): i=masuk, o=keluar, t=transfer (+/-). null = tidak menyentuh akun itu.
+P.mv=function(r,ac){const d=r.data||{},t=dn(r.total);
+  if(d.dir==='tr')return ac==='all'?{i:0,o:0,t:0}:d.to_account===ac?{i:0,o:0,t}:d.from_account===ac?{i:0,o:0,t:-t}:null;
+  if(ac!=='all'&&P.cashOf(r)!==ac)return null;return d.dir==='in'?{i:t,o:0,t:0}:{i:0,o:t,t:0};};
+P.net=(r,ac)=>{const m=P.mv(r,ac);return m?m.i-m.o+m.t:0;};
 P.all=()=>D.of('PCV');
 P.counted=r=>r.status==='Posted';
-P.dirLabel=r=>r.data?.dir==='in'?'Cash In':'Cash Out';
+P.dirLabel=r=>({in:'Cash In',tr:'Cash Transfer'})[r.data?.dir]||'Cash Out';
+P.partyLabel=d=>({in:'Received From',tr:'From / To'})[d]||'Paid To';
 P.isVoid=r=>r.status==='Void'||r.status==='Reversed';
 P.badge=r=>P.isVoid(r)?'<span class="badge" style="background:#F7E9E9!important;color:#A32D2D!important">VOID</span>':`<span class="badge cbst-${r.status}">${esc(r.status)}</span>`;
 P.tags=r=>(r.data?.imported?' <span class="badge" title="Imported from the petty cash journal (Excel)">Imported</span>':'')+(r.data?.dup_legacy?' <span class="badge" style="background:#FBF1E6!important;color:#8A5A12!important" title="The same Ref. No is used on another date in the old records">Duplicate (legacy)</span>':'');
-P.pettyAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&a.code!=='1-11100');
+P.pettyAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&!P.isCash(a.code));
 P.load=async function(){await C.load();P.set=await papi.settings();P.std=await papi.stdList();if(!P.ym)P.ym=today().slice(0,7);};
 P.months=()=>{const s=new Set(P.all().map(r=>String(r.doc_date).slice(0,7)));s.add(today().slice(0,7));return[...s].sort().reverse();};
 // Saldo awal bulan = saldo awal Admin + mutasi Posted sejak tanggal saldo awal sampai sebelum bulan ini
-P.opening=function(ym){const o=P.set?.opening;if(!o)return{amount:0,date:null,missing:true};const start=ym+'-01';
-  let bal=+o.amount;P.all().filter(r=>P.counted(r)&&r.doc_date>=o.date&&r.doc_date<start).forEach(r=>{bal+=(r.data.dir==='in'?1:-1)*dn(r.total);});
+P.opening=function(ym,ac='all'){const o=P.set?.opening;if(!o)return{amount:0,date:null,missing:true};const start=ym+'-01';
+  let bal=ac==='all'||ac==='1-11100'?+o.amount:0;P.all().filter(r=>P.counted(r)&&r.doc_date>=o.date&&r.doc_date<start).forEach(r=>{bal+=P.net(r,ac);});
   return{amount:bal,date:o.date>start?o.date:start};};
-P.rows=function(ym){const o=P.set?.opening;return P.all().filter(r=>P.counted(r)&&String(r.doc_date).slice(0,7)===ym&&(!o||r.doc_date>=o.date))
-  .sort((a,b)=>String(a.doc_date).localeCompare(String(b.doc_date))||(a.data.dir==='in'?-1:1)-(b.data.dir==='in'?-1:1)||a.base_no-b.base_no);};
-P.html=function(){const ym=P.ym||today().slice(0,7),op=P.opening(ym),adm=isAdmDir();
-  const list=P.all().filter(r=>String(r.doc_date).slice(0,7)===ym).sort((a,b)=>String(b.doc_date).localeCompare(String(a.doc_date))||b.base_no-a.base_no);
-  const rs=P.rows(ym);let din=0,dout=0;rs.forEach(r=>r.data.dir==='in'?din+=dn(r.total):dout+=dn(r.total));
+P.ord=r=>({in:0,tr:1})[r.data?.dir]??2;
+P.rows=function(ym,ac='all'){const o=P.set?.opening;return P.all().filter(r=>P.counted(r)&&String(r.doc_date).slice(0,7)===ym&&(!o||r.doc_date>=o.date)&&P.mv(r,ac))
+  .sort((a,b)=>String(a.doc_date).localeCompare(String(b.doc_date))||P.ord(a)-P.ord(b)||a.base_no-b.base_no);};
+P.sum=function(ym,ac){const op=P.opening(ym,ac).amount;let i=0,o=0,t=0;P.rows(ym,ac).forEach(r=>{const m=P.mv(r,ac);i+=m.i;o+=m.o;t+=m.t;});return{open:op,i,o,t,close:op+i-o+t};};
+P.html=function(){const ym=P.ym||today().slice(0,7),ac=P.ac,op=P.opening(ym,ac),S=P.sum(ym,ac),adm=isAdmDir();
+  const list=P.all().filter(r=>String(r.doc_date).slice(0,7)===ym&&P.mv(r,ac)).sort((a,b)=>String(b.doc_date).localeCompare(String(a.doc_date))||b.base_no-a.base_no);
   const mName=m=>new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  const accCard=(k,l)=>`<button class="ks${ac===k?' on':''}" onclick="P.ac='${k}';C.render()"><b>${dfmt(P.sum(ym,k).close)}</b><span>${l}</span></button>`;
+  const amt=r=>{const d=r.data||{};if(d.dir==='tr'&&ac==='all')return`<span title="Transfer between cash accounts; the total balance does not change">${dfmt(r.total)}</span>`;return P.net(r,ac)<0?`(${dfmt(r.total)})`:dfmt(r.total);};
   return`<div class="toolbar"><select class="inp" style="max-width:190px" onchange="P.ym=this.value;C.render()">${P.months().map(m=>`<option value="${m}" ${m===ym?'selected':''}>${esc(mName(m))}</option>`).join('')}</select>
+    <select class="inp" style="max-width:170px" aria-label="Cash account" onchange="P.ac=this.value;C.render()"><option value="all">All accounts</option>${P.CASH.map(([c,n])=>`<option value="${c}" ${c===ac?'selected':''}>${n}</option>`).join('')}</select>
     <div style="flex:1"></div>${USER?.role==='Admin'&&!P.all().some(r=>r.data?.imported)?`<button class="btn" onclick="P.importDlg()"><i data-g3="upload"></i> Import history</button>`:''}<button class="btn" onclick="P.stdDlg()">Standard Transactions</button>${adm?`<button class="btn" onclick="P.openingDlg()">Opening balance</button>`:''}<button class="btn" onclick="P.report('${ym}')"><i data-g3="reports"></i> Petty Cash Report</button>
-    <button class="btn btn-out" onclick="P.form(null,'in')"><i data-g3="add"></i> Cash In</button><button class="btn btn-pri" onclick="P.form(null,'out')"><i data-g3="add"></i> Cash Out</button></div>
+    <button class="btn btn-out" onclick="P.tform()"><i data-g3="swap"></i> Cash Transfer</button><button class="btn btn-out" onclick="P.form(null,'in')"><i data-g3="add"></i> Cash In</button><button class="btn btn-pri" onclick="P.form(null,'out')"><i data-g3="add"></i> Cash Out</button></div>
   ${op.missing?`<div class="hint" style="color:#b45309;margin:-4px 0 8px"><i data-g3="warn" data-s="14"></i> Opening balance of petty cash has not been set yet${adm?' — click <b>Opening balance</b>':' (Admin)'}.</div>`:''}
-  <div class="ksum dsum"><div class="ks"><b>${dfmt(op.amount)}</b><span>Opening balance<em>${esc(fmtDate(op.date||ym+'-01'))}</em></span></div>
-   <div class="ks"><b>${dfmt(din)}</b><span>Cash In (posted)</span></div><div class="ks"><b>${dfmt(dout)}</b><span>Cash Out (posted)</span></div>
-   <div class="ks on"><b>${dfmt(op.amount+din-dout)}</b><span>Balance</span></div></div>
-  <div class="card kcard">${list.length?`<table class="list ulist"><thead><tr><th>Ref. No</th><th>Date</th><th>Type</th><th>Receipt From / Paid To</th><th>Description</th><th style="text-align:right!important">Amount (IDR)</th><th>Status</th></tr></thead><tbody>
+  <div class="hint" style="margin:0 0 6px">Balance per account, end of ${esc(mName(ym))}</div>
+  <div class="ksum dsum">${P.CASH.map(([c,n])=>accCard(c,n)).join('')}${accCard('all','Total')}</div>
+  <div class="hint" style="margin:0 0 6px">Movement: ${ac==='all'?'all accounts':esc(P.cashName(ac))}</div>
+  <div class="ksum dsum"><div class="ks" style="cursor:default"><b>${dfmt(S.open)}</b><span>Opening balance<em>${esc(fmtDate(op.date||ym+'-01'))}</em></span></div>
+   <div class="ks" style="cursor:default"><b>${dfmt(S.i)}</b><span>Cash In (posted)</span></div><div class="ks" style="cursor:default"><b>${dfmt(S.o)}</b><span>Cash Out (posted)</span></div>
+   ${ac!=='all'?`<div class="ks" style="cursor:default"><b>${S.t<0?'('+dfmt(-S.t)+')':dfmt(S.t)}</b><span>Cash Transfer (posted)</span></div>`:''}
+   <div class="ks" style="cursor:default"><b>${dfmt(S.close)}</b><span>Closing balance</span></div></div>
+  <div class="card kcard">${list.length?`<table class="list ulist"><thead><tr><th>Ref. No</th><th>Date</th><th>Type</th><th>Cash Account</th><th>Received From / Paid To</th><th>Description</th><th style="text-align:right!important">Amount (IDR)</th><th>Status</th></tr></thead><tbody>
   ${list.map(r=>`<tr style="cursor:pointer${['Void','Reversed'].includes(r.status)?';opacity:.55':''}" onclick="P.view('${r.id}')"><td style="white-space:nowrap"><b>${esc(r.number)}</b></td><td style="white-space:nowrap">${esc(fmtDate(r.doc_date))}</td><td>${P.dirLabel(r)}${r.data?.bsi_withdrawal?' <span class="badge" title="Cash withdrawal from Bank BSI — match with the BSI statement">BSI withdrawal</span>':''}</td>
-    <td>${esc(r.party)}</td><td class="hint">${esc((r.data?.lines||[]).map(l=>l.desc).join('; '))}</td><td class="r amt">${r.data?.dir==='in'?'':'('}${dfmt(r.total)}${r.data?.dir==='in'?'':')'}</td><td>${P.badge(r)}${P.tags(r)}</td></tr>`).join('')}</tbody></table>`
-  :'<div class="empty hint" style="padding:30px;text-align:center">No petty cash vouchers this month.</div>'}</div>`;};
+    <td>${r.data?.dir==='tr'?esc(r.party):esc(P.cashName(P.cashOf(r)))}</td><td>${r.data?.dir==='tr'?'<span class="ne">—</span>':esc(r.party)}</td><td class="hint">${esc((r.data?.lines||[]).map(l=>l.desc).join('; '))}</td><td class="r amt">${amt(r)}</td><td>${P.badge(r)}${P.tags(r)}</td></tr>`).join('')}</tbody></table>`
+  :'<div class="empty hint" style="padding:30px;text-align:center">No vouchers this month'+(ac==='all'?'':' for '+esc(P.cashName(ac)))+'.</div>'}</div>`;};
 P.openingDlg=function(){const o=P.set?.opening||{};
   K.modal('Petty cash opening balance',`<div class="hint" style="margin-bottom:10px">Cash on hand in petty cash (1-11100) on the start date. Vouchers before this date are not counted.</div>
     <div class="grid g2">${D.fl('Date','<input class="inp" type="date" id="po-d" value="'+esc(o.date||today().slice(0,8)+'01')+'">')}${D.fl('Amount (IDR)','<input class="inp" id="po-a" value="'+esc(o.amount??'')+'">')}</div>`,
@@ -908,8 +952,8 @@ P.impRun=async function(){const b=$('#pi-ok');b.disabled=true;b.textContent='Imp
   try{const res=await rpc('siakun_pc_import',{p_session_token:token(),p_vouchers:P.imp.vouchers});await D.load();P.set=await papi.settings();$('#pi-p').innerHTML=P.impSummary(P.imp,res);b.textContent='Done';toast('Imported '+res.vouchers+' vouchers');if(PAGE==='kas')C.render();}
   catch(e){toast(e.message,1);$('#pi-p').insertAdjacentHTML('afterbegin',`<div style="color:#b91c1c;margin-bottom:6px"><b>${esc(e.message)}</b></div>`);b.textContent='Import';b.disabled=false;}};
 // ---------- form ----------
-P.form=async function(id,dir){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
-  P.pf={id:r?.id||'',dir:r?d.dir:dir,date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
+P.form=async function(id,dir){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};if(d.dir==='tr')return P.tform(id);
+  P.pf={id:r?.id||'',dir:r?d.dir:dir,cash_account:d.cash_account||'1-11100',date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
   K.modal((r?'Edit ':'New ')+(P.pf.dir==='in'?'Cash In':'Cash Out')+(r?' · '+esc(r.number):''),`<div id="pf-b"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="P.save()">Save as Draft</button>`);P.draw();};
 P.tot=()=>P.pf.lines.reduce((s,l)=>s+(+String(l.amount).replace(/,/g,'')||0),0);
@@ -918,8 +962,10 @@ P.stdFor=dir=>(P.std||[]).filter(x=>x.active&&(x.dir==='both'||x.dir===dir)).sor
 P.pickStd=function(i,v){const l=P.pf.lines[i],x=P.stdFor(P.pf.dir).find(t=>t.name.toLowerCase()===String(v).trim().toLowerCase());
   if(x){if(l.std_id!==x.id){l.std_id=x.id;l.desc=x.name;l.account=x.account;}}else{l.std_id='';l.desc=v;}P.draw();};
 P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts();const bsi=f.dir==='in'&&f.lines.some(l=>l.account==='1-11200');const sl=P.stdFor(f.dir);
-  el.innerHTML=`<div class="grid g2">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.date)}" onchange="P.pf.date=this.value">`)}
-   ${D.fl((f.dir==='in'?'Receipt From':'Paid To')+' * (from Contacts or type)',`<input class="inp" list="pf-ct" value="${esc(f.party)}" oninput="P.pf.party=this.value;P.pf.contact_id=((K.rows||[]).find(c=>c.name===this.value)||{}).id||''"><datalist id="pf-ct">${(K.rows||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`)}</div>
+  const cn=P.cashName(f.cash_account)+' ('+f.cash_account+')';
+  el.innerHTML=`<div class="grid g3">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.date)}" onchange="P.pf.date=this.value">`)}
+   ${D.fl('Cash Account *',`<select class="inp" id="pf-ca" onchange="P.pf.cash_account=this.value;P.draw()">${P.CASH.map(([c,n])=>`<option value="${c}" ${c===f.cash_account?'selected':''}>${n} (${c})</option>`).join('')}</select>`)}
+   ${D.fl(P.partyLabel(f.dir)+' * (from Contacts or type)',`<input class="inp" list="pf-ct" value="${esc(f.party)}" oninput="P.pf.party=this.value;P.pf.contact_id=((K.rows||[]).find(c=>c.name===this.value)||{}).id||''"><datalist id="pf-ct">${(K.rows||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`)}</div>
   <datalist id="pf-std">${sl.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
   <table class="dmini"><thead><tr><th style="width:27%">Transaction *</th><th style="width:27%">Account (CoA)</th><th>Notes</th><th class="r" style="width:120px">Amount (IDR)</th><th style="width:34px"></th></tr></thead><tbody>
   ${f.lines.map((l,i)=>`<tr><td><input class="inp" list="pf-std" value="${esc(l.desc||'')}" placeholder="Type to search…" onchange="P.pickStd(${i},this.value)" style="${l.std_id?'':'border-color:#f59e0b'}">${l.std_id?'':'<div class="hint" style="color:#b45309">Choose from the list</div>'}</td>
@@ -933,18 +979,33 @@ P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts
   <div class="hint" style="margin-top:8px">Amount in words: <i><b id="pf-w">${esc(D.words(P.tot(),'IDR'))}</b></i></div>
   ${bsi?`<div class="card" style="padding:10px;margin-top:8px;background:#fffbeb"><b>BSI cash withdrawal</b> — this Cash In is marked so it can be matched with the BSI statement and is not recorded twice when the statement is imported.${D.fl('BSI reference (optional)',`<input class="inp" value="${esc(f.bsi_ref)}" oninput="P.pf.bsi_ref=this.value">`)}</div>`:''}
   ${D.fl('Note (optional)',`<input class="inp" value="${esc(f.note)}" oninput="P.pf.note=this.value">`)}
-  <div class="hint">Journal when posted: ${f.dir==='in'?'Debit Petty Cash (1-11100), Credit the account of each line':'Debit the account of each line, Credit Petty Cash (1-11100)'}.</div>`;};
+  <div class="hint">Journal when posted: ${f.dir==='in'?`Debit ${esc(cn)}, Credit the account of each line`:`Debit the account of each line, Credit ${esc(cn)}`}.</div>`;};
 P.save=async function(){const f=P.pf,b=$('#pf-ok');b.disabled=true;
-  try{const r=await papi.save({id:f.id,dir:f.dir,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
+  try{const r=await papi.save({id:f.id,dir:f.dir,cash_account:f.cash_account,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
+    K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+// ---------- Cash Transfer antar akun kas ----------
+P.tform=async function(id){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
+  P.tf={id:r?.id||'',date:d.date||today(),from:d.from_account||'1-11100',to:d.to_account||'1-11400',amount:d.lines?.[0]?.amount??'',note:d.lines?.[0]?.note||''};
+  K.modal((r?'Edit ':'New ')+'Cash Transfer'+(r?' · '+esc(r.number):''),'<div id="tf-b"></div>',`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="tf-ok" onclick="P.tsave()">Save as Draft</button>`);P.tdraw();};
+P.tdraw=function(){const f=P.tf,el=$('#tf-b');if(!el)return;const n=c=>P.cashName(c)+' ('+c+')',std=(P.std||[]).find(x=>x.dir==='tr'&&x.account===f.to)?.name||'Cash Transfer';
+  const sel=(k,o)=>`<select class="inp" onchange="const v=this.value,f=P.tf;f.${k}=v;if(f.${o}===v)f.${o}=P.CASH.find(x=>x[0]!==v)[0];P.tdraw()">${P.CASH.map(([c])=>`<option value="${c}" ${c===f[k]?'selected':''}>${n(c)}</option>`).join('')}</select>`;
+  el.innerHTML=`<div class="grid g2">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.date)}" onchange="P.tf.date=this.value">`)}
+   ${D.fl('Amount (IDR) *',`<input class="inp r" value="${esc(f.amount)}" oninput="P.tf.amount=this.value.replace(/[^0-9.]/g,'');$('#tf-w').textContent=D.words(+P.tf.amount||0,'IDR')">`)}</div>
+  <div class="grid g2">${D.fl('From *',sel('from','to'))}${D.fl('To *',sel('to','from'))}</div>
+  ${D.fl('Notes',`<input class="inp" value="${esc(f.note)}" oninput="P.tf.note=this.value" placeholder="e.g. Flazz top-up">`)}
+  <div class="hint" style="margin-top:8px">Amount in words: <i><b id="tf-w">${esc(D.words(+f.amount||0,'IDR'))}</b></i></div>
+  <div class="hint">Transaction: ${esc(std)}. Not an expense. Journal when posted: Debit ${esc(n(f.to))}, Credit ${esc(n(f.from))}.</div>`;};
+P.tsave=async function(){const f=P.tf,b=$('#tf-ok');b.disabled=true;
+  try{const r=await papi.save({id:f.id,dir:'tr',date:f.date,from_account:f.from,to_account:f.to,amount:String(f.amount).replace(/,/g,''),note:f.note});
     K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 // ---------- Standard Transactions (nama baku) ----------
-P.dirName=d=>d==='in'?'Cash In':d==='out'?'Cash Out':'Both';
+P.dirName=d=>d==='tr'?'Cash Transfer':d==='in'?'Cash In':d==='out'?'Cash Out':'Both';
 P.stdDlg=async function(){try{P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const adm=isAdmDir(),an=c=>(A.rows||[]).find(a=>a.code===c)?.name||'';
   const L=(P.std||[]).slice().sort((a,b)=>(b.active-a.active)||a.name.localeCompare(b.name));
   K.modal('Standard Transactions',`<div class="hint" style="margin-bottom:8px">One kind of transaction = one standard name. Vouchers pick from this list; the account fills in from the default here.</div>
    <table class="list ulist"><thead><tr><th>Standard name</th><th>Default account</th><th>Type</th><th class="r">Used</th><th>Status</th>${adm?'<th></th>':''}</tr></thead><tbody>
    ${L.map(x=>`<tr style="${x.active?'':'opacity:.55'}"><td><b>${esc(x.name)}</b></td><td class="hint">${esc(x.account)} ${esc(an(x.account))}</td><td>${P.dirName(x.dir)}</td><td class="r">${x.used}</td><td>${x.active?'Active':'Inactive'}</td>
-   ${adm?`<td style="white-space:nowrap"><button class="btn btn-sm" onclick="P.stdEdit('${x.id}')">Edit</button>${x.used?'':` <button class="btn btn-sm btn-danger" onclick="P.stdDelete('${x.id}')">Delete</button>`}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="hint" style="text-align:center;padding:20px">No standard transactions yet.</td></tr>'}</tbody></table>`,
+   ${adm&&x.dir==='tr'?'<td class="hint">Used by Cash Transfer</td>':adm?`<td style="white-space:nowrap"><button class="btn btn-sm" onclick="P.stdEdit('${x.id}')">Edit</button>${x.used?'':` <button class="btn btn-sm btn-danger" onclick="P.stdDelete('${x.id}')">Delete</button>`}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="hint" style="text-align:center;padding:20px">No standard transactions yet.</td></tr>'}</tbody></table>`,
    `<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="P.stdEdit(null)"><i data-g3="add"></i> New Standard Transaction</button>`);};
 P.stdEdit=function(id,fromForm){const x=id?(P.std||[]).find(t=>t.id===id):{name:'',account:'',dir:fromForm?P.pf.dir:'out',active:true};const ac=P.pettyAccts();
   const box=document.createElement('div');box.className='modal';box.style.zIndex=1000;
@@ -964,15 +1025,15 @@ P.stdDelete=async function(id){const x=(P.std||[]).find(t=>t.id===id);if(!confir
 P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdmDir();const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
   K.modal(esc(r.number)+' · '+P.dirLabel(r),`<div style="margin-bottom:10px">${P.badge(r)}${P.tags(r)} ${d.bsi_withdrawal?'<span class="badge">BSI withdrawal</span>':''}</div>
-    ${ln('Date',esc(fmtDate(d.date)))}${d.legacy_ref?ln('Legacy Ref',`<span class="hint" style="font-size:12px">${esc(d.legacy_ref)}</span>`):''}${ln(d.dir==='in'?'Receipt From':'Paid To',esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
-    ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${ln('Note',esc(d.note||''))}
+    ${ln('Date',esc(fmtDate(d.date)))}${d.legacy_ref?ln('Legacy Ref',`<span class="hint" style="font-size:12px">${esc(d.legacy_ref)}</span>`):''}${d.dir==='tr'?ln('From',esc(P.cashName(d.from_account)+' ('+d.from_account+')'))+ln('To',esc(P.cashName(d.to_account)+' ('+d.to_account+')')):ln('Cash Account',esc(P.cashName(P.cashOf(r))+' ('+P.cashOf(r)+')'))+ln(P.partyLabel(d.dir),esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
+    ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${d.dir==='tr'?'':ln('Note',esc(d.note||''))}
     ${ln('Receipts / notes',(files||'<span class="ne">none yet</span>')+(['Void','Reversed'].includes(r.status)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="P.upload('${id}',this.files)"></label>`))}
     ${(d.void||d.reversal)?ln('VOID',esc(fmtDate((d.void||d.reversal).date))+' · '+esc((d.void||d.reversal).by)+' — '+esc((d.void||d.reversal).reason)):''}
     <table class="dmini" style="margin-top:10px"><thead><tr><th>Description</th><th>Account</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${(d.lines||[]).map(l=>`<tr><td>${esc(l.desc)}${l.note?`<div class="hint">${esc(l.note)}</div>`:''}</td><td class="hint">${esc(l.account)} ${esc(l.account_name)}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('')}</tbody></table>
     ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal (void date)'):''}`,
     `${r.status==='Draft'&&(adm||r.created_by===USER?.username)?`<button class="btn btn-danger" onclick="P.del('${id}')">Delete draft</button>`:''}${adm&&r.status==='Posted'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Void</button>`:''}<div style="flex:1"></div>
      <button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();P.form('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="P.post('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();P.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
-P.post=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})? After posting it can no longer be edited, only reversed.`))return;
+P.post=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})? After posting it can no longer be edited, only voided.`))return;
   try{await papi.post(id);K.close();toast('Posted');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
 P.cancel=async function(id){const r=D.byId(id);if(r.status!=='Posted')return;const reason=prompt(`Void ${r.number}? It stays in the list marked VOID and is no longer counted. A reversal journal is made today; the original journal is kept and the number is never reused.\n\nReason (required):`);if(!reason||!reason.trim())return;
   try{await papi.voidv(id,reason.trim());K.close();toast('Voided');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
@@ -980,7 +1041,9 @@ P.del=async function(id){const r=D.byId(id);if(!confirm(`Delete draft ${r.number
   try{await papi.del(id);K.close();toast('Draft deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
 // ---------- cetak voucher CASH IN/OUT — mengikuti form kertas AMS (setengah A4 = A5 landscape); >4 baris pindah ke A4 portrait ----------
-P.voucherHtml=function(r){const d=r.data||{},wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
+// nama + jabatan tanda tangan: dari data yang dibekukan di voucher; voucher lama hanya punya nama
+P.signOf=d=>({prepared:d.sign?.prepared||{name:d.prepared_by||'',title:''},approved:d.sign?.approved||{name:d.approved_by||'',title:''}});
+P.voucherHtml=function(r){const d=r.data||{},sg=P.signOf(d),tr=d.dir==='tr',sbox=x=>`<div><span class="sn">${esc(x.name)}${x.title?`<small>${esc(x.title)}</small>`:''}</span></div>`,wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
   const L=d.lines||[],big=L.length>4,H=big?297:148,rh=L.length>26?5.6:7.2;
   const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}${l&&l.std_id&&l.note?`<span class="nt">${esc(l.note)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>
@@ -998,16 +1061,16 @@ P.voucherHtml=function(r){const d=r.data||{},wm=r.status==='Void'||r.status==='R
   .bt{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4mm}.am{display:grid;grid-template-columns:30mm 9mm 46mm;align-items:center}
   .am i{font-style:italic}.am .sh{font-style:normal;font-size:11pt;text-align:left}
   .sg{width:73mm;text-align:center}.sg b{display:block;font-size:10.5pt;margin-bottom:1mm}.sg .hh{display:flex}.sg .hh i{flex:1;font-size:9pt}
-  .bx{display:flex;border:.35mm solid #111;height:19mm}.bx div{flex:1}.bx div+div{border-left:.35mm solid #111}
+  .bx{display:flex;border:.35mm solid #111;height:19mm}.bx div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.sn{width:88%;border-top:.25mm solid #333;font-size:8.5pt;line-height:1.15;padding:.4mm 0 .6mm;overflow-wrap:anywhere}.sn small{display:block;font-size:7pt;line-height:1.1}.ca{position:absolute;left:0;top:14.6mm;display:grid;grid-template-columns:34mm 5mm 1fr;font-size:10.5pt}.ct{min-height:1px}.bx div+div{border-left:.35mm solid #111}
   .wm{position:absolute;top:${big?110:50}mm;left:0;right:0;text-align:center;font:800 70px Arial;color:rgba(220,38,38,.18);transform:rotate(-18deg)}
   @media print{html,body{background:#fff}.pg{margin:0}}</style></head><body><div class="pg">
-  <img class="lg" src="${D.FRAME.logo}"><div class="ct"><h1>CASH IN / OUT</h1>
+  <img class="lg" src="${D.FRAME.logo}"><div class="ct"><h1>${({in:'CASH IN',tr:'CASH TRANSFER'})[d.dir]||'CASH OUT'}</h1>${tr?'':`<div class="ca"><b>Cash Account</b><b>:</b><span>${esc(P.cashName(P.cashOf(r)))}</span></div>`}
   <div class="rf"><i>Ref. No</i><span>:</span><span class="v">${esc(r.number)}</span><i>Date</i><span>:</span><span class="v">${esc(P.dl(d.date))}</span></div>
-  <div class="fl"><b>Receipt From / Paid To</b><b>:</b><div class="ln">${esc(r.party||'')}</div></div>
+  <div class="fl"><b>${P.partyLabel(d.dir)}</b><b>:</b><div class="ln">${esc(tr?P.cashName(d.from_account)+' / '+P.cashName(d.to_account):r.party||'')}</div></div>
   <div class="fl"><b>Amount in Words</b><b>:</b><div class="sh">${esc(D.words(r.total,'IDR'))}</div></div>
   <div class="fl ds"><b>Description</b><b>:</b><div class="dsl">${rows}</div></div>
   <div class="bt"><div class="am"><b>Amount</b><i>IDR</i><div class="sh">${dfmt(r.total)}</div></div>
-   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approve By,</i></div><div class="bx"><div></div><div></div></div></div></div></div>
+   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approved By,</i></div><div class="bx">${sbox(sg.prepared)}${sbox(sg.approved)}</div></div></div></div>
   ${wm?`<div class="wm">${wm}</div>`:''}<img class="ft" src="${D.FRAME.footer}"></div></body></html>`;};
 P.showDoc=function(title,html,fname){const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(title)}</b><button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button>${fname?'<button class="btn btn-sm" id="px"><i data-g3="download" data-s="14"></i> Excel</button>':''}<button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
@@ -1016,38 +1079,55 @@ P.showDoc=function(title,html,fname){const m=document.createElement('div');m.cla
   return m;};
 P.print=function(id){const r=D.byId(id);if(r)P.showDoc(r.number+'_'+(r.party||''),P.voucherHtml(r));};
 // ---------- Petty Cash Report bulanan (format Cash Report kas) ----------
-P.reportData=function(ym){const op=P.opening(ym);let bal=op.amount;const rows=[];
-  P.rows(ym).forEach(r=>(r.data.lines||[]).forEach(l=>{const inn=r.data.dir==='in';bal+=inn?l.amount:-l.amount;rows.push({date:r.doc_date,ref:r.number,desc:l.desc+(r.data.bsi_withdrawal&&inn?' (BSI withdrawal)':''),note:l.std_id?(l.note||''):'',debit:inn?l.amount:0,credit:inn?0:l.amount,bal});}));
+P.reportData=function(ym,ac='all'){const op=P.opening(ym,ac);let bal=op.amount;const rows=[];
+  P.rows(ym,ac).forEach(r=>(r.data.lines||[]).forEach(l=>{const d=r.data,inn=d.dir==='in',tr=d.dir==='tr',v=dn(l.amount);
+    const deb=tr?(ac===d.to_account?v:0):inn?v:0,cre=tr?(ac===d.from_account?v:0):inn?0:v;bal+=deb-cre;
+    let note=l.std_id?(l.note||''):'';
+    if(tr&&ac==='all')note=[`IDR ${dfmt(v)}, total balance unchanged`,note].filter(Boolean).join(' · ');
+    else if(ac==='all'&&P.cashOf(r)!=='1-11100')note=['Cash account: '+P.cashName(P.cashOf(r)),note].filter(Boolean).join(' · ');
+    rows.push({date:r.doc_date,ref:r.number,desc:l.desc+(d.bsi_withdrawal&&inn?' (BSI withdrawal)':''),note,debit:deb,credit:cre,bal});}));
   const ti=rows.reduce((s,x)=>s+x.debit,0),to=rows.reduce((s,x)=>s+x.credit,0);
   const end=new Date(+ym.slice(0,4),+ym.slice(5,7),0);const endS=end.getFullYear()+'-'+String(end.getMonth()+1).padStart(2,'0')+'-'+String(end.getDate()).padStart(2,'0');
-  return{ym,op,rows,ti,to,close:op.amount+ti-to,notes:(P.set?.notes||{})[ym]||'',sign:P.dl(endS),period:new Date(ym+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})};};
-P.RCSS='.pcr{font-family:Arial,Helvetica,sans-serif}.pcr .r{text-align:right}.pcr h2{margin:0;font-size:12pt}.pcr .sub{font-size:9pt;margin:1mm 0}table.cr{width:100%;border-collapse:collapse;font-size:8pt}table.cr th{border:.3mm solid #111;background:#f1f5f9;padding:1.4mm}table.cr td{border:.3mm solid #111;padding:1.2mm 1.4mm;vertical-align:top;white-space:nowrap}table.cr td.ds{white-space:normal}.pcr .nt{font-size:8.5pt;margin-top:4mm;white-space:pre-wrap}.pcr .sg{display:flex;justify-content:space-between;font-size:8.5pt;margin-top:4mm;text-align:center}.pcr .sg div{width:50mm}.pcr .sg .ln{margin-top:16mm;font-weight:700}';
-P.reportBody=function(ym){const R=P.reportData(ym);const n=v=>v?dfmt(v):'';
-  return`<div class="pcr"><h2>PT. ANDRIKA MITRA SOLUSI</h2><div class="sub"><b>Petty Cash Report</b></div><div class="sub">Period: ${esc(R.period)}</div></div>
+  // tanda tangan: beku per bulan setelah laporan dicetak/diunduh; sebelum itu ikut Settings + user yang login
+  const fz=P.set?.report_sign?.[ym],sg=fz||{prepared:{name:USER?.name||USER?.username||'',title:USER?.job_title||''},...(P.set?.signatories||{reviewed:{name:'',title:''},approved:{name:'',title:''}})};
+  return{ym,ac,op,rows,ti,to,close:op.amount+ti-to,acc:P.CASH.map(([c,n])=>({code:c,name:n,...P.sum(ym,c)})),sg,frozen:!!fz,notes:(P.set?.notes||{})[ym]||'',sign:P.dl(endS),period:new Date(ym+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})};};
+P.RCSS='.pcr{font-family:Arial,Helvetica,sans-serif}.pcr .r{text-align:right}.pcr h2{margin:0;font-size:12pt}.pcr .sub{font-size:9pt;margin:1mm 0}table.cr{width:100%;border-collapse:collapse;font-size:8pt}table.cr th{border:.3mm solid #111;background:#f1f5f9;padding:1.4mm}table.cr td{border:.3mm solid #111;padding:1.2mm 1.4mm;vertical-align:top;white-space:nowrap}table.cr td.ds{white-space:normal}.pcr .nt{font-size:8.5pt;margin-top:4mm;white-space:pre-wrap}.pcr .sg{display:flex;justify-content:space-between;font-size:8.5pt;margin-top:4mm;text-align:center}.pcr .sg div{width:50mm}.pcr .sg .ln{margin-top:16mm;border-top:.3mm solid #111;padding-top:1mm;font-weight:700}.pcr .sg small{display:block;font-size:7.5pt}table.ca{width:100%;border-collapse:collapse;font-size:8pt;margin-top:4mm}table.ca th{border:.3mm solid #111;background:#f1f5f9;padding:1mm 1.4mm}table.ca td{border:.3mm solid #111;padding:1mm 1.4mm}';
+P.reportBody=function(ym,ac){const R=P.reportData(ym,ac);const n=v=>v?dfmt(v):'',nt=v=>v<0?'('+dfmt(-v)+')':n(v);
+  const sgn=(l,x)=>`<div>${l},<div class="ln">${esc(x.name)||'&nbsp;'}</div>${x.title?`<small>${esc(x.title)}</small>`:''}</div>`,tt=k=>R.acc.reduce((s,a)=>s+a[k],0);
+  return`<div class="pcr"><h2>PT. ANDRIKA MITRA SOLUSI</h2><div class="sub"><b>Petty Cash Report</b></div><div class="sub">Period: ${esc(R.period)}</div>${R.ac==='all'?'':`<div class="sub">Cash Account: ${esc(P.cashName(R.ac)+' ('+R.ac+')')}</div>`}</div>
   <table class="cr" data-split style="margin-top:3mm"><colgroup><col style="width:15%"><col style="width:13%"><col><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
   <tr data-h><th>Date</th><th>Reff. Code</th><th>Description</th><th>Debet</th><th>Credit</th><th>Balance</th></tr>
   <tr data-i><td></td><td></td><td class="ds"><b>Opening Balance</b></td><td></td><td></td><td class="r"><b>${dfmt(R.op.amount)}</b></td></tr>
   ${R.rows.map(x=>`<tr data-i><td>${esc(fmtDate(x.date))}</td><td>${esc(x.ref)}</td><td class="ds">${esc(x.desc)}${x.note?`<div style="font-size:7.5pt;color:#555">${esc(x.note)}</div>`:''}</td><td class="r">${n(x.debit)}</td><td class="r">${n(x.credit)}</td><td class="r">${dfmt(x.bal)}</td></tr>`).join('')}
   <tr data-i><td colspan="3"><b>Total Transaction</b></td><td class="r"><b>${dfmt(R.ti)}</b></td><td class="r"><b>${dfmt(R.to)}</b></td><td class="r"><b>${dfmt(R.close)}</b></td></tr></table>
-  <div class="pcr" data-k="end"><div class="nt"><b>Notes :</b> ${esc(R.notes)||'—'}</div><div class="sub r" style="margin-top:4mm">Tangerang, ${esc(R.sign)}</div>
-  <div class="sg"><div>Prepared by,<div class="ln">Ratu</div>(Staff Admin)</div><div>Reviewed by,<div class="ln">Dedi Candra</div>(Associate Director)</div><div>Approved by,<div class="ln">Andri Ajis</div>(Director)</div></div></div>`;};
-P.wrapReport=ym=>D.wrap({status:''},P.reportBody(ym)).replace('</style>',P.RCSS+'</style>');
-P.report=async function(ym){if(!P.set)await P.load();const R=P.reportData(ym);const adm=isAdmDir();
-  const m=P.showDoc('Petty Cash Report '+R.period,P.wrapReport(ym),'x');
-  m.querySelector('#px').onclick=()=>P.excel(ym);
-  if(adm){const b=document.createElement('button');b.className='btn btn-sm';b.textContent='Notes';b.onclick=async()=>{const t=prompt('Notes for '+R.period+' (printed under the report):',R.notes);if(t===null)return;try{P.set=await papi.settings({p_ym:ym,p_notes:t});m.remove();P.report(ym);}catch(e){toast(e.message,1);}};m.querySelector('#pc').before(b);}};
+  <div class="pcr" data-k="end"><table class="ca"><tr><th style="text-align:left">Balance per account</th><th>Opening</th><th>Cash In</th><th>Cash Out</th><th>Transfer</th><th>Closing</th></tr>${R.acc.map(a=>`<tr><td>${esc(a.name)} (${a.code})</td><td class="r">${dfmt(a.open)}</td><td class="r">${n(a.i)}</td><td class="r">${n(a.o)}</td><td class="r">${nt(a.t)}</td><td class="r">${dfmt(a.close)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${dfmt(tt('open'))}</b></td><td class="r"><b>${n(tt('i'))}</b></td><td class="r"><b>${n(tt('o'))}</b></td><td class="r"><b>${nt(tt('t'))}</b></td><td class="r"><b>${dfmt(tt('close'))}</b></td></tr></table><div class="nt"><b>Notes :</b> ${esc(R.notes)||'—'}</div><div class="sub r" style="margin-top:4mm">Tangerang, ${esc(R.sign)}</div>
+  <div class="sg">${sgn('Prepared By',R.sg.prepared)}${sgn('Reviewed By',R.sg.reviewed)}${sgn('Approved By',R.sg.approved)}</div></div>`;};
+P.wrapReport=(ym,ac)=>D.wrap({status:''},P.reportBody(ym,ac)).replace('</style>',P.RCSS+'</style>');
+P.repName=(R)=>'Petty Cash Report '+R.period+(R.ac==='all'?'':' - '+P.cashName(R.ac));
+P.freeze=async function(ym){if(P.set?.report_sign?.[ym])return;const s=await papi.repSign(ym);P.set.report_sign={...(Array.isArray(P.set.report_sign)?{}:P.set.report_sign),[ym]:s};};
+P.report=async function(ym,ac){ac=ac||P.ac;try{if(!A.rows)await P.load();else P.set=await papi.settings();}catch(e){return toast(e.message,1);}const R=P.reportData(ym,ac);const adm=isAdmDir();
+  const m=P.showDoc(P.repName(R),P.wrapReport(ym,ac),'x'),pc=m.querySelector('#pc'),again=x=>{m.remove();P.report(ym,x||ac);};
+  const pp=m.querySelector('#pp'),doPrint=pp.onclick;pp.onclick=async()=>{try{await P.freeze(ym);}catch(e){return toast(e.message,1);}doPrint();};
+  m.querySelector('#px').onclick=async()=>{try{await P.freeze(ym);}catch(e){return toast(e.message,1);}P.excel(ym,ac);};
+  const sel=document.createElement('select');sel.className='inp';sel.style.cssText='width:auto;padding:4px 8px';sel.setAttribute('aria-label','Cash account');sel.innerHTML=[['all','All accounts'],...P.CASH].map(([c,n])=>`<option value="${c}" ${c===ac?'selected':''}>${n}</option>`).join('');sel.onchange=()=>again(sel.value);m.querySelector('.mh b').after(sel);
+  const btn=(t,f,h)=>{const b=document.createElement('button');b.className='btn btn-sm';b.textContent=t;b.title=h||'';b.onclick=f;pc.before(b);};
+  if(adm)btn('Notes',async()=>{const t=prompt('Notes for '+R.period+' (printed under the report):',R.notes);if(t===null)return;try{P.set=await papi.settings({p_ym:ym,p_notes:t});again();}catch(e){toast(e.message,1);}});
+  if(adm&&R.frozen)btn('Update signatures',async()=>{if(!confirm('This report was already issued with the names and titles shown. Use the current Signatories and your own name instead?'))return;try{await papi.repSign(ym,true);again();}catch(e){toast(e.message,1);}},'The names were fixed when this report was first printed or downloaded');};
 // Excel dengan rumus hidup (Balance & Total pakai rumus)
-P.excel=async function(ym){try{await R.loadXlsx();}catch(e){return toast(e.message,1);}const X=P.reportData(ym);const ws={};const put=(c,v)=>ws[c]=v;
-  put('A1',{t:'s',v:'PT. ANDRIKA MITRA SOLUSI'});put('A2',{t:'s',v:'Petty Cash Report'});put('A3',{t:'s',v:'Period: '+X.period});
+P.excel=async function(ym,ac){try{await R.loadXlsx();}catch(e){return toast(e.message,1);}const X=P.reportData(ym,ac);const ws={};const put=(c,v)=>ws[c]=v;
+  put('A1',{t:'s',v:'PT. ANDRIKA MITRA SOLUSI'});put('A2',{t:'s',v:'Petty Cash Report'});put('A3',{t:'s',v:'Period: '+X.period+(X.ac==='all'?'':' · Cash Account: '+P.cashName(X.ac)+' ('+X.ac+')')});
   ['Date','Reff. Code','Description','Debet','Credit','Balance'].forEach((h,i)=>put('ABCDEF'[i]+'4',{t:'s',v:h}));
   put('C6',{t:'s',v:'Opening Balance'});put('F6',{t:'n',v:X.op.amount,z:'#,##0'});let r=7;
   X.rows.forEach(x=>{put('A'+r,{t:'s',v:fmtDate(x.date)});put('B'+r,{t:'s',v:x.ref});put('C'+r,{t:'s',v:x.note?x.desc+'\n'+x.note:x.desc});if(x.debit)put('D'+r,{t:'n',v:x.debit,z:'#,##0'});if(x.credit)put('E'+r,{t:'n',v:x.credit,z:'#,##0'});put('F'+r,{t:'n',f:`F${r-1}+D${r}-E${r}`,z:'#,##0'});r++;});
   const last=r-1;r++;put('A'+r,{t:'s',v:'Total Transaction'});put('D'+r,{t:'n',f:`SUM(D7:D${Math.max(7,last)})`,z:'#,##0'});put('E'+r,{t:'n',f:`SUM(E7:E${Math.max(7,last)})`,z:'#,##0'});put('F'+r,{t:'n',f:`F6+D${r}-E${r}`,z:'#,##0'});
+  r+=2;['Balance per account','Opening','Cash In','Cash Out','Transfer','Closing'].forEach((h,i)=>put('ABCDEF'[i]+r,{t:'s',v:h}));const a0=r+1;
+  X.acc.forEach(a=>{r++;put('A'+r,{t:'s',v:a.name+' ('+a.code+')'});['open','i','o','t'].forEach((k,i)=>put('BCDE'[i]+r,{t:'n',v:a[k],z:'#,##0'}));put('F'+r,{t:'n',f:`B${r}+C${r}-D${r}+E${r}`,z:'#,##0'});});
+  r++;put('A'+r,{t:'s',v:'Total'});'BCDEF'.split('').forEach(c=>put(c+r,{t:'n',f:`SUM(${c}${a0}:${c}${r-1})`,z:'#,##0'}));
   r+=2;put('B'+r,{t:'s',v:'Notes :'});put('C'+r,{t:'s',v:X.notes||''});r+=2;put('E'+r,{t:'s',v:'Tangerang, '+X.sign});r++;
-  put('A'+r,{t:'s',v:'Prepared by,'});put('C'+r,{t:'s',v:'Reviewed by,'});put('E'+r,{t:'s',v:'Approved by,'});r+=3;
-  put('A'+r,{t:'s',v:'Ratu'});put('C'+r,{t:'s',v:'Dedi Candra'});put('E'+r,{t:'s',v:'Andri Ajis'});r++;put('A'+r,{t:'s',v:'(Staff Admin)'});put('C'+r,{t:'s',v:'(Associate Director)'});put('E'+r,{t:'s',v:'(Director)'});
-  ws['!ref']='A1:F'+r;ws['!cols']=[{wch:12},{wch:12},{wch:50},{wch:16},{wch:16},{wch:16}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,ym);XLSX.writeFile(wb,'Petty Cash Report '+X.period+'.xlsx');};
+  put('A'+r,{t:'s',v:'Prepared By,'});put('C'+r,{t:'s',v:'Reviewed By,'});put('E'+r,{t:'s',v:'Approved By,'});r+=3;
+  const sg=[['A',X.sg.prepared],['C',X.sg.reviewed],['E',X.sg.approved]];sg.forEach(([c,x])=>put(c+r,{t:'s',v:x.name}));r++;sg.forEach(([c,x])=>{if(x.title)put(c+r,{t:'s',v:x.title});});
+  ws['!ref']='A1:F'+r;ws['!cols']=[{wch:24},{wch:14},{wch:50},{wch:16},{wch:16},{wch:16}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,ym);XLSX.writeFile(wb,P.repName(X)+'.xlsx');};
 
 // =====================================================================
 //  DOCUMENT REGISTER — register nomor dokumen AMS (pengganti Excel Registrasi & Database Penomoran)
@@ -1403,7 +1483,7 @@ function renderNav(){
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${G3.ic(m.ic,24)}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
-function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='signatories')SG.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 // Halaman Privacy Policy publik (dipakai di layar persetujuan Google): siakun.ptams.id/?privacy
 function showPrivacy(){
   document.title='Privacy Policy — SiAkun';
@@ -2610,7 +2690,7 @@ A.render=function(){
     <div style="flex:1"></div>
     ${ed?'<button class="btn btn-pri" onclick="A.edit()"><i data-g3="add"></i> New Account</button>':''}
   </div>
-  <div class="ksum asum">${AGROUP.map(([k,l])=>`<button class="ks${A.cls===k?' on':''}" onclick="A.setCls('${k}')"><i class="kd ad-${k}"></i><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
+  <div class="ksum asum">${AGROUP.map(([k,l])=>`<button class="ks${A.cls===k?' on':''}" onclick="A.setCls('${k}')"><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
   <div class="card kcard">${list.length?`<table class="list klist alist"><thead><tr><th>Code</th><th>Account Name</th><th>Type</th><th>Normal Balance</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table>`
     :`<div class="empty">${rows.length?'No matching accounts.':'No accounts yet.'}</div>`}</div>${A.notesHtml()}`;
 };
@@ -2824,7 +2904,7 @@ D.render=function(){
   const tot={},fxm={};const addFx=(k,r,cur,fx)=>{const o=fxm[k]=fxm[k]||{est:false,parts:{},miss:{}};if(fx){{const kk=cur+'@'+fx.rate+'@'+(fx.date||'')+'@'+fx.status;o.parts[kk]=(o.parts[kk]||0)+dn(r.total);}if(fx.status!=='Actual')o.est=true;}else o.miss[cur]=(o.miss[cur]||0)+dn(r.total);};
   all.filter(r=>D.live(r)&&r.status!=='Draft').forEach(r=>{const cur=D.cur(r.currency);if(cur==='IDR'){tot[r.ym]=(tot[r.ym]||0)+dn(r.total);tot.all=(tot.all||0)+dn(r.total);return;}
     const fx=D.fx(r);if(fx){const v=Math.round(dn(r.total)*fx.rate);tot[r.ym]=(tot[r.ym]||0)+v;tot.all=(tot.all||0)+v;}addFx(r.ym,r,cur,fx);addFx('all',r,cur,fx);});
-  const fxNote=k=>{const o=fxm[k];if(!o)return'';const ps=Object.entries(o.parts).map(([kk,v])=>{const [cu,ra,dt,st]=kk.split('@');return st==='Actual'?`incl. ${cu} ${dfmt(v)} @ ${dfmt(+ra,2)} (actual)`:`incl. ${cu} ${dfmt(v)} est. @ ${dfmt(+ra,2)}${dt?' ('+fmtDate(dt)+')':''}`;});const ms=Object.entries(o.miss).map(([cu,v])=>`${cu} ${dfmt(v)} not included (no rate)`);return[...ps,...ms].map(x=>`<i class="dfx">${esc(x)}</i>`).join('');};
+  const fxNote=k=>{const o=fxm[k];if(!o)return null;const ps=Object.entries(o.parts).map(([kk,v])=>{const [cu,ra,dt,st]=kk.split('@');return st==='Actual'?`incl. ${cu} ${dfmt(v)} @ ${dfmt(+ra,2)} (actual)`:`incl. ${cu} ${dfmt(v)} est. @ ${dfmt(+ra,2)}${dt?' ('+fmtDate(dt)+')':''}`;});const ms=Object.entries(o.miss).map(([cu,v])=>`${cu} ${dfmt(v)} not included (no rate)`);return{tip:[...ps,...ms].join('\n'),miss:ms.length>0};};
   const cnt={};all.filter(D.live).forEach(r=>{cnt[r.ym]=(cnt[r.ym]||0)+1;});
   let heads=[...latest.values()];
   if(D.ym!=='all')heads=heads.filter(r=>r.ym===D.ym);
@@ -2868,7 +2948,7 @@ D.render=function(){
     <div style="flex:1"></div>
     <button class="btn btn-pri" onclick="D.newDoc('${t}')"><i data-g3="add"></i> New ${t}${t==='PO'?' from PR':''}</button>
   </div>
-  <div class="ksum dsum">${sums.map(([k,l,n,tt])=>`<button class="ks${D.ym===k?' on':''}" onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}${fxm[k]?.est?' <small class="dest" title="Uses an estimated exchange rate">est.</small>':''}</em>${fxNote(k)}`:''}</span></button>`).join('')}</div>
+  <div class="ksum dsum">${sums.map(([k,l,n,tt])=>{const fn=t!=='DO'?fxNote(k):null;return`<button class="ks${D.ym===k?' on':''}"${fn?` title="${esc(fn.tip)}"`:''} onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}${fn?` <small class="dest" style="white-space:nowrap">${fn.miss?'rate missing':fxm[k].est?'est.':'FX'} ⓘ</small>`:''}</em>`:''}</span></button>`;}).join('')}</div>
   <div class="card kcard">${heads.length?`<table class="list dlist"><thead><tr><th>No.</th><th>${DT[t].party}${t==='PR'?' / Description':''}</th><th>${t==='DO'?'Items':'Total'}</th><th>Status</th><th>${t==='PO'?'Delivery':'PO'}</th><th></th></tr></thead><tbody>${heads.map(r=>row(r)).join('')}</tbody></table>`
     :`<div class="empty">${all.length?'No matching documents.':'No documents yet.'}</div>`}</div>
   ${t!=='DO'?`<div class="hint" style="margin-top:8px">Monthly totals count Signed documents only (latest version, not cancelled, IDR).</div>`:''}`;
