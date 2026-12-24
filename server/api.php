@@ -536,6 +536,7 @@ const ACC_BSI = '1-11200';
 function pc_ensure(): void {
   static $done = false; if ($done) return; $done = true;
   pc_fix_v2();
+  pc_fix_v3();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
@@ -663,6 +664,45 @@ const PC_STD_SEED = [
   ['out', 'Office Equipment (Asset)', '1-21100'],
   ['out', 'Furniture & Fixtures (Asset)', '1-21400'],
   ['out', 'Office Renovation', '1-21500']];
+// Perbaikan rincian baris voucher hasil import (24 Des 2026, permintaan Ratu). Sekali jalan.
+// Cari voucher per tanggal + Ref lama; baris lama (jumlah = total rincian) diganti baris rincian. Total voucher tidak berubah.
+const PC_SPLIT_V3 = [
+  ['2026-03-01', 'CR.30001', 69000, [['Kalender', '6-12200', 50000], ['Ongkir kalender', '6-12200', 19000]]],
+  ['2026-04-03', 'CR.40002', 47000, [['Tempat Tissue Direktur', '6-12400', 32000], ['Botol Pump Sabun', '6-12400', 15000]]],
+  ['2026-04-20', 'CR.40011', 52800, [['Permen', '6-12300', 21100], ['Kopi', '6-12300', 31700]]],
+  ['2026-04-27', 'CR.40013', 80200, [['Kipas', '6-12500', 40000], ['Lampu', '6-12500', 40200]]],
+  ['2026-06-14', 'CR.60005', 68000, [['ATK', '6-12200', 20000], ['Konsumsi', '6-12300', 48000]]],
+  ['2026-07-20', 'CR.70009', 40000, [['Tissue', '6-12400', 25000], ['Sabun Cuci Piring', '6-12400', 15000]]],
+  ['2026-09-01', 'CR.90001', 660000, [['Selang Toilet', '6-16000', 60000], ['Sunblast Kaca', '6-16000', 600000]]],
+  ['2026-11-28', 'CR.10016', 14160000, [['Gaji Elsanty Mulyasmi (PKWT, 26 Okt-25 Nov, potong izin 6 hari)', '6-11000', 2660000], ['Gaji Faldi Haris (PKWT, 26 Okt-25 Nov)', '6-11000', 5500000], ['Gaji Ratu', '6-11000', 6000000]]],
+];
+function pc_fix_v3(): void {
+  if (setting_get('pc_fix_v3') !== null || db()->inTransaction()) return;
+  tx(function () {
+    $res = [];
+    foreach (PC_SPLIT_V3 as [$date, $ref, $sum, $parts]) {
+      $cand = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND doc_date=?", [$date])->fetchAll(),
+        fn($r) => $r['number'] === $ref || (jdec($r['data'])['legacy_ref'] ?? '') === $ref));
+      if (count($cand) !== 1) { $res[] = "$date $ref: voucher not found (" . count($cand) . ')'; continue; }
+      $r = $cand[0]; $d = jdec($r['data']);
+      if ($r['status'] !== 'Posted') { $res[] = "$date $ref: status {$r['status']}, not changed"; continue; }
+      $tot = array_sum(array_column($parts, 2)); if (abs($tot - $sum) > 0.001) { $res[] = "$date $ref: parts total $tot != $sum"; continue; }
+      $idx = []; foreach ($d['lines'] as $i => $l) if (abs((float)$l['amount'] - $sum) < 0.001) $idx[] = $i;
+      if (count($idx) !== 1) { $res[] = "$date $ref: line of $sum not found uniquely (" . count($idx) . ')'; continue; }
+      $old = $d['lines'][$idx[0]]; $new = [];
+      foreach ($parts as [$desc, $acc, $amt]) { $ac = acct($acc); $nl = ['desc' => $desc, 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => (float)$amt]; if (!empty($old['note'])) $nl['note'] = $old['note']; $new[] = $nl; }
+      $before = (float)array_sum(array_column($d['lines'], 'amount'));
+      array_splice($d['lines'], $idx[0], 1, $new);
+      $after = (float)array_sum(array_column($d['lines'], 'amount'));
+      if (abs($before - $after) > 0.001 || abs($after - (float)$r['total']) > 0.001) { $res[] = "$date $ref: total would change, not changed"; continue; }
+      $d['split_from'] = array_merge($d['split_from'] ?? [], [['desc' => $old['desc'], 'account' => $old['account'], 'amount' => $old['amount'], 'at' => now6()]]);
+      $d['journal'] = pc_journal($d);
+      q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), 'system', now6(), $r['id']]);
+      $res[] = "$date $ref: OK ({$r['number']}, " . count($new) . ' lines)';
+    }
+    setting_put('pc_fix_v3', jenc(['result' => $res, 'at' => now6()]));
+  });
+}
 // Isi awal Standard Transactions (daftar baku dari Ratu, 24 Des 2026). Sekali jalan; daftar lama (kalau ada) diganti.
 function pc_std_seed(): void {
   if (setting_get('pc_std_seed_v1') !== null || db()->inTransaction()) return;
