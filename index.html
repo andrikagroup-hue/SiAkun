@@ -841,9 +841,9 @@ SG.list=async function(){
     <div class="kf"><label class="hint">Name <b class="req">*</b></label><input class="inp" id="sg-${k}-n" maxlength="100" value="${esc(SG.d[k].name)}"></div>
     <div class="kf"><label class="hint">Job title (English)</label><input class="inp" id="sg-${k}-t" maxlength="100" value="${esc(SG.d[k].title)}" placeholder="Leave blank to print the name only"></div></div></div>`;
   c.innerHTML=`<div class="card" style="max-width:760px;padding:20px">
-    ${row('reviewed','Reviewed By','Petty Cash Report')}${row('approved','Approved By','Petty Cash Report and Cash In / Cash Out / Cash Transfer vouchers')}
-    <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">Prepared By</div><div class="hint">Filled in automatically with the name and job title of the user who makes the voucher or report. Set the job title in the <a href="#" onclick="go('users');return false">Users</a> menu.</div></div>
-    <div class="hint" style="margin-bottom:14px">Changes apply to new documents. Posted vouchers and issued reports keep the names they were made with.</div>
+    ${row('reviewed','Reviewed By','Petty Cash Report')}${row('approved','Approved By','Petty Cash Report')}
+    <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">Prepared By</div><div class="hint">Filled in automatically with the name and job title of the user who makes the report. Set the job title in the <a href="#" onclick="go('users');return false">Users</a> menu.</div></div>
+    <div class="hint" style="margin-bottom:14px">Used on the Petty Cash Report only; vouchers are printed with empty signature boxes. Reports already issued keep the names they were made with.</div>
     <div style="display:flex;justify-content:flex-end"><button class="btn btn-pri" id="sg-ok" onclick="SG.save()">Save</button></div></div>`;
 };
 SG.save=async function(){const b=$('#sg-ok'),v=k=>({name:$('#sg-'+k+'-n').value,title:$('#sg-'+k+'-t').value});b.disabled=true;
@@ -1041,9 +1041,8 @@ P.del=async function(id){const r=D.byId(id);if(!confirm(`Delete draft ${r.number
   try{await papi.del(id);K.close();toast('Draft deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
 // ---------- cetak voucher CASH IN/OUT — mengikuti form kertas AMS (setengah A4 = A5 landscape); >4 baris pindah ke A4 portrait ----------
-// nama + jabatan tanda tangan: dari data yang dibekukan di voucher; voucher lama hanya punya nama
-P.signOf=d=>({prepared:d.sign?.prepared||{name:d.prepared_by||'',title:''},approved:d.sign?.approved||{name:d.approved_by||'',title:''}});
-P.voucherHtml=function(r){const d=r.data||{},sg=P.signOf(d),tr=d.dir==='tr',sbox=x=>`<div><span class="sn">${esc(x.name)}${x.title?`<small>${esc(x.title)}</small>`:''}</span></div>`,wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
+// Kolom tanda tangan voucher sengaja kosong (kotak + garis, seperti form kertas); nama + jabatan hanya di Petty Cash Report
+P.voucherHtml=function(r){const d=r.data||{},tr=d.dir==='tr',wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
   const L=d.lines||[],big=L.length>4,H=big?297:148,rh=L.length>26?5.6:7.2;
   const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}${l&&l.std_id&&l.note?`<span class="nt">${esc(l.note)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>
@@ -1061,7 +1060,7 @@ P.voucherHtml=function(r){const d=r.data||{},sg=P.signOf(d),tr=d.dir==='tr',sbox
   .bt{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4mm}.am{display:grid;grid-template-columns:30mm 9mm 46mm;align-items:center}
   .am i{font-style:italic}.am .sh{font-style:normal;font-size:11pt;text-align:left}
   .sg{width:73mm;text-align:center}.sg b{display:block;font-size:10.5pt;margin-bottom:1mm}.sg .hh{display:flex}.sg .hh i{flex:1;font-size:9pt}
-  .bx{display:flex;border:.35mm solid #111;height:19mm}.bx div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.sn{width:88%;border-top:.25mm solid #333;font-size:8.5pt;line-height:1.15;padding:.4mm 0 .6mm;overflow-wrap:anywhere}.sn small{display:block;font-size:7pt;line-height:1.1}.ca{position:absolute;left:0;top:14.6mm;display:grid;grid-template-columns:34mm 5mm 1fr;font-size:10.5pt}.ct{min-height:1px}.bx div+div{border-left:.35mm solid #111}
+  .bx{display:flex;border:.35mm solid #111;height:19mm}.bx div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.sn{width:88%;border-top:.25mm solid #333;height:3.5mm}.ca{position:absolute;left:0;top:14.6mm;display:grid;grid-template-columns:34mm 5mm 1fr;font-size:10.5pt}.ct{min-height:1px}.bx div+div{border-left:.35mm solid #111}
   .wm{position:absolute;top:${big?110:50}mm;left:0;right:0;text-align:center;font:800 70px Arial;color:rgba(220,38,38,.18);transform:rotate(-18deg)}
   @media print{html,body{background:#fff}.pg{margin:0}}</style></head><body><div class="pg">
   <img class="lg" src="${D.FRAME.logo}"><div class="ct"><h1>${({in:'CASH IN',tr:'CASH TRANSFER'})[d.dir]||'CASH OUT'}</h1>${tr?'':`<div class="ca"><b>Cash Account</b><b>:</b><span>${esc(P.cashName(P.cashOf(r)))}</span></div>`}
@@ -1070,7 +1069,7 @@ P.voucherHtml=function(r){const d=r.data||{},sg=P.signOf(d),tr=d.dir==='tr',sbox
   <div class="fl"><b>Amount in Words</b><b>:</b><div class="sh">${esc(D.words(r.total,'IDR'))}</div></div>
   <div class="fl ds"><b>Description</b><b>:</b><div class="dsl">${rows}</div></div>
   <div class="bt"><div class="am"><b>Amount</b><i>IDR</i><div class="sh">${dfmt(r.total)}</div></div>
-   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approved By,</i></div><div class="bx">${sbox(sg.prepared)}${sbox(sg.approved)}</div></div></div></div>
+   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approved By,</i></div><div class="bx"><div><span class="sn"></span></div><div><span class="sn"></span></div></div></div></div></div>
   ${wm?`<div class="wm">${wm}</div>`:''}<img class="ft" src="${D.FRAME.footer}"></div></body></html>`;};
 P.showDoc=function(title,html,fname){const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(title)}</b><button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button>${fname?'<button class="btn btn-sm" id="px"><i data-g3="download" data-s="14"></i> Excel</button>':''}<button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
