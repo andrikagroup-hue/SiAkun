@@ -704,18 +704,38 @@ const RC={m:new Map(),fl:new Map(),gen:0,
   key:(fn,b)=>fn+Object.entries(b||{}).filter(([k,v])=>k!=='p_session_token'&&v!=null).map(x=>x.join('=')).sort().join('&'),
   fresh:(...f)=>f.every(x=>RC.m.get(RC.key('siakun_'+x))?.gen===RC.gen),
   sig:(...f)=>f.map(x=>RC.m.get(RC.key('siakun_'+x))?.etag).join(),
-  unpack(raw){const o=JSON.parse(raw);if(!o||!o.__pack)return o;const k=o.k,w=x=>{if(typeof x==='string')return x.startsWith(k)?o.__pack[+x.slice(k.length)]:x;if(x&&typeof x==='object')for(const i in x)x[i]=w(x[i]);return x;};return w(o.d);}};
+  unpack(o){if(!o||!o.__pack)return o;const k=o.k,w=x=>{if(typeof x==='string')return x.startsWith(k)?o.__pack[+x.slice(k.length)]:x;if(x&&typeof x==='object')for(const i in x)x[i]=w(x[i]);return x;};return w(o.d);}};
 async function rpc(fn,body,opt={}){
   // hanya pembacaan murni (pc_settings dengan isian = penyimpanan)
   if(RC.read.has(fn)&&!Object.keys(body||{}).some(k=>!['p_session_token','p_key','p_type'].includes(k))){
-    const k=RC.key(fn,body);if(RC.fl.has(k))return RC.unpack(await RC.fl.get(k));
+    const k=RC.key(fn,body);if(RC.fl.has(k))return JSON.parse(await RC.fl.get(k));
     const c=RC.m.get(k),gen=RC.gen;
-    const pr=(async()=>{const r=await rpcRaw(fn,{...body,p_etag:c?.etag||'',p_pack:1},{...opt,raw:1});const raw=r.raw==='{"__same":1}'?c.raw:r.raw;if(r.etag)RC.m.set(k,{etag:r.etag,raw,gen});return raw;})();
-    RC.fl.set(k,pr);try{return RC.unpack(await pr);}finally{if(RC.fl.get(k)===pr)RC.fl.delete(k);}
+    const pr=(async()=>{const r=await rpcBatch(fn,body,c?.etag,opt);const raw=r.s?c.raw:JSON.stringify(r.b??null);RC.m.set(k,{etag:r.s?c.etag:r.e,raw,gen});return raw;})();
+    RC.fl.set(k,pr);try{return JSON.parse(await pr);}finally{if(RC.fl.get(k)===pr)RC.fl.delete(k);}
   }
+  if(opt.batch)return(await rpcBatch(fn,body,'',opt)).b;
   if(RC.neutral.has(fn))return rpcRaw(fn,body,opt);
   RC.gen++;RC.fl.clear();try{return await rpcRaw(fn,body,opt);}finally{RC.gen++;RC.fl.clear();}
 }
+// Semua pembacaan yang diminta pada saat yang sama digabung jadi satu permintaan ke server (hosting melayani satu per satu).
+let BQ=null;
+function rpcBatch(fn,body,etag,opt){return new Promise((ok,no)=>{const it={fn,args:body||{},etag:etag||'',opt,ok,no};if(BQ)return void BQ.push(it);BQ=[it];sendBatch();});}
+async function sendBatch(){
+  for(let i=0;i<12;i++)await null; // beri kesempatan panggilan lain ikut
+  const q=BQ;BQ=null;
+  try{
+    const r=RC.unpack(await rpcRaw('siakun_batch',{calls:q.map(({fn,args,etag})=>({fn,args,etag}))},{noSession:true,timeout:20000}));
+    q.forEach((it,i)=>{const x=r[i]||{err:'No response'};if(x.err===undefined)return it.ok(x);const m=trErr(x.err);sessionGone(m,it.opt);it.no(new Error(m));});
+  }catch(e){q.forEach(it=>it.no(e));}
+}
+let GONE=false;
+function sessionGone(msg,opt){
+  if(GONE||opt?.noSession||!/session expired|invalid session/i.test(msg))return;GONE=true;
+  Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Your session has expired. Please log in again.\n\nYour unsaved work is kept in this browser. After logging in, click "Continue".');location.reload();
+}
+// Setelah halaman pertama tampil: siapkan daftar menu lain dalam satu permintaan, supaya pindah menu pertama kali pun cepat.
+function prefetch(){const no=()=>{};Promise.all([C.load(),papi.settings().then(x=>P.set=x),papi.stdList().then(x=>P.std=x)]).catch(no);rapi.list().then(x=>R.d=x).catch(no);
+  Promise.all([aapi.list(),rpc('siakun_coa_info',{p_session_token:token()})]).then(([a,i])=>{A.rows=a||[];A.info=i;}).catch(no);I.load().catch(no);}
 // Tampilkan daftar yang sudah ada di layar seketika, lalu cocokkan dengan server dan gambar ulang hanya kalau ada yang berubah.
 let NAVN=0;
 const busyUI=()=>!!document.querySelector('.modal')||!!Q?.editing||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
@@ -738,10 +758,9 @@ async function rpcRaw(fn,body,opt={}){
     const res=await fetch(API_URL,{method:'POST',signal:ctrl.signal,credentials:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({fn,args:body||{}})});
     const raw=await res.text();if(window.PF)PF.log.push([fn.replace('siakun_',''),Math.round(_t0),Math.round(performance.now()-_t0),+res.headers.get('X-App-Ms')||0,Math.round((+res.headers.get('Content-Length')||raw.length)/1024)]);/*PERF*/let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
-    if(opt.raw&&res.ok)return{raw,etag:res.headers.get('X-Etag')};
     if(!res.ok){
       const msg=trErr((data&&data.message)||raw||('HTTP '+res.status));
-      if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Your session has expired. Please log in again.\n\nYour unsaved work is kept in this browser. After logging in, click "Continue".');location.reload();}
+      sessionGone(msg,opt);
       throw new Error(msg);
     }
     return data;
@@ -1281,7 +1300,7 @@ R.doImport=async function(){const b=$('#ri-ok');b.disabled=true;try{const r=awai
 // =====================================================================
 const FX={rates:{},today:'',warning:'',loaded:false};
 FX.apply=r=>{FX.rates=r.rates||{};FX.today=r.today||'';FX.warning=r.warning||'';FX.loaded=true;};
-FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.apply(r);if(r.due)FX.refresh();}catch(e){FX.warning='Exchange rates could not be loaded';}};
+FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.apply(r);if(r.due)setTimeout(FX.refresh,3000);}catch(e){FX.warning='Exchange rates could not be loaded';}};
 // ambil kurs baru dari BI tanpa menahan halaman (situs BI kadang lambat); digambar ulang hanya kalau angkanya berubah
 FX.refresh=async function(){if(FX.busy)return;FX.busy=true;const s=()=>JSON.stringify([FX.rates,FX.warning]),b=s();
   try{FX.apply(await rpc('siakun_fx_refresh',{p_session_token:token()},{timeout:40000}));if(s()!==b&&!busyUI()){if(PAGE==='kas')C.render();else if(PAGE==='pr'||PAGE==='po')D.render();}}catch(e){}finally{FX.busy=false;}};
@@ -1541,7 +1560,7 @@ function showPrivacy(){
 /*PERF-START*/
 if(/^\?perf\b/.test(location.search)){window.PF={log:[]};PF.idle=async()=>{const c=$('#content');for(let f=1;;f=0){if(!f)await new Promise(r=>{const o=new MutationObserver(()=>{o.disconnect();r();});o.observe(c,{childList:true});});if(c.children.length&&!c.querySelector('.loading')&&!$('#app').classList.contains('hidden'))return performance.now();}};
 PF.run=async()=>{const out=[],mark=()=>PF.log.length,seg=(n,ms,i)=>{const L=PF.log.slice(i);out.push(`## ${n}: ${(ms/1000).toFixed(2)} s | req ${L.length} | ${L.reduce((s,x)=>s+x[4],0)} KB`);L.forEach(x=>out.push(`   ${x[0]} start+${x[1]} total ${x[2]} server ${x[3]} ms ${x[4]} KB`));};
- const nav=performance.getEntriesByType('navigation')[0];const t=await PF.idle();seg('open',t,0);out.push(`   html ttfb ${Math.round(nav.responseStart)} done ${Math.round(nav.responseEnd)} transfer ${Math.round(nav.transferSize/1024)} KB of ${Math.round(nav.decodedBodySize/1024)}; dcl ${Math.round(nav.domContentLoadedEventEnd)}`);
+ const nav=performance.getEntriesByType('navigation')[0];const t=await PF.idle();seg('open',t,0);out.push(`   dns ${Math.round(nav.domainLookupEnd-nav.domainLookupStart)} connect ${Math.round(nav.connectEnd-nav.connectStart)} fetchStart ${Math.round(nav.fetchStart)} reqStart ${Math.round(nav.requestStart)} proto ${nav.nextHopProtocol}`);{const T=performance.now(),tk={p_session_token:token()};const z=rpcRaw('siakun_perf_sleep',tk);await rpcRaw('siakun_validate_session',tk);out.push('   during 2s job, other request took '+Math.round(performance.now()-T));await z;}out.push(`   html ttfb ${Math.round(nav.responseStart)} done ${Math.round(nav.responseEnd)} transfer ${Math.round(nav.transferSize/1024)} KB of ${Math.round(nav.decodedBodySize/1024)}; dcl ${Math.round(nav.domContentLoadedEventEnd)}`);
  performance.getEntriesByType('resource').filter(e=>!/api\.php/.test(e.name)).forEach(e=>out.push(`   res ${e.name.slice(-40)} ${Math.round(e.startTime)}+${Math.round(e.duration)} ${Math.round(e.transferSize/1024)} KB`));
  const go2=async(n,f)=>{const i=mark(),t0=performance.now();f();$('#content').firstElementChild||0;await new Promise(r=>setTimeout(r,0));const e=await PF.idle();seg(n,e-t0,i);await new Promise(r=>setTimeout(r,400));};
  for(const k of['1st','2nd'])for(const[n,f]of[['Petty Cash',()=>{C.tab='pc';go('kas');}],['Purchase Order',()=>go('po')],['Document Register',()=>go('register')],['Chart of Accounts',()=>go('coa')],['Quotation',()=>go('quotation')]])await go2(n+' '+k,f);
@@ -1556,13 +1575,13 @@ async function boot(){
   if(/^\?privacy\b/.test(location.search)){showPrivacy();return;}
   if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
   const early=[loadSigners(1),loadStamp(1),api.list({noSession:true}).catch(()=>{})]; // dikirim bersamaan dengan cek sesi, tidak antre
-  try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
+  try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true,batch:1});}
   catch(e){clearSession();$('#login').classList.remove('hidden');initGoogleLogin();if(!/session/i.test(e.message))showLoginError(e.message);return;}
   $('#app').classList.remove('hidden');
   const isOwner=String(USER.username).toLowerCase()==='ratu'&&USER.role==='Admin';
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();
   $('#u-name').textContent=USER.name||USER.username;$('#u-role').textContent=(isOwner?'Owner':USER.role)+' · '+USER.username;
-  SIGREADY=Promise.all(early.slice(0,2));renderNav();go(canMenu('quotation')?'quotation':firstMenu());
+  SIGREADY=Promise.all(early.slice(0,2));Promise.all(early).then(prefetch);renderNav();go(canMenu('quotation')?'quotation':firstMenu());
   if(window.PF)PF.run();/*PERF*/
 }
 

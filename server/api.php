@@ -1067,6 +1067,7 @@ $FN['siakun_perf_save'] = function (array $a) { require_session($a['p_session_to
 $FN['siakun_perf_db'] = function (array $a) { require_session($a['p_session_token'] ?? null, ['Admin']); $o = ['db' => (string)val('SELECT VERSION()'), 'php' => PHP_VERSION, 'opcache' => function_exists('opcache_get_status') ? (bool)@opcache_get_status(false) : null, 'zlib' => ini_get('zlib.output_compression')];
   foreach (q("SELECT doc_type t, COUNT(*) n, ROUND(SUM(LENGTH(data))/1024) kb, ROUND(SUM(LENGTH(snapshot))/1024) snap FROM siakun_docs GROUP BY doc_type")->fetchAll() as $r) $o['docs'][] = implode(' ', $r);
   $o['quot'] = implode(' ', one("SELECT COUNT(*) n, ROUND(SUM(LENGTH(data))/1024) kb FROM siakun_quotations")); foreach (['siakun_doc_register', 'siakun_contacts', 'siakun_accounts', 'siakun_items', 'siakun_audit_logs', 'siakun_sessions'] as $t) $o[$t] = (int)val("SELECT COUNT(*) FROM $t"); $t0 = microtime(true); for ($i = 0; $i < 20; $i++) val('SELECT 1'); $o['db_roundtrip_ms'] = round((microtime(true) - $t0) * 50, 2); return $o; };
+$FN['siakun_perf_sleep'] = function (array $a) { require_session($a['p_session_token'] ?? null); sleep(2); return 1; };
 //PERF-END
 $FN['siakun_pc_post'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
@@ -2177,17 +2178,32 @@ function menu_gate(string $fn, array $a): void {
   if ($id !== null && $id !== '') { $t = val('SELECT doc_type FROM siakun_docs WHERE id=?', [$id]); if ($t) { $cbBlock((string)$t); need_menu($u, doc_menu((string)$t)); } }
 }
 
-// Kirim jawaban. p_etag: isi sama dengan yang sudah dipegang browser → cukup {"__same":1}. p_pack: gambar yang sama persis (TTD/stempel) dikirim sekali.
-function send_json(string $j, array $a): void {
-  if (array_key_exists('p_etag', $a)) {
-    $e = md5($j); header('X-Etag: ' . $e);
-    if ($e === (string)$a['p_etag']) $j = '{"__same":1}';
-    elseif (!empty($a['p_pack'])) {
-      $img = []; $key = '@@' . rand_hex(8) . ':';
-      $p = preg_replace_callback('~"(data:image/[a-z+.-]++;base64,[A-Za-z0-9+/=]{1500,}+)"~', function ($m) use (&$img, $key) { $img[$m[1]] ??= count($img); return '"' . $key . $img[$m[1]] . '"'; }, $j);
-      if ($p !== null && $img) $j = '{"__pack":' . jenc(array_keys($img)) . ',"k":' . jenc($key) . ',"d":' . $p . '}';
-    }
+// Banyak pembacaan dalam SATU permintaan: hosting memproses permintaan satu per satu, jadi 7 permintaan = 7x antre.
+// Tiap panggilan tetap lewat pemeriksaan sesi & menu yang sama. etag sama dengan yang dipegang browser → {"s":1} tanpa isi.
+const BATCH_FN = ['validate_session','doc_list','contact_list','account_list','coa_info','reg_list','item_list','q_list','pc_std_list','signer_list','setting_get','fx_today','pc_settings'];
+$FN['siakun_batch'] = function (array $a) use (&$FN) {
+  $calls = $a['calls'] ?? null; if (!is_array($calls) || count($calls) > 20) throw new ApiError('Invalid request');
+  $out = [];
+  foreach ($calls as $c) {
+    try {
+      $fn = (string)($c['fn'] ?? ''); $args = $c['args'] ?? [];
+      if (!is_array($args) || !str_starts_with($fn, 'siakun_') || !in_array(substr($fn, 7), BATCH_FN, true)) throw new ApiError('Unknown function', 404);
+      menu_gate($fn, $args);
+      $j = jenc($FN[$fn]($args)); $e = md5($j);
+      $out[] = $e === (string)($c['etag'] ?? '') ? '{"s":1}' : '{"e":"' . $e . '","b":' . $j . '}';
+    } catch (ApiError $e) { $out[] = jenc(['err' => $e->getMessage()]);
+    } catch (Throwable $e) { error_log('siakun api: ' . $e->getMessage()); $out[] = jenc(['err' => 'Server error. Please try again.']); }
   }
+  return new RawJson(pack_images('[' . implode(',', $out) . ']'));
+};
+final class RawJson { public function __construct(public string $j) {} }
+// Gambar yang sama persis (TTD/stempel di tiap quotation) dikirim sekali saja; browser menyusunnya kembali.
+function pack_images(string $j): string {
+  $img = []; $key = '@@' . rand_hex(8) . ':';
+  $p = preg_replace_callback('~"(data:image/[a-z+.-]++;base64,[A-Za-z0-9+/=]{1500,}+)"~', function ($m) use (&$img, $key) { $img[$m[1]] ??= count($img); return '"' . $key . $img[$m[1]] . '"'; }, $j);
+  return $p !== null && $img ? '{"__pack":' . jenc(array_keys($img)) . ',"k":' . jenc($key) . ',"d":' . $p . '}' : $j;
+}
+function send_json(string $j): void {
   if (strlen($j) > 1000 && function_exists('gzencode') && !ini_get('zlib.output_compression') && str_contains((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip')) {
     $z = gzencode($j, 5); if ($z !== false) { header('Content-Encoding: gzip'); header('Vary: Accept-Encoding'); header('Content-Length: ' . strlen($z)); $j = $z; }
   }
@@ -2209,7 +2225,7 @@ if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
     menu_gate($fn, $args);
     $out = $FN[$fn]($args);
     header('X-App-Ms: ' . round((microtime(true) - $_SERVER['REQUEST_TIME_FLOAT']) * 1000)); //PERF
-    send_json(jenc($out), $args);
+    send_json($out instanceof RawJson ? $out->j : jenc($out));
   } catch (ApiError $e) {
     http_response_code($e->http);
     echo jenc(['message' => $e->getMessage()]);
