@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS siakun_app_users(
   must_change_password TINYINT(1) NOT NULL DEFAULT 1,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   google_email VARCHAR(200) NULL, google_auth_user_id CHAR(36) NULL, google_linked_at DATETIME(6) NULL,
-  email VARCHAR(200) NULL, registration_method VARCHAR(30) NOT NULL DEFAULT 'admin', self_registered_at DATETIME(6) NULL
+  email VARCHAR(200) NULL, menu_access TEXT NULL, registration_method VARCHAR(30) NOT NULL DEFAULT 'admin', self_registered_at DATETIME(6) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE IF NOT EXISTS siakun_sessions(

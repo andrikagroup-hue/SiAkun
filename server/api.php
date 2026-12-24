@@ -83,6 +83,7 @@ function require_session($token, ?array $roles = null): array {
   if ($token === null || strlen($token) < 32) throw new ApiError('Invalid session', 401);
   q('DELETE FROM siakun_sessions WHERE expires_at<=?', [now6()]);
   $h = hash('sha256', $token);
+  ensure_user_schema();
   $u = one('SELECT au.* FROM siakun_sessions s JOIN siakun_app_users au ON au.username=s.username WHERE s.token_hash=? AND s.expires_at>? AND au.is_active=1', [$h, now6()]);
   if (!$u) throw new ApiError('Session expired', 401);
   if ($roles !== null && !in_array($u['role'], $roles, true)) throw new ApiError('Access denied', 403);
@@ -92,7 +93,24 @@ function require_session($token, ?array $roles = null): array {
 function audit(array $u, string $prefix, string $action, string $detail): void {
   q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', [$prefix . '_' . rand_hex(12), now6(), $u['username'], $u['name'], $u['role'], $action, $detail, now6()]);
 }
-function user_obj(array $u): array { return ['id' => $u['user_id'], 'username' => $u['username'], 'role' => $u['role'], 'name' => $u['name'], 'must_change_password' => (bool)$u['must_change_password']]; }
+function user_obj(array $u): array { return ['id' => $u['user_id'], 'username' => $u['username'], 'role' => $u['role'], 'name' => $u['name'], 'email' => $u['email'] ?? null, 'menu_access' => user_menus($u), 'must_change_password' => (bool)$u['must_change_password']]; }
+// ---------- hak akses per menu (seperti FINA: user dibuat Admin/Director, akses dipilih per menu) ----------
+const MENU_IDS = ['quotation', 'pr', 'po', 'do', 'coa', 'kontak', 'items'];
+const ROLES = ['Admin', 'Director', 'Staff'];
+function ensure_user_schema(): void {
+  static $done = false; if ($done) return; $done = true;
+  if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'menu_access'")) q('ALTER TABLE siakun_app_users ADD COLUMN menu_access TEXT NULL');
+}
+function is_admin_role(array $u): bool { return in_array($u['role'], ['Admin', 'Director'], true); }
+// null = semua menu (user lama & Admin/Director)
+function user_menus(array $u): ?array {
+  if (is_admin_role($u)) return null;
+  $m = $u['menu_access'] ?? null; if ($m === null || $m === '') return null;
+  $j = json_decode((string)$m, true); return is_array($j) ? array_values(array_intersect(MENU_IDS, $j)) : null;
+}
+function can_menu(array $u, string $menu): bool { $m = user_menus($u); return $m === null || in_array($menu, $m, true); }
+function need_menu(array $u, string $menu): void { if (!can_menu($u, $menu)) throw new ApiError('You do not have access to this menu', 403); }
+function doc_menu(string $t): string { return $t === 'CI' ? 'do' : strtolower($t); }
 
 // ---------- nomor quotation ----------
 function roman(int $m): ?string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][$m - 1] ?? null; }
@@ -187,6 +205,54 @@ $FN['siakun_google_link'] = function (array $a) {
   q('UPDATE siakun_app_users SET google_email=?, google_linked_at=? WHERE username=?', [$em, now6(), $u['username']]);
   audit($u, 'update', 'User', 'Linked Google account ' . $em);
   return ['ok' => true, 'email' => $em];
+};
+
+// ----- menu User (Admin/Director): buat & atur user, tanpa self-register -----
+function user_row_out(array $u): array {
+  return ['username' => $u['username'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'is_active' => (bool)$u['is_active'],
+    'menu_access' => user_menus($u), 'google_email' => $u['google_email'], 'google_linked_at' => $u['google_linked_at'],
+    'has_password' => !str_starts_with((string)$u['password_hash'], 'google-only:'), 'created_at' => $u['created_at']];
+}
+$FN['siakun_user_list'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return array_map('user_row_out', q('SELECT * FROM siakun_app_users ORDER BY is_active DESC, name')->fetchAll());
+};
+$FN['siakun_user_save'] = function (array $a) {
+  $me = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  $d = $a['p_user'] ?? []; if (!is_array($d)) throw new ApiError('Invalid data');
+  return tx(function () use ($d, $me) {
+    $isNew = empty($d['existing']);
+    $un = strtolower(trim(s($d['username'] ?? '')));
+    if (!preg_match('/^[a-z0-9._-]{3,40}$/', $un)) throw new ApiError('Username must be 3–40 characters: letters, numbers, dot, dash or underscore');
+    $old = one('SELECT * FROM siakun_app_users WHERE username=? FOR UPDATE', [$un]);
+    if ($isNew && $old) throw new ApiError('Username ' . $un . ' is already used');
+    if (!$isNew && !$old) throw new ApiError('User not found');
+    $name = trim(s($d['name'] ?? '')); if ($name === '') throw new ApiError('Name is required');
+    $em = strtolower(trim(s($d['email'] ?? '')));
+    if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL)) throw new ApiError('A valid email is required (used for Google login)');
+    if (one('SELECT username FROM siakun_app_users WHERE (LOWER(email)=? OR LOWER(google_email)=?) AND username<>? LIMIT 1', [$em, $em, $un])) throw new ApiError($em . ' is already used by another user');
+    $role = s($d['role'] ?? 'Staff'); if (!in_array($role, ROLES, true)) throw new ApiError('Invalid role');
+    if ($me['role'] !== 'Admin' && ($role === 'Admin' || ($old && $old['role'] === 'Admin'))) throw new ApiError('Only an Admin can create or change Admin users');
+    $active = !isset($d['is_active']) || !empty($d['is_active']);
+    if ($old && $un === $me['username'] && (!$active || $role !== $me['role'])) throw new ApiError('You cannot deactivate yourself or change your own role');
+    $menus = null;
+    if ($role === 'Staff') { $m = $d['menu_access'] ?? []; $menus = json_encode(array_values(array_intersect(MENU_IDS, is_array($m) ? $m : []))); }
+    $pw = (string)($d['password'] ?? '');
+    if ($pw !== '' && strlen($pw) < 8) throw new ApiError('Password must be at least 8 characters');
+    $hash = $pw !== '' ? password_hash($pw, PASSWORD_DEFAULT) : null;
+    if ($isNew) {
+      q('INSERT INTO siakun_app_users(username,user_id,password_hash,role,name,is_active,must_change_password,email,menu_access,registration_method,created_at,updated_at) VALUES(?,?,?,?,?,?,0,?,?,?,?,?)',
+        [$un, 'u_' . rand_hex(8), $hash ?? ('google-only:' . password_hash(rand_hex(32), PASSWORD_DEFAULT)), $role, $name, $active ? 1 : 0, $em, $menus, 'admin', now6(), now6()]);
+      audit($me, 'user', 'Create user', $un . ' (' . $role . ', ' . $em . ')');
+    } else {
+      $emChanged = strtolower((string)$old['email']) !== $em;
+      q('UPDATE siakun_app_users SET name=?, email=?, role=?, is_active=?, menu_access=?, updated_at=?' . ($emChanged ? ', google_email=NULL, google_linked_at=NULL' : '') . ($hash ? ', password_hash=?' : '') . ' WHERE username=?',
+        array_merge([$name, $em, $role, $active ? 1 : 0, $menus, now6()], $hash ? [$hash] : [], [$un]));
+      if (!$active) q('DELETE FROM siakun_sessions WHERE username=?', [$un]);
+      audit($me, 'user', 'Update user', $un . ' (' . $role . ', ' . ($active ? 'active' : 'inactive') . ($hash ? ', password reset' : '') . ')');
+    }
+    return user_row_out(one('SELECT * FROM siakun_app_users WHERE username=?', [$un]));
+  });
 };
 
 // ----- settings (cap perusahaan) -----
@@ -463,17 +529,19 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  require_session($a['p_session_token'] ?? null);
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null);
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
                       : q("SELECT $cols FROM siakun_docs WHERE doc_type=? ORDER BY year DESC, base_no DESC, rev DESC", [$t])->fetchAll();
+  $rows = array_values(array_filter($rows, fn($r) => can_menu($GLOBALS['__u'], doc_menu($r['doc_type']))));
   return array_map('row_d', $rows);
 };
 $FN['siakun_doc_get'] = function (array $a) {
-  require_session($a['p_session_token'] ?? null);
+  $u = require_session($a['p_session_token'] ?? null);
   $r = one('SELECT * FROM siakun_docs WHERE id=?', [s($a['p_id'] ?? null)]);
   if (!$r) throw new ApiError('Document not found');
+  need_menu($u, doc_menu($r['doc_type']));
   return row_d($r, true);
 };
 $FN['siakun_doc_next_number'] = function (array $a) {
@@ -798,6 +866,22 @@ $FN['siakun_item_category_save'] = function (array $a) {
 // =====================================================================
 //  PINTU MASUK: POST /api.php  {"fn":"siakun_q_list","args":{...}}
 // =====================================================================
+// Cek hak akses menu sebelum fungsi dijalankan (Admin/Director selalu boleh).
+// Daftar kontak/item/akun tetap bisa dibaca karena dipakai sebagai pilihan di form lain.
+function menu_gate(string $fn, array $a): void {
+  static $fixed = ['siakun_contact_save' => 'kontak', 'siakun_contact_delete' => 'kontak', 'siakun_account_save' => 'coa', 'siakun_account_delete' => 'coa',
+    'siakun_item_save' => 'items', 'siakun_item_category_save' => 'items'];
+  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : null);
+  $isDoc = in_array($fn, ['siakun_doc_save', 'siakun_doc_next_number', 'siakun_doc_revise', 'siakun_doc_delete', 'siakun_doc_set_status', 'siakun_doc_set_signed_date', 'siakun_doc_set_fx', 'siakun_ci_create'], true);
+  if ($menu === null && !$isDoc) return;
+  $tok = $a['p_session_token'] ?? null; if ($tok === null) return; // fungsi sendiri yang menolak
+  $u = require_session($tok);
+  if ($menu !== null) { need_menu($u, $menu); return; }
+  if (isset($a['p_type']) && $a['p_type'] !== '') { need_menu($u, doc_menu(doc_type_arg($a['p_type']))); return; }
+  $id = s($a['p_id'] ?? ($a['p_do_id'] ?? null));
+  if ($id !== null && $id !== '') { $t = val('SELECT doc_type FROM siakun_docs WHERE id=?', [$id]); if ($t) need_menu($u, doc_menu((string)$t)); }
+}
+
 if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
   try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') throw new ApiError('Method not allowed', 405);
@@ -808,6 +892,7 @@ if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
     $fn = (string)($in['fn'] ?? '');
     $args = $in['args'] ?? [];
     if (!is_array($args) || !isset($FN[$fn])) throw new ApiError('Unknown function', 404);
+    menu_gate($fn, $args);
     $out = $FN[$fn]($args);
     echo jenc($out);
   } catch (ApiError $e) {

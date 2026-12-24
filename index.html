@@ -95,6 +95,7 @@ table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
 table.list .cust .c1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+table.list.ulist{table-layout:auto}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
 table.list tr.revtog td{height:auto;padding:4px 12px 8px;background:#fff}
 .revbtn{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
 .revbtn:hover{color:var(--pri);background:var(--pri-soft)}
@@ -440,7 +441,13 @@ const MENU=[
   {h:'ASSETS'},
   {id:'inventaris',ic:'🏷️',t:'Inventory',soon:1},
   {id:'aset',ic:'🏢',t:'Fixed Assets',soon:1},
+  {h:'SETTINGS',admin:1},
+  {id:'users',ic:'👤',t:'Users',admin:1},
 ];
+// Hak akses menu: Admin/Director semua menu; Staff hanya menu yang dicentang di menu Users (null = semua).
+const isAdmDir=()=>!!USER&&['Admin','Director'].includes(USER.role);
+const canMenu=id=>{const m=MENU.find(x=>x.id===id);if(!m)return false;if(m.admin)return isAdmDir();if(m.soon||isAdmDir()||!Array.isArray(USER?.menu_access))return true;return USER.menu_access.includes(id);};
+function visMenu(){const out=[];let h=null;for(const m of MENU){if(m.h){h=m;continue;}if(!canMenu(m.id))continue;if(h){out.push(h);h=null;}out.push(m);}return out;}
 
 // =====================================================================
 //  UTIL
@@ -588,6 +595,50 @@ async function linkGoogle(){
     google.accounts.id.renderButton($('#lk-gbtn'),{theme:'outline',size:'large',text:'continue_with',shape:'pill',width:280});
   }catch(e){toast('Could not load Google sign-in.',true);}
 }
+
+// =====================================================================
+//  USERS — dibuat oleh Admin/Director (tanpa self-register), akses per menu
+// =====================================================================
+const U={rows:null};
+const UMENUS=[['quotation','Quotation'],['pr','Purchase Requisition'],['po','Purchase Order'],['do','Delivery Order (+ Commercial Invoice)'],['coa','Chart of Accounts'],['kontak','Contacts'],['items','Item List']];
+U.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Users';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{U.rows=await rpc('siakun_user_list',{p_session_token:token()});}catch(e){c.innerHTML=`<div class="card err">Failed to load users: ${esc(e.message)}</div>`;return;}
+  U.render();
+};
+U.access=r=>r.role!=='Staff'?'<span class="hint">All menus</span>':(Array.isArray(r.menu_access)?(r.menu_access.length?r.menu_access.map(id=>`<span class="badge">${esc((UMENUS.find(x=>x[0]===id)||[id,id])[1].split(' (')[0])}</span>`).join(' '):'<span class="ne">No menu</span>'):'<span class="hint">All menus</span>');
+U.render=function(){
+  const c=$('#content');if(PAGE!=='users'||!c)return;const rows=U.rows||[];
+  c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()">＋ New User</button></div>
+  <div class="card kcard"><table class="list ulist"><thead><tr><th>Name</th><th>Username</th><th>Email (Google login)</th><th>Role</th><th>Menu access</th><th>Status</th><th></th></tr></thead><tbody>
+  ${rows.map((r,i)=>`<tr${r.is_active?'':' style="opacity:.55"'}><td><div class="c1">${esc(r.name)}</div></td><td>${esc(r.username)}</td>
+    <td>${r.email?esc(r.email):'<span class="ne">—</span>'}${r.google_email&&r.google_email!==r.email?`<div class="hint">Google: ${esc(r.google_email)}</div>`:''}${r.google_linked_at?' <span class="hint" title="Has logged in with Google">✓ Google</span>':''}</td>
+    <td>${esc(r.role)}</td><td>${U.access(r)}</td><td>${r.is_active?'<span class="badge dst-Signed">Active</span>':'<span class="badge">Inactive</span>'}${r.has_password?'':'<div class="hint">Google only</div>'}</td>
+    <td class="actc"><div class="kacts"><button class="kib2" title="Edit" onclick="U.edit(${i})">${svgI('edit')}</button></div></td></tr>`).join('')}
+  </tbody></table></div>`;
+};
+U.edit=function(i){
+  const r=i==null?null:U.rows[i];const f=r?{...r,menu_access:Array.isArray(r.menu_access)?r.menu_access:UMENUS.map(x=>x[0])}:{username:'',name:'',email:'',role:'Staff',is_active:true,menu_access:[]};
+  const roles=['Staff','Director','Admin'].filter(x=>x!=='Admin'||USER.role==='Admin'||f.role==='Admin');
+  K.modal(r?'Edit User · '+esc(r.username):'New User',`
+    <div class="kf"><label class="hint">Full name <b class="req">*</b></label><input class="inp" id="um-nm" value="${esc(f.name)}"></div>
+    <div class="grid g2"><div class="kf"><label class="hint">Username <b class="req">*</b></label><input class="inp" id="um-un" value="${esc(f.username)}" ${r?'readonly':''} placeholder="e.g. faldi" style="text-transform:lowercase"></div>
+    <div class="kf"><label class="hint">Role</label><select class="inp" id="um-role" onchange="U.roleChg()">${roles.map(x=>`<option ${x===f.role?'selected':''}>${x}</option>`).join('')}</select></div></div>
+    <div class="kf"><label class="hint">Email <b class="req">*</b> — this Gmail/Google email can log in with "Continue with Google"</label><input class="inp" id="um-em" value="${esc(f.email||'')}" placeholder="name@gmail.com"></div>
+    <div class="kf" id="um-menus"><label class="hint">Menu access</label><div class="kchips">${UMENUS.map(([id,t])=>`<label class="kchip${f.menu_access.includes(id)?' on':''}"><input type="checkbox" value="${id}" ${f.menu_access.includes(id)?'checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(t)}</label>`).join('')}</div></div>
+    <div class="hint" id="um-allm">Admin and Director can open all menus, including Users.</div>
+    <div class="kf"><label class="hint">${r?'New password (leave blank to keep the current one)':'Password (optional — leave blank if this user will log in with Google only)'}</label><input class="inp" id="um-pw" type="password" autocomplete="new-password" placeholder="min. 8 characters"></div>
+    <label class="kchip${f.is_active?' on':''}" style="display:inline-flex"><input type="checkbox" id="um-act" ${f.is_active?'checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">Active (can log in)</label>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="um-ok">Save</button>`);
+  U.roleChg();
+  $('#um-ok').onclick=async()=>{const b=$('#um-ok');b.disabled=true;
+    try{await rpc('siakun_user_save',{p_session_token:token(),p_user:{existing:!!r,username:$('#um-un').value.trim().toLowerCase(),name:$('#um-nm').value.trim(),email:$('#um-em').value.trim(),role:$('#um-role').value,
+      menu_access:[...document.querySelectorAll('#um-menus input:checked')].map(x=>x.value),password:$('#um-pw').value,is_active:$('#um-act').checked}});
+      K.close();toast('User saved');U.list();}catch(e){toast(e.message,1);b.disabled=false;}};
+};
+U.roleChg=function(){const st=$('#um-role').value==='Staff';$('#um-menus').style.display=st?'':'none';$('#um-allm').style.display=st?'none':'';};
 async function logout(){
   try{await rpc('siakun_logout',{p_session_token:token()},{noSession:true,timeout:5000});}catch(e){}
   clearSession();location.reload();
@@ -600,12 +651,13 @@ document.addEventListener('click',()=>$('#umenu')?.classList.remove('open'));
 // =====================================================================
 let USER=null, PAGE='quotation';
 function renderNav(){
-  $('#nav').innerHTML=MENU.map(m=>m.h?`<div class="nav-h">${m.h}</div>`:
+  $('#nav').innerHTML=visMenu().map(m=>m.h?`<div class="nav-h">${m.h}</div>`:
     `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t}${m.soon?'<span class="tag">Soon</span>':''}</div>`).join('');
-  const bn=[...MENU.filter(m=>m.id&&!m.soon),...MENU.filter(m=>m.id&&m.soon)].slice(0,5);
+  const VM=visMenu();const bn=[...VM.filter(m=>m.id&&!m.soon&&!m.admin),...VM.filter(m=>m.id&&m.soon)].slice(0,5);
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
-function go(p){PAGE=p;renderNav();if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
+function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 async function boot(){
   if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
@@ -614,7 +666,7 @@ async function boot(){
   const isOwner=String(USER.username).toLowerCase()==='ratu'&&USER.role==='Admin';
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();
   $('#u-name').textContent=USER.name||USER.username;$('#u-role').textContent=(isOwner?'Owner':USER.role)+' · '+USER.username;
-  renderNav();await Promise.all([loadSigners(),loadStamp()]);Q.list();
+  renderNav();await Promise.all([loadSigners(),loadStamp()]);go(canMenu('quotation')?'quotation':firstMenu());
 }
 
 // =====================================================================
