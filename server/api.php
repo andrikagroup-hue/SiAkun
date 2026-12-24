@@ -537,6 +537,7 @@ function pc_ensure(): void {
   static $done = false; if ($done) return; $done = true;
   pc_fix_v2();
   pc_fix_v3();
+  pc_fix_v4();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
@@ -701,6 +702,38 @@ function pc_fix_v3(): void {
       $res[] = "$date $ref: OK ({$r['number']}, " . count($new) . ' lines)';
     }
     setting_put('pc_fix_v3', jenc(['result' => $res, 'at' => now6()]));
+  });
+}
+// Rapikan SEMUA nomor voucher hasil import (24 Des 2026, permintaan Ratu). Sekali jalan.
+// Per tahun+bulan+arah: urut tanggal, lalu nomor lama; nomor baru CR/DB.MM.0001…; nomor lama → data.legacy_ref; tanda Duplicate (legacy) dihapus.
+// Isi, tanggal, jumlah, akun, jurnal tidak berubah. Bulan yang berisi voucher non-import dilewati (dilaporkan).
+function pc_fix_v4(): void {
+  if (setting_get('pc_fix_v4') !== null || db()->inTransaction()) return;
+  tx(function () {
+    $all = q("SELECT * FROM siakun_docs WHERE doc_type='PCV'")->fetchAll();
+    $grp = []; $mixed = [];
+    foreach ($all as $r) { $d = jdec($r['data']); $k = $r['year'] . '|' . substr($r['doc_date'], 5, 2) . '|' . $d['dir'];
+      if (empty($d['imported'])) { $mixed[$k] = true; continue; } $grp[$k][] = $r; }
+    $res = ['changed' => [], 'skipped' => []];
+    $seqOf = fn($r) => preg_match('/(\d{1,4})$/', (string)(jdec($r['data'])['legacy_ref'] ?? $r['number']), $m) ? (int)$m[1] : 0;
+    foreach ($grp as $k => $rows) if (isset($mixed[$k])) { $res['skipped'][] = $k; unset($grp[$k]); }
+    foreach ($grp as $rows) foreach ($rows as $r) q('UPDATE siakun_docs SET base_no=base_no+9000000 WHERE id=?', [$r['id']]);
+    foreach ($grp as $k => $rows) {
+      [$y, $mm, $dir] = explode('|', $k); $m = (int)$mm;
+      usort($rows, fn($a, $b) => strcmp($a['doc_date'], $b['doc_date']) ?: ($seqOf($a) <=> $seqOf($b)) ?: ((int)$a['base_no'] <=> (int)$b['base_no']));
+      $n = 0; $ch = 0;
+      foreach ($rows as $r) {
+        $n++; $d = jdec($r['data']); $new = pc_number($dir, $m, $n);
+        if (!isset($d['legacy_ref'])) $d['legacy_ref'] = $r['number'];
+        unset($d['dup_legacy']);
+        if ($new !== $r['number']) $ch++;
+        q('UPDATE siakun_docs SET number=?, base_no=?, data=? WHERE id=?', [$new, pc_base($dir, $m, $n), jenc($d), $r['id']]);
+      }
+      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . sprintf('%02d', $m), (int)$y, $n]);
+      $res['changed'][$y . '-' . $mm . ' ' . pc_code($dir)] = [$ch, $n];
+    }
+    ksort($res['changed']);
+    setting_put('pc_fix_v4', jenc($res + ['at' => now6()]));
   });
 }
 // Isi awal Standard Transactions (daftar baku dari Ratu, 24 Des 2026). Sekali jalan; daftar lama (kalau ada) diganti.
