@@ -1549,6 +1549,7 @@ const bkapi={
   save:p=>rpc('siakun_bk_save',{p_session_token:token(),p_bk:p}),
   post:id=>rpc('siakun_bk_post',{p_session_token:token(),p_id:id}),
   voidv:(id,reason)=>rpc('siakun_bk_void',{p_session_token:token(),p_id:id,p_reason:reason}),
+  party:(id,name)=>rpc('siakun_bk_party',{p_session_token:token(),p_id:id,p_party:name}),
   del:id=>rpc('siakun_bk_delete',{p_session_token:token(),p_id:id}),
   imp:(rows,dry)=>rpc('siakun_bk_import',{p_session_token:token(),p_rows:rows,p_dry:!!dry},{timeout:120000}),
 };
@@ -1615,7 +1616,7 @@ BK.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAd
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
   K.modal(esc(r.number)+' · '+BK.title(d),`<div style="margin-bottom:10px">${P.badge(r)}${d.imported?' <span class="badge" title="Imported from the bank statement journal (Excel)">Imported</span>':''}</div>
    ${d.review?`<div class="card" style="padding:10px;margin-bottom:8px;background:#fffbeb"><b>To review:</b> ${esc(d.review)}</div>`:''}
-   ${ln('Bank',esc(BK.name(d.bank)+' ('+d.bank+')'))}${ln('Date',esc(fmtDate(d.date)))}${ln(BK.party(d),esc(r.party)||'<span class="ne">—</span>')}${ln('Bank reference',esc(d.ref||'')||'<span class="ne">—</span>')}${ln('Bank statement text',esc(d.stmt||''))}
+   ${ln('Bank',esc(BK.name(d.bank)+' ('+d.bank+')'))}${ln('Date',esc(fmtDate(d.date)))}${ln(BK.party(d),esc(r.party)||'<span class="ne">—</span>'+(adm&&r.status==='Posted'?` <button class="btn btn-sm" style="margin-left:6px" onclick="BK.fill('${id}')">Fill in name</button>`:''))}${ln('Bank reference',esc(d.ref||'')||'<span class="ne">—</span>')}${ln('Bank statement text',esc(d.stmt||''))}
    ${ln('Total',`<b>IDR ${BK.m(r.total)}</b><div class="hint"><i>${esc(BK.words(dn(r.total)))}</i></div>`)}${ln('Note',esc(d.note||''))}
    ${ln('Proof',(files||'<span class="ne">none yet</span>')+(P.isVoid(r)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="C.upload('${id}',this.files[0])"></label>`))}
    ${d.void?ln('VOID',esc(fmtDate(d.void.date))+' · '+esc(d.void.by)+' — '+esc(d.void.reason)):''}
@@ -1631,6 +1632,11 @@ BK.cancel=function(id){const r=D.byId(id),box=document.createElement('div');box.
   box.innerHTML=`<div class="box" style="max-width:460px;height:auto"><div class="mh"><b>Void ${esc(r.number)}?</b></div><div style="padding:14px"><div class="hint" style="margin-bottom:8px">It stays in the list marked VOID and is no longer counted. A reversal journal is made today and the number is never reused.</div>${D.fl('Reason *','<input class="inp" id="bk-r">')}<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-danger" data-y>Void ${esc(r.number)}</button></div></div></div>`;
   document.body.appendChild(box);box.querySelector('#bk-r').focus();box.querySelector('[data-n]').onclick=()=>box.remove();
   box.querySelector('[data-y]').onclick=()=>{const v=box.querySelector('#bk-r').value.trim();if(!v)return toast('Reason is required',1);box.remove();BK.act(()=>bkapi.voidv(id,v),'Voided',id);};};
+// Isi nama yang masih kosong di dokumen Posted (hanya nama)
+BK.fill=async function(id){const r=D.byId(id);try{await C.load();}catch(e){return toast(e.message,1);}const l=BK.party(r.data||{}),box=document.createElement('div');box.className='modal';box.style.zIndex=1000;
+  box.innerHTML=`<div class="box" style="max-width:460px;height:auto"><div class="mh"><b>${l}: ${esc(r.number)}</b></div><div style="padding:14px"><div class="hint" style="margin-bottom:8px">Only the empty name is filled in. Account, amount, date and number stay the same. It can be done once.</div>${D.fl(l+' * (from Contacts or type)',`<input class="inp" id="bk-pn" list="bk-pl"><datalist id="bk-pl">${(K.rows||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`)}<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-pri" data-y>Save name</button></div></div></div>`;
+  document.body.appendChild(box);box.querySelector('#bk-pn').focus();box.querySelector('[data-n]').onclick=()=>box.remove();
+  box.querySelector('[data-y]').onclick=()=>{const v=box.querySelector('#bk-pn').value.trim();if(!v)return toast('Name is required',1);box.remove();BK.act(()=>bkapi.party(id,v),'Name saved',id);};};
 // ---------- cetak (bingkai sama dengan PR/BPV: kop + footer AMS) ----------
 BK.body=function(r){const d=r.data||{},sg=d.sign||{},det=(d.lines||[]).map((l,i)=>`<tr data-i><td class="bx c">${i+1}</td><td class="bx">${esc(l.account)} ${esc(l.account_name)}</td><td class="bx">${esc(l.desc)}${l.note?`<br><span style="font-size:6pt">${esc(l.note)}</span>`:''}</td><td class="bx r">${BK.m(l.amount)}</td></tr>`).join('');
   return`<div style="font-size:11pt;font-weight:700;margin:4pt 0 14pt">PT ANDRIKA MITRA SOLUSI</div>

@@ -1226,6 +1226,20 @@ $FN['siakun_bk_void'] = function (array $a) {
     audit($u, 'doc', 'Bank transaction void', $r['number'] . ' — ' . $why); return bk_row($r['id']);
   });
 };
+// Isi nama pihak yang masih KOSONG di dokumen Posted. Hanya nama (dan memo baris bank); akun, jumlah, tanggal, nomor tidak tersentuh
+$FN['siakun_bk_party'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = bk_lock($a); if ($r['status'] !== 'Posted') throw new ApiError('Only for a Posted document. A Draft can be edited.');
+    $d = dget($r); if (trim((string)$r['party']) !== '' || trim(s($d['party'] ?? '')) !== '') throw new ApiError('The name is already filled in and cannot be changed');
+    $name = trim(s($a['p_party'] ?? '')); if ($name === '') throw new ApiError('Name is required');
+    $c = one('SELECT id,name FROM siakun_contacts WHERE LOWER(TRIM(name))=LOWER(?)', [$name]); if ($c) $name = trim((string)$c['name']);
+    $d['party'] = $name; $d['contact_id'] = $c['id'] ?? null; $d['party_filled'] = ['by' => $u['username'], 'at' => now6()];
+    foreach ($d['journal'] ?? [] as $i => $j) if ($j['account'] === $d['bank']) $d['journal'][$i]['memo'] = ($d['dir'] === 'in' ? 'Received from ' : 'Paid to ') . $name;
+    q('UPDATE siakun_docs SET party=?, contact_id=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$name, $d['contact_id'], jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Bank transaction name filled in', $r['number'] . ' — ' . $name); return bk_row($r['id']);
+  });
+};
 // Hapus hanya Draft; nomornya tidak dipakai ulang (penghitung tidak mundur)
 $FN['siakun_bk_delete'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
