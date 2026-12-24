@@ -879,30 +879,35 @@ P.post=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR 
 P.cancel=async function(id){const r=D.byId(id);const reason=prompt(r.status==='Posted'?`Reverse ${r.number}? It stays recorded (not deleted), a reversal journal is created and it is no longer counted.\n\nReason:`:`Void ${r.number}? It stays recorded as VOID and is not counted. The number is not reused.\n\nReason:`);if(!reason||!reason.trim())return;
   try{await papi.voidv(id,reason.trim());K.close();toast(r.status==='Posted'?'Reversed':'Voided');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
-// ---------- cetak voucher CASH IN/OUT (A5 landscape: setengah A4) ----------
+// ---------- cetak voucher CASH IN/OUT — mengikuti form kertas AMS (setengah A4 = A5 landscape); >4 baris pindah ke A4 portrait ----------
 P.voucherHtml=function(r){const d=r.data||{},wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
-  const rows=(d.lines||[]).map(l=>`<tr><td class="ds">${esc(l.desc)}<span class="ac">${esc(l.account)}</span></td><td class="am">${dfmt(l.amount)}</td></tr>`).join('');
-  const blank=Array.from({length:Math.max(0,4-(d.lines||[]).length)},()=>'<tr><td class="ds">&nbsp;</td><td class="am"></td></tr>').join('');
+  const L=d.lines||[],big=L.length>4,H=big?297:148,rh=L.length>26?5.6:7.2;
+  const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>
-  @page{size:A5 landscape;margin:0}html,body{margin:0;background:#cbd5e1}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:Arial,Helvetica,sans-serif;color:#111}
-  .pg{width:210mm;height:148mm;position:relative;background:#fff;margin:10px auto;overflow:hidden;box-sizing:border-box}
-  .lg{position:absolute;top:3mm;right:8mm;width:22mm;height:22mm;object-fit:contain}.ft{position:absolute;bottom:0;left:0;width:210mm;height:23.5mm;object-fit:fill}
-  .ct{position:absolute;left:12mm;right:12mm;top:9mm}
-  h1{margin:0 0 6mm;font-size:15pt;letter-spacing:1px}.co{font-size:9pt;font-weight:700;margin-bottom:1mm}
-  .hd{display:grid;grid-template-columns:28mm 3mm 1fr;font-size:9pt;row-gap:1.6mm;margin-bottom:4mm;width:120mm}.hd b{font-weight:400}.hd .v{border-bottom:.3mm dotted #555}
-  table{width:100%;border-collapse:collapse;font-size:9pt}th{border:.3mm solid #111;padding:1.4mm 2mm;background:#f1f5f9}
-  td{border-left:.3mm solid #111;border-right:.3mm solid #111;padding:1.3mm 2mm;vertical-align:top}tbody tr:last-child td{border-bottom:.3mm solid #111}
-  td.am{text-align:right;width:36mm;white-space:nowrap}.ac{float:right;font-size:6.5pt;color:#555;margin-left:3mm;padding-top:.6mm}
-  .tt td{border:.3mm solid #111;font-weight:700}.wd{font-size:8.5pt;margin-top:2mm}.wd i{font-weight:700}
-  .sg{display:flex;justify-content:flex-end;gap:10mm;margin-top:3mm;font-size:8.5pt;text-align:center}.sg div{width:38mm}.sg .ln{border-top:.3mm solid #111;margin-top:13mm;padding-top:.8mm}
-  .wm{position:absolute;top:50mm;left:0;right:0;text-align:center;font:800 70px Arial;color:rgba(220,38,38,.18);transform:rotate(-18deg)}
+  @page{size:${big?'A4 portrait':'A5 landscape'};margin:0}html,body{margin:0;background:#cbd5e1}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif;color:#111}
+  .pg{width:210mm;height:${H}mm;position:relative;background:#fff;margin:10px auto;overflow:hidden;box-sizing:border-box}
+  .lg{position:absolute;top:3mm;left:13mm;width:30mm;height:30mm;object-fit:contain}.ft{position:absolute;bottom:0;left:0;width:210mm;height:23.5mm;object-fit:fill}
+  .ct{position:absolute;left:5mm;right:5mm;top:24mm;font-size:10.5pt}
+  h1{margin:0;text-align:center;font-size:14pt;font-weight:700;text-decoration:underline;text-underline-offset:1.2mm;letter-spacing:.2px}
+  .rf{margin:2mm 0 0 auto;width:52mm;display:grid;grid-template-columns:14mm 3mm 1fr;row-gap:1.6mm;font-size:9.5pt}.rf i{font-style:italic}.rf .v{border-bottom:.25mm dotted #333;white-space:nowrap}
+  .fl{display:grid;grid-template-columns:34mm 5mm 1fr;align-items:end;margin-top:2.5mm}.fl b{font-weight:700}
+  .ln{border-bottom:.35mm solid #111;min-height:5.5mm;padding:0 1mm .6mm}.sh{background:#e5e7eb repeating-linear-gradient(45deg,#d1d5db 0 .4mm,transparent .4mm 1.2mm);min-height:6mm;padding:.6mm 2mm;font-style:italic;font-weight:700}
+  .fl.ds{margin-top:4mm;align-items:start}.fl.ds>b{padding-top:.5mm}.dsl{border-top:.35mm solid #111}
+  .dl{display:flex;justify-content:space-between;align-items:flex-end;height:${rh}mm;border-bottom:.35mm solid #111;padding:0 2mm .6mm 6mm;box-sizing:border-box}
+  .dt{flex:1}.ac{font-size:7pt;color:#555;margin-left:3mm}.da{white-space:nowrap;min-width:30mm;text-align:right}
+  .bt{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4mm}.am{display:grid;grid-template-columns:30mm 9mm 46mm;align-items:center}
+  .am i{font-style:italic}.am .sh{font-style:normal;font-size:11pt;text-align:left}
+  .sg{width:73mm;text-align:center}.sg b{display:block;font-size:10.5pt;margin-bottom:1mm}.sg .hh{display:flex}.sg .hh i{flex:1;font-size:9pt}
+  .bx{display:flex;border:.35mm solid #111;height:19mm}.bx div{flex:1}.bx div+div{border-left:.35mm solid #111}
+  .wm{position:absolute;top:${big?110:50}mm;left:0;right:0;text-align:center;font:800 70px Arial;color:rgba(220,38,38,.18);transform:rotate(-18deg)}
   @media print{html,body{background:#fff}.pg{margin:0}}</style></head><body><div class="pg">
-  <img class="lg" src="${D.FRAME.logo}"><div class="ct"><h1>CASH ${d.dir==='in'?'IN':'OUT'}</h1>
-  <div class="hd"><b>Ref. No</b><span>:</span><span class="v">${esc(r.number)}</span><b>Date</b><span>:</span><span class="v">${esc(P.dl(d.date))}</span><b>${d.dir==='in'?'Receipt From':'Paid To'}</b><span>:</span><span class="v">${esc(r.party)}</span></div>
-  <table><thead><tr><th>Description</th><th style="width:36mm">Amount (IDR)</th></tr></thead><tbody>${rows}${blank}</tbody>
-  <tfoot><tr class="tt"><td style="text-align:right">TOTAL</td><td class="am">${dfmt(r.total)}</td></tr></tfoot></table>
-  <div class="wd">Amount in Words: <i>${esc(D.words(r.total,'IDR'))}</i></div>
-  <div class="sg"><div>Prepared By<div class="ln">${esc(d.prepared_by||'Ratu')}</div></div><div>Approve By<div class="ln">${esc(d.approved_by||'Andri')}</div></div></div></div>
+  <img class="lg" src="${D.FRAME.logo}"><div class="ct"><h1>CASH IN / OUT</h1>
+  <div class="rf"><i>Ref. No</i><span>:</span><span class="v">${esc(r.number)}</span><i>Date</i><span>:</span><span class="v">${esc(P.dl(d.date))}</span></div>
+  <div class="fl"><b>Receipt From / Paid To</b><b>:</b><div class="ln">${esc(r.party||'')}</div></div>
+  <div class="fl"><b>Amount in Words</b><b>:</b><div class="sh">${esc(D.words(r.total,'IDR'))}</div></div>
+  <div class="fl ds"><b>Description</b><b>:</b><div class="dsl">${rows}</div></div>
+  <div class="bt"><div class="am"><b>Amount</b><i>IDR</i><div class="sh">${dfmt(r.total)}</div></div>
+   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approve By,</i></div><div class="bx"><div></div><div></div></div></div></div></div>
   ${wm?`<div class="wm">${wm}</div>`:''}<img class="ft" src="${D.FRAME.footer}"></div></body></html>`;};
 P.showDoc=function(title,html,fname){const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(title)}</b><button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button>${fname?'<button class="btn btn-sm" id="px"><i data-g3="download" data-s="14"></i> Excel</button>':''}<button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
