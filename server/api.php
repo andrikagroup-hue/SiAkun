@@ -617,9 +617,66 @@ function pc_lines(array $lines, string $dir, bool $requireStd = true, bool $acti
 // Master Standard Transactions (tabel dibuat di luar transaksi: DDL = commit otomatis)
 function pc_std_schema(): void {
   static $done = false; if ($done) return; $done = true;
-  if (one("SHOW TABLES LIKE 'siakun_pc_std'")) return;
+  if (one("SHOW TABLES LIKE 'siakun_pc_std'")) { pc_std_seed(); return; }
   q("CREATE TABLE IF NOT EXISTS siakun_pc_std(id CHAR(36) PRIMARY KEY, name VARCHAR(150) COLLATE utf8mb4_general_ci NOT NULL, account VARCHAR(20) NOT NULL, dir VARCHAR(4) NOT NULL DEFAULT 'out', active TINYINT(1) NOT NULL DEFAULT 1,
     created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL, UNIQUE KEY pcs_name(name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+  pc_std_seed();
+}
+const PC_STD_SEED = [
+  ['in', 'Cash Withdrawal – Bank BSI', '1-11200'],
+  ['in', 'Cash Withdrawal – Bank Mandiri', '1-11300'],
+  ['in', 'Loan from Director', '2-21100'],
+  ['in', 'Employee Cash Advance Received', '2-13100'],
+  ['out', 'Loan Repayment to Director', '2-21100'],
+  ['out', 'Employee Cash Advance Repayment', '2-13100'],
+  ['out', 'Cash Deposit to Bank BSI', '1-11200'],
+  ['out', 'Cash Deposit to Bank Mandiri', '1-11300'],
+  ['out', 'Salaries & Wages', '6-11000'],
+  ['out', 'Electricity', '6-12100'],
+  ['out', 'Internet', '6-12100'],
+  ['out', 'Mobile Credit & Data', '6-12100'],
+  ['out', 'Office Supplies', '6-12200'],
+  ['out', 'Stamp Duty (Meterai)', '6-12200'],
+  ['out', 'Printing & Photocopy', '6-12200'],
+  ['out', 'Pantry Supplies (Water, Coffee, Tea, Snacks)', '6-12300'],
+  ['out', 'Staff Meals', '6-12300'],
+  ['out', 'Meeting & Guest Refreshments', '6-13200'],
+  ['out', 'Cleaning & Household Supplies', '6-12400'],
+  ['out', 'Small Office Equipment (below Rp300,000/unit)', '6-12500'],
+  ['out', 'Building Service Charge (IPL)', '6-12600'],
+  ['out', 'Security Fee', '6-12600'],
+  ['out', 'Community Dues & Donations', '6-19100'],
+  ['out', 'Repairs & Maintenance', '6-16000'],
+  ['out', 'Fuel', '6-14000'],
+  ['out', 'Parking', '6-14000'],
+  ['out', 'Toll', '6-14000'],
+  ['out', 'Transportation (Public / Online)', '6-14000'],
+  ['out', 'Courier & Postage', '6-14000'],
+  ['out', 'Project Freight', '5-12400'],
+  ['out', 'Project Site Expenses', '5-12500'],
+  ['out', 'Bank Charges', '8-11000'],
+  ['out', 'Software Subscriptions', '6-18100'],
+  ['out', 'Marketing & Promotion', '6-13000'],
+  ['out', 'Professional Fees (Notary, Consultant)', '6-15000'],
+  ['out', 'Licenses & Permits', '6-15100'],
+  ['out', 'Miscellaneous Expenses', '6-19900'],
+  ['out', 'Office Equipment (Asset)', '1-21100'],
+  ['out', 'Furniture & Fixtures (Asset)', '1-21400'],
+  ['out', 'Office Renovation', '1-21500']];
+// Isi awal Standard Transactions (daftar baku dari Ratu, 24 Des 2026). Sekali jalan; daftar lama (kalau ada) diganti.
+function pc_std_seed(): void {
+  if (setting_get('pc_std_seed_v1') !== null || db()->inTransaction()) return;
+  tx(function () {
+    $used = pc_std_usage(); $res = ['saved' => 0, 'missing' => [], 'kept_used' => []];
+    foreach (q('SELECT * FROM siakun_pc_std')->fetchAll() as $r) { if (($used[$r['id']] ?? 0) > 0) { q('UPDATE siakun_pc_std SET active=0 WHERE id=?', [$r['id']]); $res['kept_used'][] = $r['name']; } else q('DELETE FROM siakun_pc_std WHERE id=?', [$r['id']]); }
+    foreach (PC_STD_SEED as $x) {
+      $ac = one('SELECT kind,active FROM siakun_accounts WHERE code=?', [$x[2]]);
+      if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active']) { $res['missing'][] = $x[1] . ' → ' . $x[2]; continue; }
+      if (one('SELECT id FROM siakun_pc_std WHERE name=?', [$x[1]])) continue;
+      q('INSERT INTO siakun_pc_std VALUES(?,?,?,?,1,?,?,?,?)', [uuid4(), $x[1], $x[2], $x[0], 'system', now6(), 'system', now6()]); $res['saved']++;
+    }
+    setting_put('pc_std_seed_v1', jenc($res + ['at' => now6()]));
+  });
 }
 function pc_std_usage(): array {
   $c = []; foreach (q("SELECT data FROM siakun_docs WHERE doc_type='PCV' AND data LIKE '%std_id%'")->fetchAll() as $r) foreach ((jdec($r['data'])['lines'] ?? []) as $l) if (!empty($l['std_id'])) $c[$l['std_id']] = ($c[$l['std_id']] ?? 0) + 1;

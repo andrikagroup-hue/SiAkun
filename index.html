@@ -918,7 +918,7 @@ P.stdDlg=async function(){try{P.std=await papi.stdList();}catch(e){return toast(
 P.stdEdit=function(id,fromForm){const x=id?(P.std||[]).find(t=>t.id===id):{name:'',account:'',dir:fromForm?P.pf.dir:'out',active:true};const ac=P.pettyAccts();
   const box=document.createElement('div');box.className='modal';box.style.zIndex=1000;
   box.innerHTML=`<div class="box" style="max-width:520px;height:auto"><div class="mh"><b>${id?'Edit':'New'} Standard Transaction</b></div><div style="padding:14px">
-   ${D.fl('Standard name * (Indonesian, e.g. "Pembelian Materai", "Biaya Parkir")','<input class="inp" id="st-n" value="'+esc(x.name)+'">')}
+   ${D.fl('Standard name * (English, e.g. "Stamp Duty (Meterai)", "Parking"; details go in Notes)','<input class="inp" id="st-n" value="'+esc(x.name)+'">')}
    ${D.fl('Default account (CoA) *',`<select class="inp" id="st-a"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===x.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select>`)}
    ${D.fl('Type',`<select class="inp" id="st-d">${['out','in','both'].map(d=>`<option value="${d}" ${d===x.dir?'selected':''}>${P.dirName(d)}</option>`).join('')}</select>`)}
    ${id?`<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="st-x" ${x.active?'checked':''}> Active</label>`:''}
