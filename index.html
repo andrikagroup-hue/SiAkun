@@ -658,7 +658,19 @@ function renderNav(){
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
 function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+// Halaman Privacy Policy publik (dipakai di layar persetujuan Google): siakun.ptams.id/?privacy
+function showPrivacy(){
+  document.title='Privacy Policy — SiAkun';
+  document.body.innerHTML=`<div style="max-width:760px;margin:40px auto;padding:0 20px;font-family:Inter,Arial,sans-serif;color:#0f172a;line-height:1.6">
+  <h1 style="font-size:24px">SiAkun — Privacy Policy</h1><p style="color:#64748b">PT Andrika Mitra Solusi · Last updated 24 December 2026</p>
+  <p>SiAkun is the internal accounting application of PT Andrika Mitra Solusi (AMS). Access is restricted to users created by the AMS Admin or Director. There is no public registration.</p>
+  <h2 style="font-size:17px">Information we use</h2><p>When you choose "Continue with Google", SiAkun receives your Google account email address and name only, to check that the email belongs to a registered SiAkun user and to sign you in. SiAkun does not request access to your Gmail, Drive, Contacts or any other Google data.</p>
+  <h2 style="font-size:17px">How it is stored</h2><p>Your email, name, role and a login record (audit trail) are stored on AMS's own server. They are used only to operate SiAkun and are not sold or shared with third parties.</p>
+  <h2 style="font-size:17px">Your choices</h2><p>You can stop using Google sign-in at any time. To remove your account or ask about your data, contact <a href="mailto:admin@andrikagroup.com">admin@andrikagroup.com</a>.</p>
+  <p style="margin-top:30px"><a href="/">← Back to SiAkun</a></p></div>`;
+}
 async function boot(){
+  if(/^\?privacy\b/.test(location.search)){showPrivacy();return;}
   if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
   catch(e){clearSession();$('#login').classList.remove('hidden');initGoogleLogin();if(!/session/i.test(e.message))showLoginError(e.message);return;}
