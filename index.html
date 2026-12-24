@@ -933,7 +933,7 @@ P.stdDelete=async function(id){const x=(P.std||[]).find(t=>t.id===id);if(!confir
 P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdmDir();const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
   K.modal(esc(r.number)+' · '+P.dirLabel(r),`<div style="margin-bottom:10px">${P.badge(r)}${P.tags(r)} ${d.bsi_withdrawal?'<span class="badge">BSI withdrawal</span>':''}</div>
-    ${ln('Date',esc(fmtDate(d.date)))}${ln(d.dir==='in'?'Receipt From':'Paid To',esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
+    ${ln('Date',esc(fmtDate(d.date)))}${d.legacy_ref?ln('Legacy Ref',`<span class="hint" style="font-size:12px">${esc(d.legacy_ref)}</span>`):''}${ln(d.dir==='in'?'Receipt From':'Paid To',esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
     ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${ln('Note',esc(d.note||''))}
     ${ln('Receipts / notes',(files||'<span class="ne">none yet</span>')+(['Void','Reversed'].includes(r.status)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="P.upload('${id}',this.files)"></label>`))}
     ${(d.void||d.reversal)?ln('VOID',esc(fmtDate((d.void||d.reversal).date))+' · '+esc((d.void||d.reversal).by)+' — '+esc((d.void||d.reversal).reason)):''}

@@ -535,10 +535,45 @@ const ACC_BSI = '1-11200';
 // base_no = arah (Cash In 1.000.000) + bulan*10.000 + urut → unik per jenis + tahun + bulan + nomor.
 function pc_ensure(): void {
   static $done = false; if ($done) return; $done = true;
+  pc_fix_v2();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
   setting_put('pc_unreg_v1', jenc(['removed' => $n, 'at' => now6()]));
+}
+// Perbaikan data sekali jalan (24 Des 2026, permintaan Ratu):
+// (1) Des 2025 dinomori ulang mulai 0001 per arah (urut tanggal, lalu nomor lama); nomor lama disimpan di data.legacy_ref.
+//     Isi, jumlah, tanggal, jurnal tidak berubah. (2) Voucher Des 2026 hasil import dihapus (akan diinput ulang manual);
+//     penghitung nomor Des 2026 di-reset supaya voucher pertama jadi CR.12.0001 / DB.12.0001.
+function pc_fix_v2(): void {
+  static $done = false; if ($done) return; $done = true;
+  if (setting_get('pc_fix_v2') !== null || db()->inTransaction()) return;
+  tx(function () {
+    $log = ['renumber' => [], 'deleted' => []];
+    foreach (['out', 'in'] as $dir) {
+      $rows = q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2025 AND ym='202512' ORDER BY doc_date")->fetchAll();
+      $rows = array_values(array_filter($rows, fn($r) => (jdec($r['data'])['dir'] ?? '') === $dir));
+      $old = fn($r) => preg_match('/(\d{1,4})$/', (string)(jdec($r['data'])['legacy_ref'] ?? $r['number']), $m) ? (int)$m[1] : 0;
+      usort($rows, fn($x, $y) => strcmp($x['doc_date'], $y['doc_date']) ?: ($old($x) <=> $old($y)) ?: ((int)$x['base_no'] <=> (int)$y['base_no']));
+      foreach ($rows as $r) q('UPDATE siakun_docs SET base_no=base_no+9000000 WHERE id=?', [$r['id']]);
+      $n = 0;
+      foreach ($rows as $r) {
+        $n++; $d = jdec($r['data']); $new = pc_number($dir, 12, $n);
+        if (!isset($d['legacy_ref'])) $d['legacy_ref'] = $r['number'];
+        q('UPDATE siakun_docs SET number=?, base_no=?, data=? WHERE id=?', [$new, pc_base($dir, 12, $n), jenc($d), $r['id']]);
+        $log['renumber'][] = $d['legacy_ref'] . ' -> ' . $new . ' (' . $r['doc_date'] . ')';
+      }
+      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,2025,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . '12', $n]);
+    }
+    foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND ym='202612' AND data LIKE '%\"imported\":true%'")->fetchAll() as $r) {
+      q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); $log['deleted'][] = $r['number'];
+    }
+    foreach (['out', 'in'] as $dir) {
+      $lo = pc_base($dir, 12, 0); $mx = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no BETWEEN ? AND ?", [$lo, $lo + 9999]) ?? $lo) - $lo;
+      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,2026,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . '12', max(0, $mx)]);
+    }
+    setting_put('pc_fix_v2', jenc($log + ['at' => now6()]));
+  });
 }
 function pc_code(string $dir): string { return $dir === 'in' ? 'DB' : 'CR'; }
 function pc_number(string $dir, int $m, int $n): string { return pc_code($dir) . '.' . sprintf('%02d', $m) . '.' . sprintf('%04d', $n); }
