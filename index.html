@@ -840,7 +840,7 @@ P.openingDlg=function(){const o=P.set?.opening||{};
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" onclick="P.saveOpening()">Save</button>`);};
 P.saveOpening=async function(){try{P.set=await papi.settings({p_opening:{date:$('#po-d').value,amount:$('#po-a').value.replace(/,/g,'')}});K.close();toast('Saved');C.render();}catch(e){toast(e.message,1);}};
 // ---------- import riwayat kas kecil (sheet "Jurnal Kas", sekali, Admin) ----------
-P.importDlg=function(){K.modal('Import petty cash history',`<div class="hint" style="margin-bottom:10px">Choose <b>Jurnal Kas Kecil AMS 2026.xlsx</b>. Only the sheet <b>Jurnal Kas</b> is read. One Ref + date = one voucher; Ref kept as it is; the same Ref on different dates is kept separate and marked <b>Duplicate (legacy)</b>; rows without Ref get a new number. All vouchers are Posted and tagged Imported. Opening balance is reset to 0. This can be done once.</div><input type="file" id="pi-f" accept=".xlsx"><div id="pi-p" style="margin-top:10px"></div>`,
+P.importDlg=function(){K.modal('Import petty cash history',`<div class="hint" style="margin-bottom:10px">Choose <b>Jurnal Kas Kecil AMS 2026.xlsx</b>. Only the sheet <b>Jurnal Kas</b> is read. One Ref + date = one voucher; Ref kept as it is; the same Ref on different dates is kept separate and marked <b>Duplicate (legacy)</b>; rows without Ref get a new number. All vouchers are Posted and tagged Imported. Opening balance is reset to 0. This can be done once.</div><input type="file" id="pi-f" accept=".xlsx"><details style="margin-top:8px"><summary class="hint">or paste the prepared data</summary><textarea id="pi-t" class="inp" style="height:70px;font:11px monospace" placeholder="[[row,date,ref,…],…]"></textarea><button class="btn btn-sm" style="margin-top:4px" onclick="P.impPaste()">Read pasted data</button></details><div id="pi-p" style="margin-top:10px"></div>`,
   `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pi-ok" disabled onclick="P.impRun()">Import</button>`);
   $('#pi-f').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#pi-p').textContent='Reading…';try{P.imp=await P.impParse(f);$('#pi-p').innerHTML=P.impSummary(P.imp,null);$('#pi-ok').disabled=false;}catch(err){$('#pi-p').textContent='Could not read the file: '+err.message;}};};
 P.impParse=async function(file){await R.loadXlsx();const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});const ws=wb.Sheets['Jurnal Kas'];if(!ws)throw new Error('sheet "Jurnal Kas" not found');
@@ -851,6 +851,8 @@ P.impParse=async function(file){await R.loadXlsx();const wb=XLSX.read(await file
   const iso=v=>typeof v==='number'?new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10):String(v).slice(0,10);
   const rows=[];for(let i=hi+1;i<A.length;i++){const r=A[i];if(!r||r[ci.no]==null||r[ci.d]==null)continue;
     rows.push({row:r[ci.no],date:iso(r[ci.d]),ref:String(r[ci.ref]??'').trim(),ka:String(r[ci.ka]??''),desc:String(r[ci.k]??'').trim(),dr:String(r[ci.dr]??'').trim(),cr:String(r[ci.cr]??'').trim(),amount:Math.round(num(i,ci.amt)*100)/100,note:String(r[ci.note]??'').trim()});}
+  return P.impGroup(rows);};
+P.impGroup=function(rows){
   const bad=rows.filter(x=>(x.dr==='1-11100')===(x.cr==='1-11100'));if(bad.length)throw new Error('rows without exactly one Petty Cash (1-11100) side: '+bad.map(x=>x.row).join(', '));
   const dates={};rows.forEach(x=>{(dates[x.ref]=dates[x.ref]||new Set()).add(x.date);});
   const G=new Map();rows.forEach(x=>{const inn=x.dr==='1-11100',k=x.ref==='-'||x.ref===''?'-|'+x.date+'|'+x.ka:x.ref+'|'+x.date;
@@ -858,6 +860,7 @@ P.impParse=async function(file){await R.loadXlsx();const wb=XLSX.read(await file
     const g=G.get(k);if(g.dir!==(inn?'in':'out'))throw new Error('Ref '+x.ref+' on '+x.date+' mixes cash in and cash out');
     g.lines.push({row:x.row,desc:x.desc,account:inn?x.cr:x.dr,amount:x.amount,note:x.note});});
   return{rows,vouchers:[...G.values()]};};
+P.impPaste=function(){try{const A=JSON.parse($('#pi-t').value);P.imp=P.impGroup(A.map(r=>({row:r[0],date:r[1],ref:String(r[2]),ka:r[3],desc:r[4],dr:r[5],cr:r[6],amount:+r[7],note:r[8]||''})));$('#pi-p').innerHTML=P.impSummary(P.imp,null);$('#pi-ok').disabled=false;}catch(err){$('#pi-p').textContent='Could not read the pasted data: '+err.message;}};
 P.impSummary=function(d,res){const m={};let bal=0,neg=0;d.rows.forEach(x=>{const k=x.date.slice(0,7),o=m[k]=m[k]||{i:0,o:0,b:0};if(x.dr==='1-11100')o.i+=x.amount;else o.o+=x.amount;});
   Object.keys(m).sort().forEach(k=>{bal+=m[k].i-m[k].o;m[k].b=bal;});let b2=0;d.rows.forEach(x=>{b2+=x.dr==='1-11100'?x.amount:-x.amount;if(b2<0)neg++;});
   const dups=[...new Set(d.vouchers.filter(v=>v.dup).map(v=>v.ref))];
