@@ -95,7 +95,7 @@ table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
 table.list .cust .c1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-table.list.ulist{table-layout:auto}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
+table.list.ulist{table-layout:auto}.cbst-Received{background:#fef3c7;color:#92400e}.cbst-Returned{background:#fee2e2;color:#b91c1c}.cbst-Paid,.cbst-Posted{background:#dcfce7;color:#166534}.cbst-Draft{background:#e2e8f0;color:#334155}.cbst-Reversed{background:#fee2e2;color:#b91c1c;text-decoration:line-through}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
 table.list tr.revtog td{height:auto;padding:4px 12px 8px;background:#fff}
 .revbtn{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
 .revbtn:hover{color:var(--pri);background:var(--pri-soft)}
@@ -436,7 +436,7 @@ const MENU=[
   {id:'kontak',ic:'👥',t:'Contacts'},
   {id:'items',ic:'📦',t:'Item List'},
   {h:'FINANCE'},
-  {id:'kas',ic:'🏦',t:'Cash & Bank',soon:1},
+  {id:'kas',ic:'🏦',t:'Cash & Bank',short:'Cash'},
   {id:'laporan',ic:'📊',t:'Reports',soon:1},
   {h:'ASSETS'},
   {id:'inventaris',ic:'🏷️',t:'Inventory',soon:1},
@@ -600,7 +600,7 @@ async function linkGoogle(){
 //  USERS — dibuat oleh Admin/Director (tanpa self-register), akses per menu
 // =====================================================================
 const U={rows:null};
-const UMENUS=[['quotation','Quotation'],['pr','Purchase Requisition'],['po','Purchase Order'],['do','Delivery Order (+ Commercial Invoice)'],['coa','Chart of Accounts'],['kontak','Contacts'],['items','Item List']];
+const UMENUS=[['quotation','Quotation'],['pr','Purchase Requisition'],['po','Purchase Order'],['do','Delivery Order (+ Commercial Invoice)'],['kas','Cash & Bank (PRF, BPV)'],['coa','Chart of Accounts'],['kontak','Contacts'],['items','Item List']];
 U.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Users';
@@ -639,6 +639,236 @@ U.edit=function(i){
       K.close();toast('User saved');U.list();}catch(e){toast(e.message,1);b.disabled=false;}};
 };
 U.roleChg=function(){const st=$('#um-role').value==='Staff';$('#um-menus').style.display=st?'':'none';$('#um-allm').style.display=st?'none':'';};
+
+// =====================================================================
+//  CASH & BANK — PRF (tanda terima berkas tagihan supplier) & BPV (bukti uang keluar dari bank), gaya FINA
+// =====================================================================
+const FX={rates:{},today:'',warning:'',loaded:false};
+FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.rates=r.rates||{};FX.today=r.today||'';FX.warning=r.warning||'';FX.loaded=true;}catch(e){FX.warning='Exchange rates could not be loaded';}};
+FX.warnHtml=()=>FX.warning?`<div class="hint" style="color:#b45309;margin:-4px 0 8px">⚠ ${esc(FX.warning)}</div>`:'';
+const cbapi={
+  prfSave:p=>rpc('siakun_prf_save',{p_session_token:token(),p_prf:p}),
+  prfDel:id=>rpc('siakun_prf_delete',{p_session_token:token(),p_id:id}),
+  bpvSave:p=>rpc('siakun_bpv_save',{p_session_token:token(),p_bpv:p}),
+  bpvPost:id=>rpc('siakun_bpv_post',{p_session_token:token(),p_id:id}),
+  bpvReverse:(id,reason,date)=>rpc('siakun_bpv_reverse',{p_session_token:token(),p_id:id,p_reason:reason,p_date:date}),
+  bpvDel:id=>rpc('siakun_bpv_delete',{p_session_token:token(),p_id:id}),
+  filePut:(id,f)=>rpc('siakun_file_put',{p_session_token:token(),p_doc_id:id,p_name:f.name,p_mime:f.mime,p_data:f.data},{timeout:60000}),
+  fileGet:id=>rpc('siakun_file_get',{p_session_token:token(),p_id:id},{timeout:60000}),
+};
+const PRF_DOCS=[['invoice','Invoice'],['tax2','Tax Invoice (2 copies)'],['do','Delivery Order'],['btb','BTB (Goods Receipt)'],['po_copy','PO copy']];
+const C={tab:'prf',f:'unpaid',q:''};
+C.prfs=()=>D.of('PRF');C.bpvs=()=>D.of('BPV');
+C.stLabel=r=>r.status==='Returned'?'Returned – Incomplete':r.status==='Received'?'Unpaid':r.status;
+C.badge=r=>`<span class="badge cbst-${r.status}">${esc(C.stLabel(r))}</span>`;
+C.days=d=>Math.round((new Date(d+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5);
+C.dueHtml=r=>{const d=r.data?.due_date;if(r.status==='Returned')return'<span class="ne">— not counted</span>';if(!d)return'<span class="ne">—</span>';if(r.status==='Paid')return esc(fmtDate(d));const n=C.days(d);
+  return`${esc(fmtDate(d))}<div class="hint" style="${n<0?'color:#dc2626;font-weight:600':n<=3?'color:#b45309':''}">${n<0?`${-n} day${n<-1?'s':''} overdue`:n===0?'due today':`in ${n} day${n>1?'s':''}`}</div>`;};
+C.idr=r=>{const c=D.cur(r.currency);if(c==='IDR')return dn(r.total);const fx=FX.rates[c];return fx?Math.round(dn(r.total)*fx.mid):0;};
+C.banks=()=>(A.rows||[]).filter(a=>a.is_cash_bank&&a.kind==='Detail'&&a.active&&/bank/i.test(a.name));
+C.expAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&!a.is_cash_bank);
+C.acctName=c=>(A.byCode(c)||{}).name||c;
+// PO: jumlah ditagih (PRF) & dibayar (BPV Posted), dalam mata uang PO, untuk seluruh revisi PO yang sama
+C.samePO=(l,po)=>l.po_id===po.id||(+l.po_year===po.year&&+l.po_base===po.base_no);
+C.poStatus=function(po){
+  const inv=C.prfs().filter(p=>p.status!=='Returned'&&C.samePO(p.data||{},po));
+  let paid=0;C.bpvs().filter(b=>b.status==='Posted').forEach(b=>(b.data?.lines||[]).forEach(l=>{if(l.po_id&&C.samePO(l,po))paid+=dn(l.amount_fc);}));
+  const invoiced=inv.reduce((s,p)=>s+dn(p.total),0);
+  return{invoiced,paid,outstanding:Math.round((dn(po.total)-paid)*100)/100,prfs:inv};
+};
+C.load=async function(){await Promise.all([D.load(),K.ensure(),A.rows?null:aapi.list().then(r=>A.rows=r||[]),FX.load()]);};
+C.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Cash & Bank';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{await C.load();}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
+  C.render();
+};
+C.render=function(){
+  const c=$('#content');if(PAGE!=='kas'||!c)return;
+  const tabs=`<div class="dmode" style="margin-bottom:12px"><button class="btn ${C.tab==='prf'?'btn-pri':''}" onclick="C.tab='prf';C.render()">Payment Receipt Form (PRF)</button><button class="btn ${C.tab==='bpv'?'btn-pri':''}" onclick="C.tab='bpv';C.render()">Bank Payment Voucher (BPV)</button></div>`;
+  c.innerHTML=tabs+FX.warnHtml()+(C.tab==='prf'?C.prfHtml():C.bpvHtml());
+};
+C.prfHtml=function(){
+  const all=C.prfs(),unpaid=all.filter(r=>r.status==='Received'),over=unpaid.filter(r=>r.data?.due_date&&C.days(r.data.due_date)<0),ret=all.filter(r=>r.status==='Returned'),paid=all.filter(r=>r.status==='Paid');
+  const sum=l=>l.reduce((s,r)=>s+C.idr(r),0);
+  const sets={unpaid,overdue:over,returned:ret,paid,all};
+  const f=C.q.trim().toLowerCase();
+  let rows=(sets[C.f]||unpaid).filter(r=>!f||[r.number,r.party,r.data?.po_number,r.data?.invoice_no].join(' ').toLowerCase().includes(f));
+  rows=rows.slice().sort((a,b)=>C.f==='unpaid'||C.f==='overdue'?String(a.data?.due_date||'9').localeCompare(String(b.data?.due_date||'9')):String(b.doc_date||'').localeCompare(String(a.doc_date||''))||b.base_no-a.base_no);
+  const chip=(k,l,list,money)=>`<button class="ks${C.f===k?' on':''}" onclick="C.f='${k}';C.render()"><b>${list.length}</b><span>${l}${money?`<em>IDR ${dfmt(sum(list))}</em>`:''}</span></button>`;
+  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="🔍 Search PRF, supplier, PO, invoice no…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.pickPO()">＋ Receive Invoice</button></div>
+  <div class="ksum dsum">${chip('unpaid','Unpaid',unpaid,1)}${chip('overdue','Overdue',over,1)}${chip('returned','Returned – Incomplete',ret)}${chip('paid','Paid',paid,1)}${chip('all','All',all)}</div>
+  <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>PRF No.</th><th>Supplier</th><th>PO</th><th>Supplier Invoice</th><th style="text-align:right!important">Amount</th><th>Received</th><th>Due Date</th><th>Status</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr style="cursor:pointer" onclick="C.viewPRF('${r.id}')"><td><b>${esc(r.number)}</b></td><td>${esc(r.party)}</td><td>${esc(shortNo(r.data?.po_number||''))}</td><td>${esc(r.data?.invoice_no||'')}${r.data?.invoice_date?`<div class="hint">${esc(fmtDate(r.data.invoice_date))}</div>`:''}</td>
+    <td class="r amt">${esc(dmoney(r.total,D.cur(r.currency)))}</td><td>${esc(fmtDate(r.doc_date))}</td><td>${C.dueHtml(r)}</td><td>${C.badge(r)}</td></tr>`).join('')}</tbody></table>`
+  :`<div class="empty" style="padding:30px;text-align:center" class="hint">No PRF in this list.${C.f==='unpaid'?' Use <b>Receive Invoice</b> when a supplier hands over its billing documents.':''}</div>`}</div>`;
+};
+C.bpvHtml=function(){
+  const f=C.q.trim().toLowerCase();
+  const rows=C.bpvs().filter(r=>!f||[r.number,r.party,r.data?.bsi_ref].join(' ').toLowerCase().includes(f)).sort((a,b)=>String(b.doc_date||'').localeCompare(String(a.doc_date||''))||b.base_no-a.base_no);
+  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="🔍 Search BPV, paid to, BSI CMS ref…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.newBPV()">＋ New Payment</button></div>
+  <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>BPV No.</th><th>Payment Date</th><th>Paid To</th><th>Pay From</th><th>BSI CMS Ref.</th><th style="text-align:right!important">Amount</th><th>Status</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr style="cursor:pointer" onclick="C.viewBPV('${r.id}')"><td><b>${esc(r.number)}</b></td><td>${esc(fmtDate(r.doc_date))}</td><td>${esc(r.party)}</td><td>${esc(r.data?.pay_from_name||'')}</td><td>${esc(r.data?.bsi_ref||'')}</td><td class="r amt">IDR ${dfmt(r.total)}</td><td>${C.badge(r)}</td></tr>`).join('')}</tbody></table>`
+  :'<div class="empty hint" style="padding:30px;text-align:center">No payments yet. Use <b>New Payment</b> for PRFs that are complete, or for other costs (rent, tax, salary).</div>'}</div>`;
+};
+// ---------- PRF form ----------
+C.pickPO=function(){
+  const pos=D.of('PO').filter(p=>p.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  K.modal('Receive Invoice — choose PO',`<div class="kf"><label class="hint">Purchase Order</label><select class="inp" id="cb-po">${pos.map(p=>`<option value="${p.id}">${esc(p.number)} · ${esc(p.party)} · ${esc(dmoney(p.total,D.cur(p.currency)))}</option>`).join('')}</select></div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" onclick="C.newPRF($('#cb-po').value)">Next</button>`);
+};
+C.supContact=po=>{const k=K.byId(po.contact_id);if(k)return k;const n=String(po.party||'').toLowerCase().replace(/[^a-z0-9]/g,'');return D.suppliers().find(c=>c.name.toLowerCase().replace(/[^a-z0-9]/g,'')===n)||null;};
+C.topOf=c=>{const t=String(c?.top||'').trim();return /^\d+$/.test(t)?+t:14;};
+C.addDays=(d,n)=>{if(!d)return'';const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+(+n||0));return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
+C.newPRF=async function(poId){
+  if(!C.prfs().length&&!A.rows)try{await C.load();}catch(e){}
+  if(!K.rows)try{await K.ensure();}catch(e){}
+  const po=D.byId(poId);if(!po)return toast('Choose a PO',1);
+  const k=C.supContact(po),st=C.poStatus(po),top=C.topOf(k);
+  C.pf={id:'',po_id:po.id,contact_id:k?.id||'',supplier:k?.name||po.party,received_date:today(),invoice_no:'',invoice_date:'',amount:Math.max(0,Math.round((dn(po.total)-st.invoiced)*100)/100)||dn(po.total),tax_invoice_no:'',checklist:{},top_days:top,due_date:C.addDays(today(),top),due_manual:false,note:''};
+  C.prfForm(po);
+};
+C.editPRF=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{};const po=D.byId(d.po_id)||{id:d.po_id,number:d.po_number,currency:r.currency,total:0,party:r.party};
+  C.pf={id:r.id,po_id:d.po_id,contact_id:d.contact_id||'',supplier:r.party,received_date:d.received_date||r.doc_date,invoice_no:d.invoice_no||'',invoice_date:d.invoice_date||'',amount:dn(r.total),tax_invoice_no:d.tax_invoice_no||'',checklist:{...(d.checklist||{})},top_days:d.top_days??14,due_date:d.due_date||C.addDays(d.received_date||r.doc_date,d.top_days??14),due_manual:!!d.due_date,note:d.note||''};
+  C.prfForm(po);};
+C.pfComplete=()=>PRF_DOCS.every(([k])=>C.pf.checklist[k]);
+C.prfForm=function(po){
+  const f=C.pf,cur=D.cur(po.currency);const sups=D.suppliers();
+  const st=po.data?C.poStatus(po):null;
+  K.modal(f.id?'Edit Payment Receipt Form':'Receive Invoice — Payment Receipt Form',`
+    <div class="hint" style="margin-bottom:10px">Billing documents received from the supplier (not a receipt of money). PO <b>${esc(po.number)}</b> · ${esc(dmoney(po.total,cur))}${st?` · already invoiced ${esc(dmoney(st.invoiced,cur))}`:''}</div>
+    <div class="grid g2">${D.fl('Date documents received *',`<input class="inp" type="date" id="pf-rd" value="${esc(f.received_date)}" onchange="C.pf.received_date=this.value;C.pfDue()">`)}
+    ${D.fl('Supplier (from Contacts) *',`<select class="inp" id="pf-sup" onchange="C.pfSup(this.value)"><option value="">${esc(f.supplier)} (as on PO)</option>${sups.map(c=>`<option value="${c.id}" ${c.id===f.contact_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`)}</div>
+    <div class="grid g2">${D.fl('Supplier invoice no. *',`<input class="inp" id="pf-inv" value="${esc(f.invoice_no)}" oninput="C.pf.invoice_no=this.value">`)}${D.fl('Invoice date',`<input class="inp" type="date" id="pf-id" value="${esc(f.invoice_date)}" onchange="C.pf.invoice_date=this.value">`)}</div>
+    <div class="grid g2">${D.fl(`Invoice amount (${esc(cur)}) *`,`<input class="inp" id="pf-amt" value="${esc(f.amount)}" oninput="C.pf.amount=this.value.replace(/,/g,'')">`)}${D.fl('Tax invoice no. (Faktur Pajak)',`<input class="inp" id="pf-fp" value="${esc(f.tax_invoice_no)}" oninput="C.pf.tax_invoice_no=this.value">`)}</div>
+    <div class="kf"><label class="hint">Documents received</label><div class="kchips">${PRF_DOCS.map(([k,l])=>`<label class="kchip${f.checklist[k]?' on':''}"><input type="checkbox" ${f.checklist[k]?'checked':''} onchange="C.pf.checklist['${k}']=this.checked;this.parentNode.classList.toggle('on',this.checked);C.pfDue()">${esc(l)}</label>`).join('')}</div></div>
+    <div id="pf-due"></div>
+    ${D.fl('Note',`<input class="inp" id="pf-note" value="${esc(f.note)}" oninput="C.pf.note=this.value" placeholder="optional">`)}`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="C.savePRF()">Save</button>`);
+  C.pfDue();
+};
+C.pfSup=function(id){const k=K.byId(id);C.pf.contact_id=id;if(k){C.pf.supplier=k.name;C.pf.top_days=C.topOf(k);}C.pf.due_manual=false;C.pfDue();};
+C.pfDue=function(){const f=C.pf,el=$('#pf-due');if(!el)return;
+  if(!f.due_manual)f.due_date=C.addDays(f.received_date,f.top_days);
+  el.innerHTML=C.pfComplete()?`<div class="grid g2">${D.fl('Supplier ToP (days)',`<input class="inp" type="number" min="0" value="${esc(f.top_days)}" onchange="C.pf.top_days=+this.value||0;C.pf.due_manual=false;C.pfDue()">`)}${D.fl('Due Date (auto = received + ToP, editable)',`<input class="inp" type="date" value="${esc(f.due_date)}" onchange="C.pf.due_date=this.value;C.pf.due_manual=true">`)}</div>`
+    :`<div class="hint" style="color:#b45309;margin:4px 0 10px">Documents incomplete → status <b>Returned – Incomplete</b>. No due date is counted until all documents are received.</div>`;};
+C.savePRF=async function(){const f=C.pf,b=$('#pf-ok');b.disabled=true;
+  try{const r=await cbapi.prfSave({id:f.id,po_id:f.po_id,contact_id:f.contact_id,supplier:f.supplier,received_date:f.received_date,invoice_no:f.invoice_no.trim(),invoice_date:f.invoice_date,amount:String(f.amount).trim(),tax_invoice_no:f.tax_invoice_no.trim(),checklist:f.checklist,top_days:f.top_days,due_date:C.pfComplete()?f.due_date:'',note:f.note});
+    K.close();toast(r.status==='Returned'?'Saved as Returned – Incomplete':'PRF saved: '+r.number);await D.load();if(PAGE==='kas')C.render();C.viewPRF(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+C.viewPRF=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},cur=D.cur(r.currency);const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
+  const po=D.byId(d.po_id);
+  K.modal(esc(r.number),`<div style="margin-bottom:10px">${C.badge(r)}</div>
+    ${ln('Date received',esc(fmtDate(d.received_date||r.doc_date)))}${ln('Supplier',esc(r.party))}
+    ${ln('Purchase Order',po?`<a href="#" onclick="K.close();D.view('${po.id}');return false">${esc(po.number)}</a>`:esc(d.po_number||''))}
+    ${ln('Supplier invoice',esc(d.invoice_no||'')+(d.invoice_date?' · '+esc(fmtDate(d.invoice_date)):''))}${ln('Amount',`<b>${esc(dmoney(r.total,cur))}</b>`)}
+    ${ln('Tax invoice no.',esc(d.tax_invoice_no||'')||'<span class="ne">—</span>')}
+    ${ln('Documents',PRF_DOCS.map(([k,l])=>`<span class="badge ${d.checklist?.[k]?'dst-Signed':''}" style="margin:1px">${d.checklist?.[k]?'✓':'✗'} ${esc(l)}</span>`).join(' '))}
+    ${ln('Due Date',r.status==='Returned'?'<span class="ne">Not counted (documents incomplete)</span>':esc(fmtDate(d.due_date))+` <span class="hint">(ToP ${esc(d.top_days)} days)</span>`)}
+    ${d.paid_by?ln('Paid',`<a href="#" onclick="K.close();C.viewBPV('${d.paid_by.id}');return false">${esc(d.paid_by.number)}</a> · ${esc(fmtDate(d.paid_by.date))}`):''}${ln('Note',esc(d.note||''))}`,
+    `${r.status!=='Paid'?`<button class="btn btn-danger" onclick="C.delPRF('${id}')">Delete</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status!=='Paid'?`<button class="btn" onclick="K.close();C.editPRF('${id}')">Edit</button>`:''}${r.status==='Received'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newBPV(['${id}'])">Create Payment (BPV)</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')">🖨 View / Print</button>`);};
+C.delPRF=async function(id){const r=D.byId(id);if(!confirm('Delete '+r.number+'? Use this only for a PRF entered by mistake.'))return;try{await cbapi.prfDel(id);K.close();toast('Deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
+// ---------- BPV form ----------
+C.newBPV=async function(prfIds){
+  try{await C.load();}catch(e){return toast(e.message,1);}
+  const ps=(prfIds||[]).map(id=>D.byId(id)).filter(Boolean);
+  const bank=C.banks().find(a=>/bsi/i.test(a.name))||C.banks()[0];
+  C.bf={id:'',pay_date:today(),paid_to:ps[0]?.party||'',contact_id:ps[0]?.data?.contact_id||'',pay_from:bank?.code||'',bsi_ref:'',note:'',lines:ps.map(p=>C.prfLine(p))};
+  C.bpvForm();};
+C.prfLine=p=>{const cur=D.cur(p.currency);return{kind:'PRF',prf_id:p.id,currency:cur,rate:cur==='IDR'?1:(FX.rates[cur]?.mid||'')};};
+C.editBPV=async function(id){try{await C.load();}catch(e){return toast(e.message,1);}const r=D.byId(id);if(!r)return;const d=r.data||{};
+  C.bf={id:r.id,pay_date:d.pay_date,paid_to:d.paid_to,contact_id:d.contact_id||'',pay_from:d.pay_from,bsi_ref:d.bsi_ref||'',note:d.note||'',lines:(d.lines||[]).map(l=>({...l}))};C.bpvForm();};
+C.lineAmt=l=>{if(l.kind==='EXP')return Math.round(dn(l.amount));const fc=l.kind==='PRF'?dn(D.byId(l.prf_id)?.total):dn(l.amount_fc);return Math.round(fc*(l.currency==='IDR'?1:dn(l.rate)));};
+C.bpvForm=function(){const f=C.bf;
+  K.modal(f.id?'Edit Bank Payment Voucher':'New Bank Payment Voucher',`<div id="bf-body">${C.bfHtml()}</div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="bf-ok" onclick="C.saveBPV()">Save as Draft</button>`);};
+C.bfRedraw=()=>{const b=$('#bf-body');if(b)b.innerHTML=C.bfHtml();};
+C.bfHtml=function(){const f=C.bf;
+  const used=new Set(f.lines.filter(l=>l.kind==='PRF').map(l=>l.prf_id));
+  const avail=C.prfs().filter(p=>p.status==='Received'&&!used.has(p.id)).sort((a,b)=>String(a.data?.due_date||'').localeCompare(String(b.data?.due_date||'')));
+  const pos=D.of('PO').filter(p=>p.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
+  const tot=f.lines.reduce((s,l)=>s+C.lineAmt(l),0);
+  const lineRow=(l,i)=>{let ref='',amt='';
+    if(l.kind==='PRF'){const p=D.byId(l.prf_id);ref=`<b>${esc(p?.number||l.prf_number||'')}</b> · ${esc(p?.party||'')}<div class="hint">${esc(shortNo(p?.data?.po_number||''))} · Inv ${esc(p?.data?.invoice_no||'')} · due ${esc(fmtDate(p?.data?.due_date||''))}</div>`;amt=esc(dmoney(p?.total,l.currency));}
+    else if(l.kind==='DP'){ref=`<select class="inp" onchange="C.bf.lines[${i}].po_id=this.value;const p=D.byId(this.value);C.bf.lines[${i}].currency=D.cur(p?.currency);C.bf.lines[${i}].rate=C.bf.lines[${i}].currency==='IDR'?1:(FX.rates[C.bf.lines[${i}].currency]?.mid||'');C.bfRedraw()"><option value="">— choose PO for down payment —</option>${pos.map(p=>`<option value="${p.id}" ${p.id===l.po_id?'selected':''}>${esc(p.number)} · ${esc(p.party)}</option>`).join('')}</select><input class="inp" style="margin-top:4px" placeholder="description (optional)" value="${esc(l.desc||'')}" oninput="C.bf.lines[${i}].desc=this.value">`;
+      amt=`<input class="inp r" style="width:130px" placeholder="${esc(l.currency||'IDR')}" value="${esc(l.amount_fc||'')}" oninput="C.bf.lines[${i}].amount_fc=this.value.replace(/,/g,'');C.bfTot()">`;}
+    else{ref=`<select class="inp" onchange="C.bf.lines[${i}].account=this.value"><option value="">— account —</option>${C.expAccts().map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select><input class="inp" style="margin-top:4px" placeholder="description, e.g. Office rent January" value="${esc(l.desc||'')}" oninput="C.bf.lines[${i}].desc=this.value">`;
+      amt=`<input class="inp r" style="width:130px" placeholder="IDR" value="${esc(l.amount||'')}" oninput="C.bf.lines[${i}].amount=this.value.replace(/,/g,'');C.bfTot()">`;}
+    const rate=l.currency&&l.currency!=='IDR'?`<div class="hint" style="margin-top:4px">Actual payment rate: 1 ${esc(l.currency)} = IDR <input class="inp" style="width:110px;display:inline-block;padding:4px 6px" value="${esc(l.rate||'')}" oninput="C.bf.lines[${i}].rate=this.value.replace(/,/g,'');C.bfTot()"></div>`:'';
+    return`<tr><td>${{PRF:'PRF',DP:'Down payment',EXP:'Other cost'}[l.kind]}</td><td>${ref}${rate}</td><td class="r">${amt}<div class="hint" id="bf-a${i}">IDR ${dfmt(C.lineAmt(l))}</div></td><td><button class="btn btn-sm" onclick="C.bf.lines.splice(${i},1);C.bfRedraw()">✕</button></td></tr>`;};
+  return`<div class="grid g2">${D.fl('Payment date *',`<input class="inp" type="date" value="${esc(f.pay_date)}" onchange="C.bf.pay_date=this.value">`)}${D.fl('Pay From (bank account) *',`<select class="inp" onchange="C.bf.pay_from=this.value">${C.banks().map(a=>`<option value="${a.code}" ${a.code===f.pay_from?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select>`)}</div>
+  <div class="grid g2">${D.fl('Paid To *',`<input class="inp" list="bf-sup" value="${esc(f.paid_to)}" oninput="C.bf.paid_to=this.value;C.bf.contact_id=(D.suppliers().find(c=>c.name===this.value)||{}).id||''">${D.supList().replace('d-sup','bf-sup')}`)}${D.fl('BSI CMS reference (batch / transfer ref.)',`<input class="inp" value="${esc(f.bsi_ref)}" oninput="C.bf.bsi_ref=this.value">`)}</div>
+  ${D.fl('Description',`<input class="inp" value="${esc(f.note)}" oninput="C.bf.note=this.value" placeholder="e.g. Payment for invoices PO-1013">`)}
+  <table class="dmini" style="margin-top:6px"><thead><tr><th style="width:90px">Type</th><th>Reference</th><th class="r" style="width:150px">Amount</th><th style="width:36px"></th></tr></thead><tbody>${f.lines.map(lineRow).join('')||'<tr><td colspan="4" class="hint">No lines yet.</td></tr>'}</tbody>
+  <tfoot><tr><td colspan="2" class="r"><b>TOTAL</b></td><td class="r"><b id="bf-tot">IDR ${dfmt(tot)}</b></td><td></td></tr></tfoot></table>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+    <select class="inp" style="flex:1;min-width:220px" onchange="if(this.value){C.bf.lines.push(C.prfLine(D.byId(this.value)));if(!C.bf.paid_to){const p=D.byId(this.value);C.bf.paid_to=p.party;C.bf.contact_id=p.data?.contact_id||'';}C.bfRedraw();}"><option value="">＋ Add PRF (complete, unpaid)…</option>${avail.map(p=>`<option value="${p.id}">${esc(p.number)} · ${esc(p.party)} · ${esc(dmoney(p.total,D.cur(p.currency)))} · due ${esc(fmtDate(p.data?.due_date||''))}</option>`).join('')}</select>
+    <button class="btn" onclick="C.bf.lines.push({kind:'DP',po_id:'',currency:'IDR',rate:1,amount_fc:''});C.bfRedraw()">＋ Down payment (PO)</button>
+    <button class="btn" onclick="C.bf.lines.push({kind:'EXP',account:'',desc:'',amount:''});C.bfRedraw()">＋ Other cost</button></div>
+  <div class="hint" style="margin-top:8px">Journal when posted: Debit Accounts Payable (PRF) / Advances to Suppliers (down payment) / chosen account (other cost), Credit the bank account.</div>`;};
+C.bfTot=function(){const f=C.bf;f.lines.forEach((l,i)=>{const e=$('#bf-a'+i);if(e)e.textContent='IDR '+dfmt(C.lineAmt(l));});const t=$('#bf-tot');if(t)t.textContent='IDR '+dfmt(f.lines.reduce((s,l)=>s+C.lineAmt(l),0));};
+C.saveBPV=async function(){const f=C.bf,b=$('#bf-ok');b.disabled=true;
+  try{const r=await cbapi.bpvSave({id:f.id,pay_date:f.pay_date,paid_to:f.paid_to.trim(),contact_id:f.contact_id,pay_from:f.pay_from,bsi_ref:f.bsi_ref,note:f.note,lines:f.lines.map(l=>({kind:l.kind,prf_id:l.prf_id,po_id:l.po_id,account:l.account,desc:l.desc,amount:l.amount,amount_fc:l.amount_fc,rate:l.rate}))});
+    K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='bpv';if(PAGE==='kas')C.render();C.viewBPV(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+C.jHtml=(j,title)=>!j?.length?'':`<div class="dh" style="margin-top:14px">${title}</div><table class="dmini"><thead><tr><th>Account</th><th>Memo</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${j.map(x=>`<tr><td>${esc(x.account)} ${esc(x.account_name)}</td><td class="hint">${esc(x.memo)}</td><td class="r">${x.debit?dfmt(x.debit):''}</td><td class="r">${x.credit?dfmt(x.credit):''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2" class="r"><b>Total</b></td><td class="r"><b>${dfmt(j.reduce((s,x)=>s+dn(x.debit),0))}</b></td><td class="r"><b>${dfmt(j.reduce((s,x)=>s+dn(x.credit),0))}</b></td></tr></tfoot></table>`;
+C.viewBPV=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{};const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';const adm=['Admin','Director'].includes(USER.role);
+  const lines=(d.lines||[]).map(l=>`<tr><td>${l.kind==='PRF'?`<a href="#" onclick="K.close();C.viewPRF('${l.prf_id}');return false">${esc(l.prf_number)}</a> · ${esc(shortNo(l.po_number))} · Inv ${esc(l.invoice_no)}`:l.kind==='DP'?`Down payment ${esc(l.po_number)}${l.desc?' · '+esc(l.desc):''}`:`${esc(l.account)} ${esc(C.acctName(l.account))}${l.desc?' · '+esc(l.desc):''}`}${l.currency!=='IDR'?`<div class="hint">${esc(l.currency)} ${dfmt(l.amount_fc,2)} @ ${dfmt(l.rate,2)}</div>`:''}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('');
+  const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false">📎 ${esc(x.name)}</a>`).join('<br>');
+  K.modal(esc(r.number),`<div style="margin-bottom:10px">${C.badge(r)}</div>
+    ${ln('Payment date',esc(fmtDate(d.pay_date)))}${ln('Paid To',esc(r.party))}${ln('Pay From',esc(d.pay_from)+' '+esc(d.pay_from_name||''))}${ln('BSI CMS ref.',esc(d.bsi_ref||'')||'<span class="ne">—</span>')}
+    ${ln('Total',`<b>IDR ${dfmt(r.total)}</b>`)}${ln('Description',esc(d.note||''))}
+    ${ln('Proof of transfer',(files||'<span class="ne">none yet</span>')+(r.status!=='Reversed'?` <label class="btn btn-sm" style="margin-left:6px">⬆ Upload<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="C.upload('${id}',this.files[0])"></label>`:''))}
+    ${d.posted_at?ln('Posted',esc(d.posted_by)+' · '+esc(String(d.posted_at).slice(0,16))):''}
+    ${d.reversal?ln('Reversed',esc(fmtDate(d.reversal.date))+' · '+esc(d.reversal.by)+' — '+esc(d.reversal.reason)):''}
+    <table class="dmini" style="margin-top:10px"><thead><tr><th>Paid for</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${lines}</tbody></table>
+    ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal'):''}`,
+    `${r.status==='Draft'?`<button class="btn btn-danger" onclick="C.delBPV('${id}')">Delete</button>`:''}${r.status==='Posted'&&adm?`<button class="btn btn-danger" onclick="C.reverseBPV('${id}')">Reversal</button>`:''}<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();C.editBPV('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="C.postBPV('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')">🖨 View / Print</button>`);};
+C.postBPV=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})?\n\nAfter posting: linked PRFs become Paid, the journal is created, and this voucher can no longer be edited (only reversed).`))return;
+  try{await cbapi.bpvPost(id);K.close();toast('Posted');await Promise.all([D.load(),FX.load()]);if(PAGE==='kas')C.render();C.viewBPV(id);}catch(e){toast(e.message,1);}};
+C.reverseBPV=async function(id){const r=D.byId(id);const reason=prompt(`Reverse ${r.number}? The voucher is kept (not deleted), a reversal journal is created and its PRFs become unpaid again.\n\nReason:`);if(!reason||!reason.trim())return;
+  try{await cbapi.bpvReverse(id,reason.trim(),today());K.close();toast('Reversed');await D.load();if(PAGE==='kas')C.render();C.viewBPV(id);}catch(e){toast(e.message,1);}};
+C.delBPV=async function(id){const r=D.byId(id);if(!confirm('Delete draft '+r.number+'?'))return;try{await cbapi.bpvDel(id);K.close();toast('Deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
+C.upload=async function(id,file){if(!file)return;if(file.size>5*1024*1024)return toast('File is larger than 5 MB',1);
+  const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);});
+  try{await cbapi.filePut(id,{name:file.name,mime:file.type,data});toast('Uploaded');await D.load();K.close();C.viewBPV(id);}catch(e){toast(e.message,1);}};
+C.openFile=async function(fid){try{const f=await cbapi.fileGet(fid);const bin=atob(f.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([u8],{type:f.mime}));window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){toast(e.message,1);}};
+// ---------- Cetak (bingkai sama dengan PR) ----------
+C.print=function(id){const r=D.byId(id);if(!r)return;
+  const html=D.wrap(r.doc_type==='PRF'?{...r,status:''}:r,r.doc_type==='PRF'?C.prfBody(r):C.bpvBody(r));
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b><button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+  document.body.appendChild(m);const f=m.querySelector('iframe');f.srcdoc=html;
+  m.querySelector('#pc').onclick=()=>m.remove();
+  m.querySelector('#pp').onclick=()=>{const t=document.title;document.title=(r.number+'_'+(r.party||'')).replace(/[\\/:*?"<>|]/g,'').trim();try{f.contentWindow.document.title=document.title;}catch(e){}f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};};
+C.L=(l,v,u)=>`<tr><td style="width:22%">${l}</td><td style="width:2%">:</td><td${u?' class="bb"':''}>${v}</td></tr>`;
+C.prfBody=function(r){const d=r.data||{},cur=D.cur(r.currency),dec=cur==='IDR'?0:2;
+  return`<div style="font-size:11pt;font-weight:700;margin:4pt 0 14pt">PT ANDRIKA MITRA SOLUSI</div>
+  <div style="font-size:8.5pt;margin-bottom:14pt">PAYMENT RECEIPT FORM</div>
+  <table class="g" style="font-size:8pt;width:75%">${C.L('No',esc(r.number),1)}${C.L('Date Received',esc(fmtDateLong(d.received_date||r.doc_date)),1)}${C.L('Supplier',esc(r.party),1)}
+  ${C.L('Purchase Order',esc(d.po_number||''),1)}${C.L('Supplier Invoice No.',esc(d.invoice_no||''),1)}${C.L('Invoice Date',d.invoice_date?esc(fmtDateLong(d.invoice_date)):'',1)}
+  ${C.L('Tax Invoice No.',esc(d.tax_invoice_no||''),1)}${C.L('Amount',`<b>${esc(cur)} ${dfmt(r.total,dec)}</b>`,1)}
+  ${C.L('In Amount',`<i><b>${esc(D.words(r.total,cur))}</b></i>`,1)}
+  ${C.L('Due Date',r.status==='Returned'?'— (documents incomplete)':esc(fmtDateLong(d.due_date))+` (ToP ${esc(d.top_days)} days)`,1)}${C.L('Status',esc(C.stLabel(r)),1)}</table>
+  <table class="g" style="margin-top:14pt;font-size:8pt;width:75%"><colgroup><col style="width:8%"><col style="width:62%"><col style="width:30%"></colgroup>
+  <tr class="c" data-h><td class="bx m b">No</td><td class="bx m b">Document</td><td class="bx m b">Received</td></tr>
+  ${PRF_DOCS.map(([k,l],i)=>`<tr data-i><td class="bx c">${i+1}</td><td class="bx">${esc(l)}</td><td class="bx c">${d.checklist?.[k]?'✓ Yes':'✗ No'}</td></tr>`).join('')}</table>
+  ${d.note?`<div style="margin-top:8pt;font-size:8pt">Note: ${esc(d.note)}</div>`:''}
+  <div style="margin-top:8pt;font-size:7pt">This form confirms receipt of billing documents only. It is not a proof of payment.</div>
+  <table class="g" style="margin-top:16pt;font-size:8pt;width:75%" data-k="end"><tr class="c"><td class="bx" style="width:50%">Submitted by (Supplier):</td><td class="bx">Received by:</td></tr>
+  <tr class="c"><td class="bx" style="height:62pt;vertical-align:bottom">&nbsp;</td><td class="bx" style="vertical-align:bottom">Ratu</td></tr></table>`;};
+C.bpvBody=function(r){const d=r.data||{};
+  const det=(d.lines||[]).map((l,i)=>`<tr data-i><td class="bx c">${i+1}</td><td class="bx">${l.kind==='PRF'?esc(l.prf_number)+' · '+esc(l.po_number):l.kind==='DP'?'Down payment · '+esc(l.po_number):esc(l.account)+' '+esc(C.acctName(l.account))}</td><td class="bx">${l.kind==='PRF'?'Inv '+esc(l.invoice_no):esc(l.desc||'')}${l.currency!=='IDR'?` (${esc(l.currency)} ${dfmt(l.amount_fc,2)} @ ${dfmt(l.rate,2)})`:''}</td><td class="bx r">${dfmt(l.amount)}</td></tr>`).join('');
+  return`<div style="font-size:11pt;font-weight:700;margin:4pt 0 14pt">PT ANDRIKA MITRA SOLUSI</div>
+  <div style="font-size:8.5pt;margin-bottom:14pt">BANK PAYMENT VOUCHER</div>
+  <table class="g" style="font-size:8pt;width:75%">${C.L('No',esc(r.number),1)}${C.L('Payment Date',esc(fmtDateLong(d.pay_date)),1)}${C.L('Paid To',esc(r.party),1)}
+  ${C.L('Pay From',esc(d.pay_from_name||''),1)}${C.L('BSI CMS Ref.',esc(d.bsi_ref||''),1)}${C.L('Description',esc(d.note||''),1)}</table>
+  <table class="g" style="margin-top:14pt;font-size:10pt"><tr><td class="bx b" style="width:24%;padding:6pt">TOTAL PAYMENT</td><td class="bx b r" style="padding:6pt;font-size:12pt">IDR ${dfmt(r.total)}</td></tr>
+  <tr><td class="bx" style="padding:4pt 6pt;font-size:8pt">In Amount</td><td class="bx" style="padding:4pt 6pt;font-size:8pt"><i><b>${esc(D.words(r.total,'IDR'))}</b></i></td></tr></table>
+  <table class="g" data-split style="margin-top:10pt;font-size:6.5pt"><colgroup><col style="width:5%"><col style="width:42%"><col style="width:35%"><col style="width:18%"></colgroup>
+  <tr class="c" data-h><td class="bx">No</td><td class="bx">Reference</td><td class="bx">Details</td><td class="bx">Amount (IDR)</td></tr>${det}</table>
+  <table class="g" style="margin-top:18pt;font-size:8pt;width:60%" data-k="end"><tr class="c"><td class="bx" style="width:50%">Prepared By:</td><td class="bx">Approved By:</td></tr>
+  <tr class="c"><td class="bx" style="height:62pt;vertical-align:bottom">${esc(d.prepared_by||'Ratu')}</td><td class="bx" style="vertical-align:bottom">${esc(d.approved_by||'Andri')}</td></tr></table>`;};
 async function logout(){
   try{await rpc('siakun_logout',{p_session_token:token()},{noSession:true,timeout:5000});}catch(e){}
   clearSession();location.reload();
@@ -657,7 +887,7 @@ function renderNav(){
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
-function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 // Halaman Privacy Policy publik (dipakai di layar persetujuan Google): siakun.ptams.id/?privacy
 function showPrivacy(){
   document.title='Privacy Policy — SiAkun';
@@ -1990,7 +2220,7 @@ const dapi={
   ciCreate:doId=>rpc('siakun_ci_create',{p_session_token:token(),p_do_id:doId}),
   setFx:(id,rate,st,src)=>rpc('siakun_doc_set_fx',{p_session_token:token(),p_id:id,p_rate:rate,p_status:st,p_source:src||''}),
 };
-const DT={PR:{t:'Purchase Requisition',party:'User'},PO:{t:'Purchase Order',party:'Supplier'},DO:{t:'Delivery Order',party:'Deliver to'},CI:{t:'Commercial Invoice',party:'Consignee'}};
+const DT={PRF:{t:'Payment Receipt Form',party:'Supplier'},BPV:{t:'Bank Payment Voucher',party:'Paid To'},PR:{t:'Purchase Requisition',party:'User'},PO:{t:'Purchase Order',party:'Supplier'},DO:{t:'Delivery Order',party:'Deliver to'},CI:{t:'Commercial Invoice',party:'Consignee'}};
 const D={rows:null,type:'PO',q:'',st:'active',ym:'all',open:{},f:null};
 const AMS_ADDR='Ruko Venice Arcade, Jl. Boulevard Graha Raya Blok JD No. 15, Pakujaya, Serpong Utara, Kota Tangerang Selatan, Banten 15220';
 const PO_TERMS=[
@@ -2011,7 +2241,7 @@ D.byId=id=>(D.rows||[]).find(r=>r.id===id);
 D.of=t=>(D.rows||[]).filter(r=>r.doc_type===t);
 D.chain=r=>(D.rows||[]).filter(x=>x.doc_type===r.doc_type&&x.year===r.year&&x.base_no===r.base_no).sort((a,b)=>b.rev-a.rev);
 D.live=r=>r.status!=='Revised'&&r.status!=='Cancelled';
-D.load=async function(){D.rows=await dapi.list()||[];return D.rows;};
+D.load=async function(){const [rows]=await Promise.all([dapi.list(),FX.loaded?null:FX.load()]);D.rows=rows||[];return D.rows;};
 // PO -> pengiriman (DO yang memuat item dari PO ini)
 D.deliveries=function(po){
   const ids=new Set(D.chain(po).map(x=>x.id)),out=new Map();
@@ -2034,7 +2264,8 @@ D.subsOf=function(r){if(r.doc_type==='PR')return D.posOfPR(r);
 // CI (Commercial Invoice) milik DO ini: versi terakhir
 // kurs PR/PO bukan IDR
 D.cur=c=>{c=String(c||'IDR').toUpperCase();return c==='EURO'?'EUR':c;};
-D.fx=r=>{const v=dn(r?.data?.fx_rate);return v>0?{rate:v,status:r.data.fx_status==='Actual'?'Actual':'Estimate'}:null;};
+// Kurs: Actual (kurs bayar sebenarnya) dipakai apa adanya; Estimate ikut kurs harian BI terbaru (kalau ada), kalau belum ada pakai kurs yang diisi manual
+D.fx=r=>{const v=dn(r?.data?.fx_rate);if(v>0&&r.data.fx_status==='Actual')return{rate:v,status:'Actual'};const d=FX.rates?.[D.cur(r?.currency)];if(d)return{rate:+d.mid,status:'Estimate',date:d.date,daily:true};return v>0?{rate:v,status:'Estimate'}:null;};
 D.editFx=function(id){const r=D.byId(id);if(!r)return;const fx=D.fx(r)||{rate:'',status:'Estimate'};
   K.modal(`Exchange Rate — ${esc(r.number)}`,`<div class="hint" style="margin-bottom:8px">Only used to show this ${esc(D.cur(r.currency))} document in IDR totals. The document and its print stay in ${esc(D.cur(r.currency))}.</div>
   <div class="grid g2">${D.fl('1 '+esc(D.cur(r.currency))+' = IDR',`<input class="inp" id="fx-r" value="${esc(fx.rate)}" placeholder="e.g. 20063.93">`)}${D.fl('Rate Status',`<select class="inp" id="fx-s"><option ${fx.status!=='Actual'?'selected':''}>Estimate</option><option ${fx.status==='Actual'?'selected':''}>Actual</option></select>`)}</div>
@@ -2067,10 +2298,10 @@ D.render=function(){
   const latest=new Map();all.forEach(r=>{const k=r.year+'-'+r.base_no;const cur=latest.get(k);if(!cur||r.rev>cur.rev)latest.set(k,r);});
   const months=[...new Set(all.map(r=>r.ym))].sort().reverse();
   // total kartu = IDR + (mata uang asing x kurs), satu angka IDR; dokumen sendiri tetap mata uang aslinya
-  const tot={},fxm={};const addFx=(k,r,cur,fx)=>{const o=fxm[k]=fxm[k]||{est:false,parts:{},miss:{}};if(fx){o.parts[cur+'@'+fx.rate]=(o.parts[cur+'@'+fx.rate]||0)+dn(r.total);if(fx.status!=='Actual')o.est=true;}else o.miss[cur]=(o.miss[cur]||0)+dn(r.total);};
+  const tot={},fxm={};const addFx=(k,r,cur,fx)=>{const o=fxm[k]=fxm[k]||{est:false,parts:{},miss:{}};if(fx){{const kk=cur+'@'+fx.rate+'@'+(fx.date||'')+'@'+fx.status;o.parts[kk]=(o.parts[kk]||0)+dn(r.total);}if(fx.status!=='Actual')o.est=true;}else o.miss[cur]=(o.miss[cur]||0)+dn(r.total);};
   all.filter(r=>D.live(r)&&r.status!=='Draft').forEach(r=>{const cur=D.cur(r.currency);if(cur==='IDR'){tot[r.ym]=(tot[r.ym]||0)+dn(r.total);tot.all=(tot.all||0)+dn(r.total);return;}
     const fx=D.fx(r);if(fx){const v=Math.round(dn(r.total)*fx.rate);tot[r.ym]=(tot[r.ym]||0)+v;tot.all=(tot.all||0)+v;}addFx(r.ym,r,cur,fx);addFx('all',r,cur,fx);});
-  const fxNote=k=>{const o=fxm[k];if(!o)return'';const ps=Object.entries(o.parts).map(([kk,v])=>{const [cu,ra]=kk.split('@');return`incl. ${cu} ${dfmt(v)} @ ${dfmt(+ra,2)}`;});const ms=Object.entries(o.miss).map(([cu,v])=>`${cu} ${dfmt(v)} not included (no rate)`);return[...ps,...ms].map(x=>`<i class="dfx">${esc(x)}</i>`).join('');};
+  const fxNote=k=>{const o=fxm[k];if(!o)return'';const ps=Object.entries(o.parts).map(([kk,v])=>{const [cu,ra,dt,st]=kk.split('@');return st==='Actual'?`incl. ${cu} ${dfmt(v)} @ ${dfmt(+ra,2)} (actual)`:`incl. ${cu} ${dfmt(v)} est. @ ${dfmt(+ra,2)}${dt?' ('+fmtDate(dt)+')':''}`;});const ms=Object.entries(o.miss).map(([cu,v])=>`${cu} ${dfmt(v)} not included (no rate)`);return[...ps,...ms].map(x=>`<i class="dfx">${esc(x)}</i>`).join('');};
   const cnt={};all.filter(D.live).forEach(r=>{cnt[r.ym]=(cnt[r.ym]||0)+1;});
   let heads=[...latest.values()];
   if(D.ym!=='all')heads=heads.filter(r=>r.ym===D.ym);
@@ -2200,15 +2431,16 @@ D.view=function(id){
     <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
     ${t!=='DO'?ln('Total',`<b>${esc(dmoney(r.total,cur))}</b>`):''}
-    ${(t==='PR'||t==='PO')&&D.cur(cur)!=='IDR'?ln('Exchange Rate',(D.fx(r)?`1 ${esc(D.cur(cur))} = IDR ${esc(dfmt(D.fx(r).rate,2))} <span class="badge ${D.fx(r).status==='Actual'?'dst-Signed':'dst-Draft'}">${esc(D.fx(r).status)}</span> ≈ <b>IDR ${esc(dfmt(Math.round(dn(r.total)*D.fx(r).rate)))}</b>${r.data?.fx_source?`<div class="hint">${esc(r.data.fx_source)}</div>`:''}`:'<span style="color:#b45309">Not set — not included in IDR totals</span>')+(['Admin','Director'].includes(USER.role)?` <a href="#" onclick="D.editFx('${id}');return false">Edit rate</a>`:'')):''}
+    ${(t==='PR'||t==='PO')&&D.cur(cur)!=='IDR'?ln('Exchange Rate',(D.fx(r)?`1 ${esc(D.cur(cur))} = IDR ${esc(dfmt(D.fx(r).rate,2))} <span class="badge ${D.fx(r).status==='Actual'?'dst-Signed':'dst-Draft'}">${esc(D.fx(r).status)}</span> ≈ <b>IDR ${esc(dfmt(Math.round(dn(r.total)*D.fx(r).rate)))}</b>${D.fx(r).daily?`<div class="hint">est. @ ${esc(dfmt(D.fx(r).rate,2))} (${esc(fmtDate(D.fx(r).date))}) — Bank Indonesia mid-rate, updated daily</div>`:r.data?.fx_source?`<div class="hint">${esc(r.data.fx_source)}</div>`:''}`:'<span style="color:#b45309">Not set — not included in IDR totals</span>')+(['Admin','Director'].includes(USER.role)?` <a href="#" onclick="D.editFx('${id}');return false">Edit rate</a>`:'')):''}
     ${ln(t==='PR'?'Approved Date':'Signed date',r.signed_date?esc(fmtDate(r.signed_date)):(r.status==='Draft'?'':'<span class="ne">Empty</span>'))}
     ${t==='CI'?ln('Delivery Order',D.doOfCI(r)?`<a href="#" onclick="K.close();D.view('${D.doOfCI(r).id}');return false">${esc(D.doOfCI(r).number)}</a>`:esc(d.do_number||''))+ln('Note','Customs document only (no sale). Not a billing invoice: no receivable, journal or tax.')+(D.ciMissing(r).length?ln('No value yet',`<span style="color:#b45309">Item ${D.ciMissing(r).map(i=>esc(i.no)).join(', ')} — not in the total. Reason per item in the table below; fill in with Edit.</span>`):''):''}
     ${t==='DO'&&D.ciOf(r)?ln('Commercial Invoice',`<a href="#" onclick="K.close();D.view('${D.ciOf(r).id}');return false">${esc(D.ciOf(r).number)}</a> · ${esc(D.stLabel(D.ciOf(r)))}`):''}
+    ${t==='PO'&&canMenu('kas')?(()=>{const ps=C.poStatus(r);return ln('Billing & payment',`Invoiced ${esc(dmoney(ps.invoiced,D.cur(cur)))} (${ps.prfs.length} PRF) · Paid ${esc(dmoney(ps.paid,D.cur(cur)))} · <b>Outstanding ${esc(dmoney(ps.outstanding,D.cur(cur)))}</b>`+(ps.prfs.length?'<br>'+ps.prfs.map(p=>`<a href="#" onclick="K.close();C.viewPRF('${p.id}');return false">${esc(p.number)}</a> · Inv ${esc(p.data?.invoice_no||'')} · ${esc(C.stLabel(p))}`).join('<br>'):''));})():''}
     ${t==='CI'?'':ln(t==='PO'?'Links':'PO',links)}
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
     <div style="margin-top:12px">${items}</div>${histHtml}`,
-    `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
+    `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}${t==='PO'&&r.status==='Signed'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newPRF('${id}')">Receive Invoice</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
 };
 
 // ---------- Print ----------
@@ -2387,7 +2619,7 @@ src.remove();document.documentElement.setAttribute('data-framed',String(N));
 })();`;
 D.wrap=function(r,body){
   const base=location.href.replace(/[^/]*$/,'');
-  const wm=r.status==='Draft'?'DRAFT':r.status==='Cancelled'?'CANCELLED':'';
+  const wm=r.status==='Draft'?'DRAFT':r.status==='Cancelled'?'CANCELLED':r.status==='Reversed'?'REVERSED':'';
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>${D.pageCss}${D.frameCss}</style></head><body data-wm="${wm}">
   <div id="src">${body}</div><script>${D.PAGER}<\/script></body></html>`;
 };

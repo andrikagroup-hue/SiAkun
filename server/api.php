@@ -95,7 +95,7 @@ function audit(array $u, string $prefix, string $action, string $detail): void {
 }
 function user_obj(array $u): array { return ['id' => $u['user_id'], 'username' => $u['username'], 'role' => $u['role'], 'name' => $u['name'], 'email' => $u['email'] ?? null, 'menu_access' => user_menus($u), 'must_change_password' => (bool)$u['must_change_password']]; }
 // ---------- hak akses per menu (seperti FINA: user dibuat Admin/Director, akses dipilih per menu) ----------
-const MENU_IDS = ['quotation', 'pr', 'po', 'do', 'coa', 'kontak', 'items'];
+const MENU_IDS = ['quotation', 'pr', 'po', 'do', 'kas', 'coa', 'kontak', 'items'];
 const ROLES = ['Admin', 'Director', 'Staff'];
 function ensure_user_schema(): void {
   static $done = false; if ($done) return; $done = true;
@@ -110,7 +110,7 @@ function user_menus(array $u): ?array {
 }
 function can_menu(array $u, string $menu): bool { $m = user_menus($u); return $m === null || in_array($menu, $m, true); }
 function need_menu(array $u, string $menu): void { if (!can_menu($u, $menu)) throw new ApiError('You do not have access to this menu', 403); }
-function doc_menu(string $t): string { return $t === 'CI' ? 'do' : strtolower($t); }
+function doc_menu(string $t): string { return $t === 'CI' ? 'do' : (in_array($t, ['PRF', 'BPV'], true) ? 'kas' : strtolower($t)); }
 
 // ---------- nomor quotation ----------
 function roman(int $m): ?string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][$m - 1] ?? null; }
@@ -205,6 +205,318 @@ $FN['siakun_google_link'] = function (array $a) {
   q('UPDATE siakun_app_users SET google_email=?, google_linked_at=? WHERE username=?', [$em, now6(), $u['username']]);
   audit($u, 'update', 'User', 'Linked Google account ' . $em);
   return ['ok' => true, 'email' => $em];
+};
+
+// =====================================================================
+//  CASH & BANK (gaya FINA): PRF = tanda terima berkas tagihan supplier, BPV = bukti uang keluar dari bank.
+//  Kurs harian Bank Indonesia (kurs transaksi, tengah = (jual+beli)/2) untuk PR/PO bukan IDR berstatus Estimate.
+// =====================================================================
+const ACC_AP = '2-11100';   // Accounts Payable – Trade (Hutang Usaha)
+const ACC_ADV = '1-14100';  // Advances to Suppliers (Uang Muka Pembelian)
+const CB_TYPES = ['PRF', 'BPV'];
+const FX_CURS = ['EUR', 'USD', 'SGD'];
+const PRF_DOCS = ['invoice' => 'Invoice', 'tax2' => 'Tax Invoice (2 copies)', 'do' => 'Delivery Order', 'btb' => 'BTB (Goods Receipt)', 'po_copy' => 'PO copy'];
+function ensure_cb_schema(): void {
+  static $done = false; if ($done) return; $done = true;
+  q('CREATE TABLE IF NOT EXISTS siakun_fx_daily(rate_date DATE NOT NULL, currency VARCHAR(8) NOT NULL, buy DECIMAL(18,4) NOT NULL, sell DECIMAL(18,4) NOT NULL, mid DECIMAL(18,4) NOT NULL, source VARCHAR(200) NOT NULL, fetched_at DATETIME(6) NOT NULL, PRIMARY KEY(rate_date,currency)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+  q('CREATE TABLE IF NOT EXISTS siakun_files(id CHAR(36) PRIMARY KEY, doc_id CHAR(36) NOT NULL, name VARCHAR(255) NOT NULL, mime VARCHAR(100) NOT NULL, size INT NOT NULL, data LONGBLOB NOT NULL, created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, KEY(doc_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+}
+function setting_get(string $k): ?string { $v = val('SELECT value FROM siakun_settings WHERE `key`=?', [$k]); return $v === null ? null : (string)$v; }
+function setting_put(string $k, string $v): void { q('INSERT INTO siakun_settings(`key`,value,updated_by,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value), updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)', [$k, $v, 'system', now6()]); }
+function wib_now(): DateTimeImmutable { return new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')); }
+function http_get_text(string $url): ?string {
+  $ua = 'Mozilla/5.0 (compatible; SiAkun/1.0; +https://siakun.ptams.id)';
+  if (function_exists('curl_init')) { $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_FOLLOWLOCATION => true, CURLOPT_USERAGENT => $ua, CURLOPT_SSL_VERIFYPEER => true]); $b = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ($b === false || $code !== 200) ? null : (string)$b; }
+  $b = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 20, 'header' => "User-Agent: $ua\r\n"]])); return $b === false ? null : $b;
+}
+function idnum(string $s): float { return (float)str_replace(',', '.', str_replace('.', '', $s)); }
+// Ambil kurs transaksi BI (halaman resmi). Hari libur/akhir pekan: BI menampilkan kurs hari kerja terakhir.
+function fx_fetch(): array {
+  ensure_cb_schema();
+  setting_put('fx_last_attempt', now6());
+  $src = 'https://www.bi.go.id/id/statistik/informasi-kurs/transaksi-bi/default.aspx';
+  $html = http_get_text($src);
+  if ($html === null) { setting_put('fx_last_error', 'Bank Indonesia page could not be reached'); return ['ok' => false, 'error' => 'Bank Indonesia page could not be reached']; }
+  $txt = preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(preg_replace('/<\/t[dh]>/i', ' </td>', $html)), ENT_QUOTES, 'UTF-8'));
+  $mon = ['januari' => 1, 'februari' => 2, 'maret' => 3, 'april' => 4, 'mei' => 5, 'juni' => 6, 'juli' => 7, 'agustus' => 8, 'september' => 9, 'oktober' => 10, 'november' => 11, 'desember' => 12];
+  if (!preg_match('/Update Terakhir\s+(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/u', $txt, $m) || !isset($mon[strtolower($m[2])])) { setting_put('fx_last_error', 'Rate date not found on the Bank Indonesia page'); return ['ok' => false, 'error' => 'Rate date not found']; }
+  $date = sprintf('%04d-%02d-%02d', (int)$m[3], $mon[strtolower($m[2])], (int)$m[1]);
+  $got = [];
+  foreach (FX_CURS as $c) {
+    if (!preg_match('/\b' . $c . '\s+([\d.]+,\d+)\s+([\d.]+,\d+)\s+([\d.]+,\d+)/', $txt, $r)) continue;
+    $unit = idnum($r[1]) ?: 1; $sell = idnum($r[2]) / $unit; $buy = idnum($r[3]) / $unit;
+    if ($sell <= 0 || $buy <= 0) continue;
+    $mid = round(($sell + $buy) / 2, 4);
+    q('INSERT INTO siakun_fx_daily(rate_date,currency,buy,sell,mid,source,fetched_at) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE buy=VALUES(buy), sell=VALUES(sell), mid=VALUES(mid), source=VALUES(source), fetched_at=VALUES(fetched_at)',
+      [$date, $c, $buy, $sell, $mid, 'BI transaction rate (mid)', now6()]);
+    $got[$c] = $mid;
+  }
+  if (!$got) { setting_put('fx_last_error', 'No EUR/USD/SGD rows found on the Bank Indonesia page'); return ['ok' => false, 'error' => 'No rates found']; }
+  setting_put('fx_last_error', '');
+  return ['ok' => true, 'date' => $date, 'rates' => $got];
+}
+function fx_latest(?string $cur = null): array {
+  $out = []; $today = wib_now()->format('Y-m-d');
+  foreach ($cur ? [$cur] : FX_CURS as $c) {
+    $r = one('SELECT * FROM siakun_fx_daily WHERE currency=? AND rate_date<=? ORDER BY rate_date DESC LIMIT 1', [$c, $today]);
+    if ($r) $out[$c] = ['mid' => (float)$r['mid'], 'buy' => (float)$r['buy'], 'sell' => (float)$r['sell'], 'date' => $r['rate_date']];
+  }
+  return $out;
+}
+// Dipanggil tiap kali aplikasi meminta kurs: kalau sudah lewat 10:00 WIB dan kurs hari ini belum ada, ambil (maks. 1x per 30 menit).
+// Cron server (php api.php fx_fetch) juga bisa memanggil fx_fetch langsung.
+function fx_maybe_fetch(): void {
+  $now = wib_now(); $today = $now->format('Y-m-d');
+  if ((int)$now->format('G') < 10) return;
+  $last = val('SELECT MAX(rate_date) FROM siakun_fx_daily WHERE currency=?', ['EUR']);
+  if ($last !== null && $last >= $today) return;
+  $att = setting_get('fx_last_attempt');
+  if ($att !== null && $att !== '' && strtotime($att) > time() - 1800) return;
+  try { fx_fetch(); } catch (Throwable $e) { setting_put('fx_last_error', 'Rate fetch failed'); }
+}
+$FN['siakun_fx_today'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  fx_maybe_fetch();
+  $rates = fx_latest(); $err = setting_get('fx_last_error') ?? '';
+  $now = wib_now(); $today = $now->format('Y-m-d'); $wd = (int)$now->format('N') <= 5;
+  $warn = '';
+  if (!$rates) $warn = 'No Bank Indonesia rate yet' . ($err !== '' ? ' (' . $err . ')' : '');
+  elseif ($err !== '' && $wd && (int)$now->format('G') >= 10 && ($rates['EUR']['date'] ?? '') < $today) $warn = 'Today\'s BI rate could not be fetched — using the last rate (' . ($rates['EUR']['date'] ?? '') . ')';
+  return ['today' => $today, 'rates' => $rates, 'warning' => $warn];
+};
+
+// ---------- helper dokumen Cash & Bank ----------
+function doc_alloc(string $t, string $d): array {
+  $y = (int)substr($d, 0, 4); $ym = substr($d, 0, 4) . substr($d, 5, 2);
+  q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
+  $last = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$t, $y]);
+  $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
+  $n = max($last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+  q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $t, $y]);
+  return [$y, $ym, $n];
+}
+function cb_insert(array $u, string $t, string $d, string $party, ?string $contact, string $status, string $cur, float $total, array $doc): string {
+  [$y, $ym, $n] = doc_alloc($t, $d); $id = uuid4(); $num = doc_number($t, $ym, $n, 0);
+  q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
+    [$id, $t, $y, $n, $ym, $num, $d, $party, $contact, $status, $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+  audit($u, 'doc', $t . ' created', $num);
+  return $id;
+}
+function cb_undo_counter(array $r): void { q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]); }
+function dget(array $r): array { $d = jdec($r['data']); return is_array($d) ? $d : []; }
+function cur_norm(string $c): string { $c = strtoupper(trim($c)); return $c === 'EURO' ? 'EUR' : ($c === '' ? 'IDR' : $c); }
+function top_days($top): int { $t = trim(s($top)); return preg_match('/^\d+$/', $t) ? (int)$t : ($t === '' || stripos($t, 'cash') !== false ? 14 : 14); }
+function money(float $v): float { return round($v, 2); }
+function acct(string $code): array { $a = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]); if (!$a) throw new ApiError('Account ' . $code . ' not found in the Chart of Accounts'); return $a; }
+
+// ---------- PRF ----------
+$FN['siakun_prf_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  $p = $a['p_prf'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $id = s($p['id'] ?? '');
+    $old = $id !== '' ? doc_get_lock($id) : null;
+    if ($old && $old['doc_type'] !== 'PRF') throw new ApiError('Not a PRF');
+    if ($old && $old['status'] === 'Paid') throw new ApiError('This PRF is already paid and cannot be edited');
+    $po = doc_get_lock(s($p['po_id'] ?? ($old ? dget($old)['po_id'] ?? '' : '')));
+    if ($po['doc_type'] !== 'PO') throw new ApiError('Choose a Purchase Order');
+    if (in_array($po['status'], ['Cancelled', 'Revised'], true)) throw new ApiError($po['number'] . ' is ' . $po['status']);
+    $rd = datev(s($p['received_date'] ?? '')); if (!$rd) throw new ApiError('Date received is required');
+    $sup = trim(s($p['supplier'] ?? '')); if ($sup === '') throw new ApiError('Supplier is required');
+    $cid = s($p['contact_id'] ?? ''); $c = $cid !== '' ? one('SELECT * FROM siakun_contacts WHERE id=?', [$cid]) : null;
+    $inv = trim(s($p['invoice_no'] ?? '')); if ($inv === '') throw new ApiError('Supplier invoice number is required');
+    $amt = money((float)numv(s($p['amount'] ?? '0'))); if ($amt <= 0) throw new ApiError('Invoice amount must be more than 0');
+    $dup = one("SELECT number FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND status<>'Returned' AND LOWER(party)=LOWER(?) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.invoice_no'))=?", [$id, $sup, $inv]);
+    if ($dup) throw new ApiError('Invoice ' . $inv . ' from this supplier is already recorded in ' . $dup['number']);
+    $chk = []; foreach (array_keys(PRF_DOCS) as $k) $chk[$k] = !empty(($p['checklist'] ?? [])[$k]);
+    $complete = !in_array(false, $chk, true);
+    $top = isset($p['top_days']) && s($p['top_days']) !== '' ? max(0, (int)$p['top_days']) : top_days($c['top'] ?? '');
+    $due = null;
+    if ($complete) { $due = datev(s($p['due_date'] ?? '')) ?? (new DateTimeImmutable($rd))->modify('+' . $top . ' days')->format('Y-m-d'); }
+    $pd = dget($po);
+    $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
+      'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
+      'checklist' => $chk, 'complete' => $complete, 'top_days' => $top, 'due_date' => $due, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $pd['top'] ?? ''];
+    $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
+    if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
+    else {
+      $nid = $old['id'];
+      q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, status=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$rd, $sup, $doc['contact_id'], $st, $cur, $amt, jenc($doc), $u['username'], now6(), $nid]);
+      audit($u, 'doc', 'PRF updated', $old['number']);
+    }
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+  });
+};
+$FN['siakun_prf_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'PRF') throw new ApiError('Not a PRF');
+    if ($r['status'] === 'Paid') throw new ApiError('A paid PRF cannot be deleted');
+    $b = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND data LIKE ?", ['%"prf_id":"' . $r['id'] . '"%']);
+    if ($b) throw new ApiError('This PRF is used in ' . $b['number'] . '. Remove it from that payment first.');
+    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r);
+    audit($u, 'doc', 'PRF deleted', $r['number']);
+    return true;
+  });
+};
+
+// ---------- BPV ----------
+function bpv_lines(array $lines, ?string $selfId): array {
+  $out = [];
+  foreach ($lines as $k => $l) {
+    $kind = s($l['kind'] ?? '');
+    if ($kind === 'PRF') {
+      $p = doc_get_lock(s($l['prf_id'] ?? ''));
+      if ($p['doc_type'] !== 'PRF') throw new ApiError('Line ' . ($k + 1) . ': not a PRF');
+      if ($p['status'] !== 'Received') throw new ApiError($p['number'] . ' is ' . ($p['status'] === 'Returned' ? 'Returned – Incomplete' : $p['status']) . ' and cannot be paid');
+      $other = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND id<>? AND data LIKE ?", [$selfId ?? '', '%"prf_id":"' . $p['id'] . '"%']);
+      if ($other) throw new ApiError($p['number'] . ' is already in ' . $other['number']);
+      $pd = dget($p); $cur = cur_norm($p['currency']); $fc = (float)$p['total'];
+      $rate = $cur === 'IDR' ? 1.0 : (float)numv(s($l['rate'] ?? '0'));
+      if ($rate <= 0) throw new ApiError($p['number'] . ': enter the actual payment rate (1 ' . $cur . ' = IDR …)');
+      $out[] = ['kind' => 'PRF', 'prf_id' => $p['id'], 'prf_number' => $p['number'], 'po_id' => $pd['po_id'] ?? '', 'po_number' => $pd['po_number'] ?? '', 'po_year' => $pd['po_year'] ?? null, 'po_base' => $pd['po_base'] ?? null,
+        'invoice_no' => $pd['invoice_no'] ?? '', 'supplier' => $p['party'], 'currency' => $cur, 'amount_fc' => $fc, 'rate' => $rate, 'amount' => round($fc * $rate), 'account' => ACC_AP];
+    } elseif ($kind === 'DP') {
+      $po = doc_get_lock(s($l['po_id'] ?? ''));
+      if ($po['doc_type'] !== 'PO' || in_array($po['status'], ['Cancelled', 'Revised'], true)) throw new ApiError('Line ' . ($k + 1) . ': choose an active PO');
+      $cur = cur_norm($po['currency']); $fc = money((float)numv(s($l['amount_fc'] ?? '0')));
+      if ($fc <= 0) throw new ApiError('Line ' . ($k + 1) . ': down payment amount must be more than 0');
+      $rate = $cur === 'IDR' ? 1.0 : (float)numv(s($l['rate'] ?? '0'));
+      if ($rate <= 0) throw new ApiError($po['number'] . ': enter the actual payment rate');
+      $out[] = ['kind' => 'DP', 'po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'supplier' => $po['party'], 'currency' => $cur,
+        'amount_fc' => $fc, 'rate' => $rate, 'amount' => round($fc * $rate), 'account' => ACC_ADV, 'desc' => trim(s($l['desc'] ?? ''))];
+    } elseif ($kind === 'EXP') {
+      $ac = acct(s($l['account'] ?? ''));
+      if ($ac['kind'] !== 'Detail' || !(int)$ac['active'] || (int)$ac['is_cash_bank']) throw new ApiError('Line ' . ($k + 1) . ': choose an active detail account (not cash/bank)');
+      $amt = round((float)numv(s($l['amount'] ?? '0')));
+      if ($amt <= 0) throw new ApiError('Line ' . ($k + 1) . ': amount must be more than 0');
+      $out[] = ['kind' => 'EXP', 'account' => $ac['code'], 'desc' => trim(s($l['desc'] ?? '')), 'currency' => 'IDR', 'amount_fc' => $amt, 'rate' => 1, 'amount' => $amt];
+    } else throw new ApiError('Line ' . ($k + 1) . ': unknown line type');
+  }
+  if (!$out) throw new ApiError('Add at least one line (PRF, down payment or other expense)');
+  return $out;
+}
+function bpv_journal(array $d, string $date, string $memo): array {
+  $j = [];
+  foreach ($d['lines'] as $l) {
+    $ac = acct($l['account']);
+    $txt = $l['kind'] === 'PRF' ? $l['prf_number'] . ' · ' . $l['po_number'] . ' · Inv ' . $l['invoice_no'] : ($l['kind'] === 'DP' ? 'Down payment ' . $l['po_number'] : ($l['desc'] ?: $ac['name']));
+    if ($l['currency'] !== 'IDR') $txt .= ' (' . $l['currency'] . ' ' . number_format($l['amount_fc'], 2, '.', ',') . ' @ ' . number_format($l['rate'], 2, '.', ',') . ')';
+    $j[] = ['date' => $date, 'account' => $ac['code'], 'account_name' => $ac['name'], 'memo' => $txt, 'debit' => $l['amount'], 'credit' => 0];
+  }
+  $bk = acct($d['pay_from']);
+  $j[] = ['date' => $date, 'account' => $bk['code'], 'account_name' => $bk['name'], 'memo' => $memo, 'debit' => 0, 'credit' => array_sum(array_column($d['lines'], 'amount'))];
+  return $j;
+}
+$FN['siakun_bpv_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  $p = $a['p_bpv'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $id = s($p['id'] ?? '');
+    $old = $id !== '' ? doc_get_lock($id) : null;
+    if ($old && ($old['doc_type'] !== 'BPV' || $old['status'] !== 'Draft')) throw new ApiError('Only a Draft payment can be edited');
+    $pd = datev(s($p['pay_date'] ?? '')); if (!$pd) throw new ApiError('Payment date is required');
+    $to = trim(s($p['paid_to'] ?? '')); if ($to === '') throw new ApiError('Paid To is required');
+    $bk = acct(s($p['pay_from'] ?? '')); if (!(int)$bk['is_cash_bank'] || $bk['kind'] !== 'Detail') throw new ApiError('Pay From must be a bank account');
+    $lines = bpv_lines(is_array($p['lines'] ?? null) ? $p['lines'] : [], $old['id'] ?? null);
+    $od = $old ? dget($old) : [];
+    $doc = ['pay_date' => $pd, 'paid_to' => $to, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'],
+      'bsi_ref' => trim(s($p['bsi_ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')), 'lines' => $lines, 'files' => $od['files'] ?? [],
+      'prepared_by' => 'Ratu', 'approved_by' => 'Andri'];
+    $doc['journal'] = bpv_journal($doc, $pd, 'Payment to ' . $to . ($doc['bsi_ref'] !== '' ? ' · BSI CMS ' . $doc['bsi_ref'] : ''));
+    $tot = (float)array_sum(array_column($lines, 'amount'));
+    if (!$old) $nid = cb_insert($u, 'BPV', $pd, $to, $doc['contact_id'], 'Draft', 'IDR', $tot, $doc);
+    else { $nid = $old['id']; q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$pd, $to, $doc['contact_id'], $tot, jenc($doc), $u['username'], now6(), $nid]); audit($u, 'doc', 'BPV updated', $old['number']); }
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+  });
+};
+$FN['siakun_bpv_post'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_cb_schema();
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft payment can be posted');
+    $d = dget($r);
+    $d['lines'] = bpv_lines($d['lines'] ?? [], $r['id']); // cek ulang PRF masih belum dibayar
+    $d['journal'] = bpv_journal($d, $d['pay_date'], 'Payment to ' . $d['paid_to'] . (($d['bsi_ref'] ?? '') !== '' ? ' · BSI CMS ' . $d['bsi_ref'] : ''));
+    foreach ($d['lines'] as &$l) {
+      if ($l['kind'] === 'PRF') {
+        $p = doc_get_lock($l['prf_id']); $pd = dget($p); $pd['paid_by'] = ['id' => $r['id'], 'number' => $r['number'], 'date' => $d['pay_date']];
+        q("UPDATE siakun_docs SET status='Paid', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($pd), $u['username'], now6(), $p['id']]);
+      }
+      // PO bukan IDR: kurs bayar sebenarnya jadi kurs Actual PO (tidak ikut kurs harian lagi)
+      if ($l['currency'] !== 'IDR' && !empty($l['po_id'])) {
+        $po = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$l['po_id']]);
+        if ($po) { $od = dget($po); $l['prev_fx'] = ['rate' => $od['fx_rate'] ?? null, 'status' => $od['fx_status'] ?? null, 'source' => $od['fx_source'] ?? null];
+          $od['fx_rate'] = $l['rate']; $od['fx_status'] = 'Actual'; $od['fx_source'] = 'Actual payment rate ' . $r['number'] . ' (' . $d['pay_date'] . ')';
+          q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($od), $u['username'], now6(), $po['id']]); }
+      }
+    }
+    unset($l);
+    $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
+    q("UPDATE siakun_docs SET status='Posted', total=?, data=?, updated_by=?, updated_at=? WHERE id=?", [(float)array_sum(array_column($d['lines'], 'amount')), jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'BPV posted', $r['number'] . ' IDR ' . number_format((float)array_sum(array_column($d['lines'], 'amount')), 0, '.', ','));
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_bpv_reverse'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Posted') throw new ApiError('Only a Posted payment can be reversed');
+    $reason = trim(s($a['p_reason'] ?? '')); if ($reason === '') throw new ApiError('Reason is required');
+    $rd = datev(s($a['p_date'] ?? '')) ?? wib_today();
+    $d = dget($r);
+    foreach ($d['lines'] as $l) {
+      if ($l['kind'] === 'PRF') { $p = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$l['prf_id']]);
+        if ($p) { $pd = dget($p); unset($pd['paid_by']); q("UPDATE siakun_docs SET status='Received', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($pd), $u['username'], now6(), $p['id']]); } }
+      if (isset($l['prev_fx']) && !empty($l['po_id'])) { $po = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$l['po_id']]);
+        if ($po) { $od = dget($po); if (strpos((string)($od['fx_source'] ?? ''), $r['number']) !== false) {
+          foreach (['rate' => 'fx_rate', 'status' => 'fx_status', 'source' => 'fx_source'] as $k => $f) { if ($l['prev_fx'][$k] === null) unset($od[$f]); else $od[$f] = $l['prev_fx'][$k]; }
+          q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($od), $u['username'], now6(), $po['id']]); } } }
+    }
+    $d['reversal'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason,
+      'journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Reversal of ' . $r['number'] . ' — ' . $reason, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
+    q("UPDATE siakun_docs SET status='Reversed', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'BPV reversed', $r['number'] . ' — ' . $reason);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_bpv_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft payment can be deleted. Posted payments are reversed, not deleted.');
+    q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]);
+    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r);
+    audit($u, 'doc', 'BPV draft deleted', $r['number']);
+    return true;
+  });
+};
+// ---------- bukti transfer (upload) ----------
+$FN['siakun_file_put'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_doc_id'] ?? ''));
+    if ($r['doc_type'] !== 'BPV' || $r['status'] === 'Reversed') throw new ApiError('Upload is only for an active Bank Payment Voucher');
+    $name = trim(basename(s($a['p_name'] ?? 'file'))) ?: 'file'; $mime = s($a['p_mime'] ?? '');
+    if (!preg_match('#^(image/(png|jpeg|webp)|application/pdf)$#', $mime)) throw new ApiError('Only PDF, JPG, PNG or WEBP files');
+    $bin = base64_decode(s($a['p_data'] ?? ''), true); if ($bin === false || $bin === '') throw new ApiError('Empty file');
+    if (strlen($bin) > 5 * 1024 * 1024) throw new ApiError('File is larger than 5 MB');
+    $fid = uuid4();
+    q('INSERT INTO siakun_files(id,doc_id,name,mime,size,data,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)', [$fid, $r['id'], $name, $mime, strlen($bin), $bin, $u['username'], now6()]);
+    $d = dget($r); $d['files'][] = ['id' => $fid, 'name' => $name, 'mime' => $mime, 'size' => strlen($bin), 'by' => $u['username'], 'at' => now6()];
+    q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Proof uploaded', $r['number'] . ' · ' . $name);
+    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_file_get'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  $f = one('SELECT f.*, d.doc_type FROM siakun_files f JOIN siakun_docs d ON d.id=f.doc_id WHERE f.id=?', [s($a['p_id'] ?? '')]);
+  if (!$f) throw new ApiError('File not found');
+  need_menu($u, doc_menu($f['doc_type']));
+  return ['name' => $f['name'], 'mime' => $f['mime'], 'data' => base64_encode($f['data'])];
 };
 
 // ----- menu User (Admin/Director): buat & atur user, tanpa self-register -----
@@ -489,8 +801,8 @@ $FN['siakun_account_delete'] = function (array $a) {
 };
 
 // ----- PR / PO / DO (Data Entry) -----
-const DOC_TYPES = ['PR', 'PO', 'DO', 'CI'];
-const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000];
+const DOC_TYPES = ['PR', 'PO', 'DO', 'CI', 'PRF', 'BPV'];
+const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000, 'PRF' => 1000, 'BPV' => 1000];
 function doc_number(string $t, string $ym, int $base, int $rev): string { return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : ''); }
 function row_d(array $r, bool $withSnap = false): array {
   $o = ['id' => $r['id'], 'doc_type' => $r['doc_type'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'ym' => $r['ym'],
@@ -871,17 +1183,20 @@ $FN['siakun_item_category_save'] = function (array $a) {
 function menu_gate(string $fn, array $a): void {
   static $fixed = ['siakun_contact_save' => 'kontak', 'siakun_contact_delete' => 'kontak', 'siakun_account_save' => 'coa', 'siakun_account_delete' => 'coa',
     'siakun_item_save' => 'items', 'siakun_item_category_save' => 'items'];
-  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : null);
+  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : (preg_match('/^siakun_(prf|bpv|file)_/', $fn) ? 'kas' : null));
   $isDoc = in_array($fn, ['siakun_doc_save', 'siakun_doc_next_number', 'siakun_doc_revise', 'siakun_doc_delete', 'siakun_doc_set_status', 'siakun_doc_set_signed_date', 'siakun_doc_set_fx', 'siakun_ci_create'], true);
   if ($menu === null && !$isDoc) return;
   $tok = $a['p_session_token'] ?? null; if ($tok === null) return; // fungsi sendiri yang menolak
   $u = require_session($tok);
   if ($menu !== null) { need_menu($u, $menu); return; }
-  if (isset($a['p_type']) && $a['p_type'] !== '') { need_menu($u, doc_menu(doc_type_arg($a['p_type']))); return; }
+  $cbBlock = fn($t) => in_array($t, CB_TYPES, true) ? throw new ApiError('Use the Cash & Bank menu for this document') : null;
+  if (isset($a['p_type']) && $a['p_type'] !== '') { $t = doc_type_arg($a['p_type']); $cbBlock($t); need_menu($u, doc_menu($t)); return; }
   $id = s($a['p_id'] ?? ($a['p_do_id'] ?? null));
-  if ($id !== null && $id !== '') { $t = val('SELECT doc_type FROM siakun_docs WHERE id=?', [$id]); if ($t) need_menu($u, doc_menu((string)$t)); }
+  if ($id !== null && $id !== '') { $t = val('SELECT doc_type FROM siakun_docs WHERE id=?', [$id]); if ($t) { $cbBlock((string)$t); need_menu($u, doc_menu((string)$t)); } }
 }
 
+// Cron server: php api.php fx_fetch  (ambil kurs BI harian)
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'fx_fetch') { echo jenc(fx_fetch()), "\n"; exit(0); }
 if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
   try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') throw new ApiError('Method not allowed', 405);
