@@ -802,16 +802,21 @@ P.dl=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',mont
 const papi={
   save:p=>rpc('siakun_pc_save',{p_session_token:token(),p_pc:p}),
   post:id=>rpc('siakun_pc_post',{p_session_token:token(),p_id:id}),
+  del:id=>rpc('siakun_pc_delete',{p_session_token:token(),p_id:id}),
+  stdList:()=>rpc('siakun_pc_std_list',{p_session_token:token()}),
+  stdSave:x=>rpc('siakun_pc_std_save',{p_session_token:token(),p_std:x}),
+  stdDel:id=>rpc('siakun_pc_std_delete',{p_session_token:token(),p_id:id}),
   voidv:(id,reason)=>rpc('siakun_pc_void',{p_session_token:token(),p_id:id,p_reason:reason,p_date:today()}),
   settings:x=>rpc('siakun_pc_settings',{p_session_token:token(),...(x||{})}),
 };
 P.all=()=>D.of('PCV');
 P.counted=r=>r.status==='Posted';
 P.dirLabel=r=>r.data?.dir==='in'?'Cash In':'Cash Out';
-P.badge=r=>r.status==='Void'?'<span class="badge cbst-Reversed">VOID</span>':`<span class="badge cbst-${r.status}">${esc(r.status)}</span>`;
+P.isVoid=r=>r.status==='Void'||r.status==='Reversed';
+P.badge=r=>P.isVoid(r)?'<span class="badge" style="background:#fee2e2;color:#991b1b;font-weight:700">VOID</span>':`<span class="badge cbst-${r.status}">${esc(r.status)}</span>`;
 P.tags=r=>(r.data?.imported?' <span class="badge" title="Imported from the petty cash journal (Excel)">Imported</span>':'')+(r.data?.dup_legacy?' <span class="badge" style="background:#fee2e2;color:#991b1b" title="The same Ref. No is used on another date in the old records">Duplicate (legacy)</span>':'');
 P.pettyAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&a.code!=='1-11100');
-P.load=async function(){await C.load();P.set=await papi.settings();if(!P.ym)P.ym=today().slice(0,7);};
+P.load=async function(){await C.load();P.set=await papi.settings();P.std=await papi.stdList();if(!P.ym)P.ym=today().slice(0,7);};
 P.months=()=>{const s=new Set(P.all().map(r=>String(r.doc_date).slice(0,7)));s.add(today().slice(0,7));return[...s].sort().reverse();};
 // Saldo awal bulan = saldo awal Admin + mutasi Posted sejak tanggal saldo awal sampai sebelum bulan ini
 P.opening=function(ym){const o=P.set?.opening;if(!o)return{amount:0,date:null,missing:true};const start=ym+'-01';
@@ -824,7 +829,7 @@ P.html=function(){const ym=P.ym||today().slice(0,7),op=P.opening(ym),adm=isAdmDi
   const rs=P.rows(ym);let din=0,dout=0;rs.forEach(r=>r.data.dir==='in'?din+=dn(r.total):dout+=dn(r.total));
   const mName=m=>new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   return`<div class="toolbar"><select class="inp" style="max-width:190px" onchange="P.ym=this.value;C.render()">${P.months().map(m=>`<option value="${m}" ${m===ym?'selected':''}>${esc(mName(m))}</option>`).join('')}</select>
-    <div style="flex:1"></div>${USER?.role==='Admin'&&!P.all().some(r=>r.data?.imported)?`<button class="btn" onclick="P.importDlg()"><i data-g3="upload"></i> Import history</button>`:''}${adm?`<button class="btn" onclick="P.openingDlg()">Opening balance</button>`:''}<button class="btn" onclick="P.report('${ym}')"><i data-g3="reports"></i> Petty Cash Report</button>
+    <div style="flex:1"></div>${USER?.role==='Admin'&&!P.all().some(r=>r.data?.imported)?`<button class="btn" onclick="P.importDlg()"><i data-g3="upload"></i> Import history</button>`:''}<button class="btn" onclick="P.stdDlg()">Standard Transactions</button>${adm?`<button class="btn" onclick="P.openingDlg()">Opening balance</button>`:''}<button class="btn" onclick="P.report('${ym}')"><i data-g3="reports"></i> Petty Cash Report</button>
     <button class="btn" onclick="P.form(null,'in')"><i data-g3="add"></i> Cash In</button><button class="btn btn-pri" onclick="P.form(null,'out')"><i data-g3="add"></i> Cash Out</button></div>
   ${op.missing?`<div class="hint" style="color:#b45309;margin:-4px 0 8px"><i data-g3="warn" data-s="14"></i> Opening balance of petty cash has not been set yet${adm?' — click <b>Opening balance</b>':' (Admin)'}.</div>`:''}
   <div class="ksum dsum"><div class="ks"><b>${dfmt(op.amount)}</b><span>Opening balance<em>${esc(fmtDate(op.date||ym+'-01'))}</em></span></div>
@@ -872,28 +877,58 @@ P.impRun=async function(){const b=$('#pi-ok');b.disabled=true;b.textContent='Imp
   try{const res=await rpc('siakun_pc_import',{p_session_token:token(),p_vouchers:P.imp.vouchers});await D.load();P.set=await papi.settings();$('#pi-p').innerHTML=P.impSummary(P.imp,res);b.textContent='Done';toast('Imported '+res.vouchers+' vouchers');if(PAGE==='kas')C.render();}
   catch(e){toast(e.message,1);$('#pi-p').insertAdjacentHTML('afterbegin',`<div style="color:#b91c1c;margin-bottom:6px"><b>${esc(e.message)}</b></div>`);b.textContent='Import';b.disabled=false;}};
 // ---------- form ----------
-P.form=async function(id,dir){try{await C.load();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
-  P.pf={id:r?.id||'',dir:r?d.dir:dir,date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{desc:'',account:'',amount:''}]).map(l=>({...l}))};
+P.form=async function(id,dir){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
+  P.pf={id:r?.id||'',dir:r?d.dir:dir,date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
   K.modal((r?'Edit ':'New ')+(P.pf.dir==='in'?'Cash In':'Cash Out')+(r?' · '+esc(r.number):''),`<div id="pf-b"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="P.save()">Save as Draft</button>`);P.draw();};
 P.tot=()=>P.pf.lines.reduce((s,l)=>s+(+String(l.amount).replace(/,/g,'')||0),0);
-P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts();const bsi=f.dir==='in'&&f.lines.some(l=>l.account==='1-11200');
+// pilihan Standard Transaction sesuai arah voucher, yang paling sering dipakai di atas
+P.stdFor=dir=>(P.std||[]).filter(x=>x.active&&(x.dir==='both'||x.dir===dir)).sort((a,b)=>b.used-a.used||a.name.localeCompare(b.name));
+P.pickStd=function(i,v){const l=P.pf.lines[i],x=P.stdFor(P.pf.dir).find(t=>t.name.toLowerCase()===String(v).trim().toLowerCase());
+  if(x){if(l.std_id!==x.id){l.std_id=x.id;l.desc=x.name;l.account=x.account;}}else{l.std_id='';l.desc=v;}P.draw();};
+P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts();const bsi=f.dir==='in'&&f.lines.some(l=>l.account==='1-11200');const sl=P.stdFor(f.dir);
   el.innerHTML=`<div class="grid g2">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.date)}" onchange="P.pf.date=this.value">`)}
    ${D.fl((f.dir==='in'?'Receipt From':'Paid To')+' * (from Contacts or type)',`<input class="inp" list="pf-ct" value="${esc(f.party)}" oninput="P.pf.party=this.value;P.pf.contact_id=((K.rows||[]).find(c=>c.name===this.value)||{}).id||''"><datalist id="pf-ct">${(K.rows||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`)}</div>
-  <table class="dmini"><thead><tr><th>Description</th><th style="width:260px">Account (CoA)</th><th class="r" style="width:140px">Amount (IDR)</th><th style="width:34px"></th></tr></thead><tbody>
-  ${f.lines.map((l,i)=>`<tr><td><input class="inp" value="${esc(l.desc)}" oninput="P.pf.lines[${i}].desc=this.value" placeholder="e.g. Shophouse security dues"></td>
+  <datalist id="pf-std">${sl.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+  <table class="dmini"><thead><tr><th style="width:27%">Transaction *</th><th style="width:27%">Account (CoA)</th><th>Notes</th><th class="r" style="width:120px">Amount (IDR)</th><th style="width:34px"></th></tr></thead><tbody>
+  ${f.lines.map((l,i)=>`<tr><td><input class="inp" list="pf-std" value="${esc(l.desc||'')}" placeholder="Type to search…" onchange="P.pickStd(${i},this.value)" style="${l.std_id?'':'border-color:#f59e0b'}">${l.std_id?'':'<div class="hint" style="color:#b45309">Choose from the list</div>'}</td>
    <td><select class="inp" onchange="P.pf.lines[${i}].account=this.value;P.draw()"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select></td>
+   <td><input class="inp" value="${esc(l.note||'')}" oninput="P.pf.lines[${i}].note=this.value" placeholder="e.g. 10 sheets, TDT meeting"></td>
    <td><input class="inp r" value="${esc(l.amount)}" oninput="P.pf.lines[${i}].amount=this.value.replace(/[^0-9.]/g,'');$('#pf-t').textContent='IDR '+dfmt(P.tot());$('#pf-w').textContent=D.words(P.tot(),'IDR')"></td>
    <td>${f.lines.length>1?`<button class="btn btn-sm" onclick="P.pf.lines.splice(${i},1);P.draw()"><i data-g3="close" data-s="14"></i></button>`:''}</td></tr>`).join('')}</tbody>
-  <tfoot><tr><td colspan="2" class="r"><b>TOTAL</b></td><td class="r"><b id="pf-t">IDR ${dfmt(P.tot())}</b></td><td></td></tr></tfoot></table>
-  <button class="btn btn-sm" style="margin-top:6px" onclick="P.pf.lines.push({desc:'',account:'',amount:''});P.draw()"><i data-g3="add" data-s="14"></i> Add line</button>
+  <tfoot><tr><td colspan="3" class="r"><b>TOTAL</b></td><td class="r"><b id="pf-t">IDR ${dfmt(P.tot())}</b></td><td></td></tr></tfoot></table>
+  <div style="display:flex;gap:6px;margin-top:6px"><button class="btn btn-sm" onclick="P.pf.lines.push({std_id:'',desc:'',account:'',note:'',amount:''});P.draw()"><i data-g3="add" data-s="14"></i> Add line</button>
+   <button class="btn btn-sm" onclick="P.stdEdit(null,true)"><i data-g3="add" data-s="14"></i> New Standard Transaction</button></div>
   <div class="hint" style="margin-top:8px">Amount in words: <i><b id="pf-w">${esc(D.words(P.tot(),'IDR'))}</b></i></div>
   ${bsi?`<div class="card" style="padding:10px;margin-top:8px;background:#fffbeb"><b>BSI cash withdrawal</b> — this Cash In is marked so it can be matched with the BSI statement and is not recorded twice when the statement is imported.${D.fl('BSI reference (optional)',`<input class="inp" value="${esc(f.bsi_ref)}" oninput="P.pf.bsi_ref=this.value">`)}</div>`:''}
   ${D.fl('Note (optional)',`<input class="inp" value="${esc(f.note)}" oninput="P.pf.note=this.value">`)}
   <div class="hint">Journal when posted: ${f.dir==='in'?'Debit Petty Cash (1-11100), Credit the account of each line':'Debit the account of each line, Credit Petty Cash (1-11100)'}.</div>`;};
 P.save=async function(){const f=P.pf,b=$('#pf-ok');b.disabled=true;
-  try{const r=await papi.save({id:f.id,dir:f.dir,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({desc:l.desc,account:l.account,amount:String(l.amount).replace(/,/g,'')}))});
+  try{const r=await papi.save({id:f.id,dir:f.dir,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
     K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+// ---------- Standard Transactions (nama baku) ----------
+P.dirName=d=>d==='in'?'Cash In':d==='out'?'Cash Out':'Both';
+P.stdDlg=async function(){try{P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const adm=isAdmDir(),an=c=>(A.rows||[]).find(a=>a.code===c)?.name||'';
+  const L=(P.std||[]).slice().sort((a,b)=>(b.active-a.active)||a.name.localeCompare(b.name));
+  K.modal('Standard Transactions',`<div class="hint" style="margin-bottom:8px">One kind of transaction = one standard name. Vouchers pick from this list; the account fills in from the default here.</div>
+   <table class="list ulist"><thead><tr><th>Standard name</th><th>Default account</th><th>Type</th><th class="r">Used</th><th>Status</th>${adm?'<th></th>':''}</tr></thead><tbody>
+   ${L.map(x=>`<tr style="${x.active?'':'opacity:.55'}"><td><b>${esc(x.name)}</b></td><td class="hint">${esc(x.account)} ${esc(an(x.account))}</td><td>${P.dirName(x.dir)}</td><td class="r">${x.used}</td><td>${x.active?'Active':'Inactive'}</td>
+   ${adm?`<td style="white-space:nowrap"><button class="btn btn-sm" onclick="P.stdEdit('${x.id}')">Edit</button>${x.used?'':` <button class="btn btn-sm btn-danger" onclick="P.stdDelete('${x.id}')">Delete</button>`}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="hint" style="text-align:center;padding:20px">No standard transactions yet.</td></tr>'}</tbody></table>`,
+   `<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="P.stdEdit(null)"><i data-g3="add"></i> New Standard Transaction</button>`);};
+P.stdEdit=function(id,fromForm){const x=id?(P.std||[]).find(t=>t.id===id):{name:'',account:'',dir:fromForm?P.pf.dir:'out',active:true};const ac=P.pettyAccts();
+  const box=document.createElement('div');box.className='modal';box.style.zIndex=1000;
+  box.innerHTML=`<div class="box" style="max-width:520px;height:auto"><div class="mh"><b>${id?'Edit':'New'} Standard Transaction</b></div><div style="padding:14px">
+   ${D.fl('Standard name * (Indonesian, e.g. "Pembelian Materai", "Biaya Parkir")','<input class="inp" id="st-n" value="'+esc(x.name)+'">')}
+   ${D.fl('Default account (CoA) *',`<select class="inp" id="st-a"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===x.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select>`)}
+   ${D.fl('Type',`<select class="inp" id="st-d">${['out','in','both'].map(d=>`<option value="${d}" ${d===x.dir?'selected':''}>${P.dirName(d)}</option>`).join('')}</select>`)}
+   ${id?`<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="st-x" ${x.active?'checked':''}> Active</label>`:''}
+   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" id="st-c">Cancel</button><button class="btn btn-pri" id="st-s">Save</button></div></div></div>`;
+  document.body.appendChild(box);box.querySelector('#st-c').onclick=()=>box.remove();
+  box.querySelector('#st-s').onclick=async()=>{try{const r=await papi.stdSave({id:id||'',name:box.querySelector('#st-n').value,account:box.querySelector('#st-a').value,dir:box.querySelector('#st-d').value,active:id?box.querySelector('#st-x').checked:true});
+    P.std=await papi.stdList();box.remove();toast('Saved: '+r.name);
+    if(fromForm&&P.pf){let l=P.pf.lines.find(z=>!z.std_id);if(!l){l={std_id:'',desc:'',account:'',note:'',amount:''};P.pf.lines.push(l);}l.std_id=r.id;l.desc=r.name;l.account=r.account;P.draw();}
+    else P.stdDlg();}catch(e){toast(e.message,1);}};};
+P.stdDelete=async function(id){const x=(P.std||[]).find(t=>t.id===id);if(!confirm('Delete "'+x.name+'"? It has never been used.'))return;try{await papi.stdDel(id);toast('Deleted');P.stdDlg();}catch(e){toast(e.message,1);}};
 // ---------- view ----------
 P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdmDir();const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
@@ -901,20 +936,22 @@ P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdm
     ${ln('Date',esc(fmtDate(d.date)))}${ln(d.dir==='in'?'Receipt From':'Paid To',esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
     ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${ln('Note',esc(d.note||''))}
     ${ln('Receipts / notes',(files||'<span class="ne">none yet</span>')+(['Void','Reversed'].includes(r.status)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="P.upload('${id}',this.files)"></label>`))}
-    ${d.void?ln('VOID',esc(fmtDate(d.void.date))+' · '+esc(d.void.by)+' — '+esc(d.void.reason)):''}${d.reversal?ln('Reversed',esc(fmtDate(d.reversal.date))+' · '+esc(d.reversal.by)+' — '+esc(d.reversal.reason)):''}
+    ${(d.void||d.reversal)?ln('VOID',esc(fmtDate((d.void||d.reversal).date))+' · '+esc((d.void||d.reversal).by)+' — '+esc((d.void||d.reversal).reason)):''}
     <table class="dmini" style="margin-top:10px"><thead><tr><th>Description</th><th>Account</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${(d.lines||[]).map(l=>`<tr><td>${esc(l.desc)}${l.note?`<div class="hint">${esc(l.note)}</div>`:''}</td><td class="hint">${esc(l.account)} ${esc(l.account_name)}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('')}</tbody></table>
-    ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal'):''}`,
-    `${adm&&r.status==='Draft'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Void</button>`:''}${adm&&r.status==='Posted'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Reversal</button>`:''}<div style="flex:1"></div>
+    ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal (void date)'):''}`,
+    `${r.status==='Draft'&&(adm||r.created_by===USER?.username)?`<button class="btn btn-danger" onclick="P.del('${id}')">Delete draft</button>`:''}${adm&&r.status==='Posted'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Void</button>`:''}<div style="flex:1"></div>
      <button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();P.form('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="P.post('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();P.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
 P.post=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})? After posting it can no longer be edited, only reversed.`))return;
   try{await papi.post(id);K.close();toast('Posted');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
-P.cancel=async function(id){const r=D.byId(id);const reason=prompt(r.status==='Posted'?`Reverse ${r.number}? It stays recorded (not deleted), a reversal journal is created and it is no longer counted.\n\nReason:`:`Void ${r.number}? It stays recorded as VOID and is not counted. The number is not reused.\n\nReason:`);if(!reason||!reason.trim())return;
-  try{await papi.voidv(id,reason.trim());K.close();toast(r.status==='Posted'?'Reversed':'Voided');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
+P.cancel=async function(id){const r=D.byId(id);if(r.status!=='Posted')return;const reason=prompt(`Void ${r.number}? It stays in the list marked VOID and is no longer counted. A reversal journal is made today; the original journal is kept and the number is never reused.\n\nReason (required):`);if(!reason||!reason.trim())return;
+  try{await papi.voidv(id,reason.trim());K.close();toast('Voided');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
+P.del=async function(id){const r=D.byId(id);if(!confirm(`Delete draft ${r.number}? It is removed completely. The number ${r.number} will not be used again.`))return;
+  try{await papi.del(id);K.close();toast('Draft deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
 // ---------- cetak voucher CASH IN/OUT — mengikuti form kertas AMS (setengah A4 = A5 landscape); >4 baris pindah ke A4 portrait ----------
 P.voucherHtml=function(r){const d=r.data||{},wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
   const L=d.lines||[],big=L.length>4,H=big?297:148,rh=L.length>26?5.6:7.2;
-  const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
+  const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}${l&&l.std_id&&l.note?`<span class="nt">${esc(l.note)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
   return`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(r.number)}</title><style>
   @page{size:${big?'A4 portrait':'A5 landscape'};margin:0}html,body{margin:0;background:#cbd5e1}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif;color:#111}
   .pg{width:210mm;height:${H}mm;position:relative;background:#fff;margin:10px auto;overflow:hidden;box-sizing:border-box}
@@ -925,8 +962,8 @@ P.voucherHtml=function(r){const d=r.data||{},wm=r.status==='Void'||r.status==='R
   .fl{display:grid;grid-template-columns:34mm 5mm 1fr;align-items:end;margin-top:2.5mm}.fl b{font-weight:700}
   .ln{border-bottom:.35mm solid #111;min-height:5.5mm;padding:0 1mm .6mm}.sh{background:#e5e7eb repeating-linear-gradient(45deg,#d1d5db 0 .4mm,transparent .4mm 1.2mm);min-height:6mm;padding:.6mm 2mm;font-style:italic;font-weight:700}
   .fl.ds{margin-top:4mm;align-items:start}.fl.ds>b{padding-top:.5mm}.dsl{border-top:.35mm solid #111}
-  .dl{display:flex;justify-content:space-between;align-items:flex-end;height:${rh}mm;border-bottom:.35mm solid #111;padding:0 2mm .6mm 6mm;box-sizing:border-box}
-  .dt{flex:1}.ac{font-size:7pt;color:#555;margin-left:3mm}.da{white-space:nowrap;min-width:30mm;text-align:right}
+  .dl{display:flex;justify-content:space-between;align-items:flex-end;min-height:${rh}mm;border-bottom:.35mm solid #111;padding:0 2mm .6mm 6mm;box-sizing:border-box}
+  .dt{flex:1}.ac{font-size:7pt;color:#555;margin-left:3mm}.dt .nt{display:block;font-size:7.5pt;color:#444;line-height:1.1}.da{white-space:nowrap;min-width:30mm;text-align:right}
   .bt{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4mm}.am{display:grid;grid-template-columns:30mm 9mm 46mm;align-items:center}
   .am i{font-style:italic}.am .sh{font-style:normal;font-size:11pt;text-align:left}
   .sg{width:73mm;text-align:center}.sg b{display:block;font-size:10.5pt;margin-bottom:1mm}.sg .hh{display:flex}.sg .hh i{flex:1;font-size:9pt}
@@ -949,7 +986,7 @@ P.showDoc=function(title,html,fname){const m=document.createElement('div');m.cla
 P.print=function(id){const r=D.byId(id);if(r)P.showDoc(r.number+'_'+(r.party||''),P.voucherHtml(r));};
 // ---------- Petty Cash Report bulanan (format Cash Report kas) ----------
 P.reportData=function(ym){const op=P.opening(ym);let bal=op.amount;const rows=[];
-  P.rows(ym).forEach(r=>(r.data.lines||[]).forEach(l=>{const inn=r.data.dir==='in';bal+=inn?l.amount:-l.amount;rows.push({date:r.doc_date,ref:r.number,desc:l.desc+(r.data.bsi_withdrawal&&inn?' (BSI withdrawal)':''),debit:inn?l.amount:0,credit:inn?0:l.amount,bal});}));
+  P.rows(ym).forEach(r=>(r.data.lines||[]).forEach(l=>{const inn=r.data.dir==='in';bal+=inn?l.amount:-l.amount;rows.push({date:r.doc_date,ref:r.number,desc:l.desc+(r.data.bsi_withdrawal&&inn?' (BSI withdrawal)':''),note:l.std_id?(l.note||''):'',debit:inn?l.amount:0,credit:inn?0:l.amount,bal});}));
   const ti=rows.reduce((s,x)=>s+x.debit,0),to=rows.reduce((s,x)=>s+x.credit,0);
   const end=new Date(+ym.slice(0,4),+ym.slice(5,7),0);const endS=end.getFullYear()+'-'+String(end.getMonth()+1).padStart(2,'0')+'-'+String(end.getDate()).padStart(2,'0');
   return{ym,op,rows,ti,to,close:op.amount+ti-to,notes:(P.set?.notes||{})[ym]||'',sign:P.dl(endS),period:new Date(ym+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})};};
@@ -959,7 +996,7 @@ P.reportBody=function(ym){const R=P.reportData(ym);const n=v=>v?dfmt(v):'';
   <table class="cr" data-split style="margin-top:3mm"><colgroup><col style="width:15%"><col style="width:13%"><col><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
   <tr data-h><th>Date</th><th>Reff. Code</th><th>Description</th><th>Debet</th><th>Credit</th><th>Balance</th></tr>
   <tr data-i><td></td><td></td><td class="ds"><b>Opening Balance</b></td><td></td><td></td><td class="r"><b>${dfmt(R.op.amount)}</b></td></tr>
-  ${R.rows.map(x=>`<tr data-i><td>${esc(fmtDate(x.date))}</td><td>${esc(x.ref)}</td><td class="ds">${esc(x.desc)}</td><td class="r">${n(x.debit)}</td><td class="r">${n(x.credit)}</td><td class="r">${dfmt(x.bal)}</td></tr>`).join('')}
+  ${R.rows.map(x=>`<tr data-i><td>${esc(fmtDate(x.date))}</td><td>${esc(x.ref)}</td><td class="ds">${esc(x.desc)}${x.note?`<div style="font-size:7.5pt;color:#555">${esc(x.note)}</div>`:''}</td><td class="r">${n(x.debit)}</td><td class="r">${n(x.credit)}</td><td class="r">${dfmt(x.bal)}</td></tr>`).join('')}
   <tr data-i><td colspan="3"><b>Total Transaction</b></td><td class="r"><b>${dfmt(R.ti)}</b></td><td class="r"><b>${dfmt(R.to)}</b></td><td class="r"><b>${dfmt(R.close)}</b></td></tr></table>
   <div class="pcr" data-k="end"><div class="nt"><b>Notes :</b> ${esc(R.notes)||'—'}</div><div class="sub r" style="margin-top:4mm">Tangerang, ${esc(R.sign)}</div>
   <div class="sg"><div>Prepared by,<div class="ln">Ratu</div>(Staff Admin)</div><div>Reviewed by,<div class="ln">Dedi Candra</div>(Associate Director)</div><div>Approved by,<div class="ln">Andri Ajis</div>(Director)</div></div></div>`;};
@@ -973,7 +1010,7 @@ P.excel=async function(ym){try{await R.loadXlsx();}catch(e){return toast(e.messa
   put('A1',{t:'s',v:'PT. ANDRIKA MITRA SOLUSI'});put('A2',{t:'s',v:'Petty Cash Report'});put('A3',{t:'s',v:'Period: '+X.period});
   ['Date','Reff. Code','Description','Debet','Credit','Balance'].forEach((h,i)=>put('ABCDEF'[i]+'4',{t:'s',v:h}));
   put('C6',{t:'s',v:'Opening Balance'});put('F6',{t:'n',v:X.op.amount,z:'#,##0'});let r=7;
-  X.rows.forEach(x=>{put('A'+r,{t:'s',v:fmtDate(x.date)});put('B'+r,{t:'s',v:x.ref});put('C'+r,{t:'s',v:x.desc});if(x.debit)put('D'+r,{t:'n',v:x.debit,z:'#,##0'});if(x.credit)put('E'+r,{t:'n',v:x.credit,z:'#,##0'});put('F'+r,{t:'n',f:`F${r-1}+D${r}-E${r}`,z:'#,##0'});r++;});
+  X.rows.forEach(x=>{put('A'+r,{t:'s',v:fmtDate(x.date)});put('B'+r,{t:'s',v:x.ref});put('C'+r,{t:'s',v:x.note?x.desc+'\n'+x.note:x.desc});if(x.debit)put('D'+r,{t:'n',v:x.debit,z:'#,##0'});if(x.credit)put('E'+r,{t:'n',v:x.credit,z:'#,##0'});put('F'+r,{t:'n',f:`F${r-1}+D${r}-E${r}`,z:'#,##0'});r++;});
   const last=r-1;r++;put('A'+r,{t:'s',v:'Total Transaction'});put('D'+r,{t:'n',f:`SUM(D7:D${Math.max(7,last)})`,z:'#,##0'});put('E'+r,{t:'n',f:`SUM(E7:E${Math.max(7,last)})`,z:'#,##0'});put('F'+r,{t:'n',f:`F6+D${r}-E${r}`,z:'#,##0'});
   r+=2;put('B'+r,{t:'s',v:'Notes :'});put('C'+r,{t:'s',v:X.notes||''});r+=2;put('E'+r,{t:'s',v:'Tangerang, '+X.sign});r++;
   put('A'+r,{t:'s',v:'Prepared by,'});put('C'+r,{t:'s',v:'Reviewed by,'});put('E'+r,{t:'s',v:'Approved by,'});r+=3;

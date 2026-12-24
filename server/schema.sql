@@ -106,3 +106,7 @@ CREATE TABLE IF NOT EXISTS siakun_items(
   updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY(category)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Petty Cash: Standard Transactions (nama baku per jenis transaksi kas kecil)
+CREATE TABLE IF NOT EXISTS siakun_pc_std(id CHAR(36) PRIMARY KEY, name VARCHAR(150) COLLATE utf8mb4_general_ci NOT NULL, account VARCHAR(20) NOT NULL, dir VARCHAR(4) NOT NULL DEFAULT 'out', active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL, UNIQUE KEY pcs_name(name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

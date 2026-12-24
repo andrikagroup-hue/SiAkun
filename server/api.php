@@ -551,21 +551,78 @@ function pc_next(string $dir, int $y, int $m, bool $lock = false): int {
   $lo = pc_base($dir, $m, 0); $rmax = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=? AND base_no BETWEEN ? AND ?", [$y, $lo, $lo + 9999]) ?? $lo) - $lo;
   return max($last, $rmax, 0) + 1;
 }
-function pc_lines(array $lines, string $dir): array {
+// Baris voucher baru wajib memakai Standard Transaction (nama baku); Description = nama baku, Notes = keterangan bebas.
+// $requireStd=false hanya untuk data lama (hasil import) yang tidak punya std_id.
+function pc_lines(array $lines, string $dir, bool $requireStd = true, bool $activeOnly = true): array {
   $out = [];
   foreach ($lines as $i => $l) {
-    $desc = trim(s($l['desc'] ?? '')); $code = s($l['account'] ?? ''); $amt = round((float)numv(s($l['amount'] ?? '0')));
-    if ($desc === '' && $code === '' && $amt == 0) continue;
+    $sid = s($l['std_id'] ?? ''); $code = s($l['account'] ?? ''); $amt = round((float)numv(s($l['amount'] ?? '0'))); $note = trim(s($l['note'] ?? ''));
+    $desc = trim(s($l['desc'] ?? ''));
+    if ($sid === '' && $desc === '' && $code === '' && $amt == 0 && $note === '') continue;
+    $std = null;
+    if ($sid !== '') {
+      $std = one('SELECT * FROM siakun_pc_std WHERE id=?', [$sid]);
+      if (!$std) throw new ApiError('Line ' . ($i + 1) . ': standard transaction not found');
+      if ($activeOnly && !(int)$std['active']) throw new ApiError('Line ' . ($i + 1) . ': "' . $std['name'] . '" is inactive');
+      if ($std['dir'] !== 'both' && $std['dir'] !== $dir) throw new ApiError('Line ' . ($i + 1) . ': "' . $std['name'] . '" is for ' . ($std['dir'] === 'in' ? 'Cash In' : 'Cash Out') . ' only');
+      $desc = $std['name'];
+    } elseif ($requireStd) throw new ApiError('Line ' . ($i + 1) . ': choose a Transaction from the Standard Transactions list');
     if ($desc === '') throw new ApiError('Line ' . ($i + 1) . ': description is required');
     $ac = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]);
     if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active']) throw new ApiError('Line ' . ($i + 1) . ': choose an active detail account');
     if ($ac['code'] === ACC_PETTY) throw new ApiError('Line ' . ($i + 1) . ': the petty cash account itself cannot be used on a line');
     if ($amt <= 0) throw new ApiError('Line ' . ($i + 1) . ': amount must be more than 0');
-    $out[] = ['desc' => $desc, 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => $amt];
+    $o = ['desc' => $desc, 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => $amt];
+    if ($std) $o['std_id'] = $std['id']; if ($note !== '') $o['note'] = $note;
+    $out[] = $o;
   }
   if (!$out) throw new ApiError('Add at least one line');
   return $out;
 }
+// Master Standard Transactions (tabel dibuat di luar transaksi: DDL = commit otomatis)
+function pc_std_schema(): void {
+  static $done = false; if ($done) return; $done = true;
+  if (one("SHOW TABLES LIKE 'siakun_pc_std'")) return;
+  q("CREATE TABLE IF NOT EXISTS siakun_pc_std(id CHAR(36) PRIMARY KEY, name VARCHAR(150) COLLATE utf8mb4_general_ci NOT NULL, account VARCHAR(20) NOT NULL, dir VARCHAR(4) NOT NULL DEFAULT 'out', active TINYINT(1) NOT NULL DEFAULT 1,
+    created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL, UNIQUE KEY pcs_name(name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+}
+function pc_std_usage(): array {
+  $c = []; foreach (q("SELECT data FROM siakun_docs WHERE doc_type='PCV' AND data LIKE '%std_id%'")->fetchAll() as $r) foreach ((jdec($r['data'])['lines'] ?? []) as $l) if (!empty($l['std_id'])) $c[$l['std_id']] = ($c[$l['std_id']] ?? 0) + 1;
+  return $c;
+}
+function pc_std_out(array $r, array $use): array { return ['id' => $r['id'], 'name' => $r['name'], 'account' => $r['account'], 'dir' => $r['dir'], 'active' => (bool)$r['active'], 'used' => $use[$r['id']] ?? 0]; }
+$FN['siakun_pc_std_list'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null); pc_std_schema(); $use = pc_std_usage();
+  return array_map(fn($r) => pc_std_out($r, $use), q('SELECT * FROM siakun_pc_std ORDER BY name')->fetchAll());
+};
+// Tambah: semua pengguna menu Cash & Bank. Ubah / nonaktifkan / hapus: Admin & Director. Hapus hanya kalau belum pernah dipakai.
+$FN['siakun_pc_std_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); pc_std_schema();
+  $p = $a['p_std'] ?? []; $id = s($p['id'] ?? '');
+  $name = preg_replace('/\s+/', ' ', trim(s($p['name'] ?? ''))); if ($name === '') throw new ApiError('Name is required');
+  $ac = one('SELECT * FROM siakun_accounts WHERE code=?', [s($p['account'] ?? '')]);
+  if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active'] || $ac['code'] === ACC_PETTY) throw new ApiError('Choose an active detail account (not Petty Cash itself)');
+  $dir = in_array(s($p['dir'] ?? ''), ['in', 'out', 'both'], true) ? s($p['dir']) : 'out';
+  $dupe = one('SELECT id,name FROM siakun_pc_std WHERE name=? AND id<>?', [$name, $id]);
+  if ($dupe) throw new ApiError('"' . $dupe['name'] . '" already exists. Use that one instead of making a variation.');
+  if ($id === '') {
+    $id = uuid4(); q('INSERT INTO siakun_pc_std VALUES(?,?,?,?,1,?,?,?,?)', [$id, $name, $ac['code'], $dir, $u['username'], now6(), $u['username'], now6()]);
+    audit($u, 'settings', 'Standard transaction added', $name . ' → ' . $ac['code']);
+  } else {
+    if (!in_array($u['role'], ['Admin', 'Director'], true)) throw new ApiError('Only Admin or Director can change a standard transaction', 403);
+    if (!one('SELECT id FROM siakun_pc_std WHERE id=?', [$id])) throw new ApiError('Not found');
+    q('UPDATE siakun_pc_std SET name=?, account=?, dir=?, active=?, updated_by=?, updated_at=? WHERE id=?', [$name, $ac['code'], $dir, !empty($p['active']) ? 1 : 0, $u['username'], now6(), $id]);
+    audit($u, 'settings', 'Standard transaction updated', $name);
+  }
+  return pc_std_out(one('SELECT * FROM siakun_pc_std WHERE id=?', [$id]), pc_std_usage());
+};
+$FN['siakun_pc_std_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); pc_std_schema();
+  $id = s($a['p_id'] ?? ''); $r = one('SELECT * FROM siakun_pc_std WHERE id=?', [$id]); if (!$r) throw new ApiError('Not found');
+  if ((pc_std_usage()[$id] ?? 0) > 0) throw new ApiError('"' . $r['name'] . '" has been used, so it cannot be deleted. Deactivate it instead.');
+  q('DELETE FROM siakun_pc_std WHERE id=?', [$id]); audit($u, 'settings', 'Standard transaction deleted', $r['name']);
+  return true;
+};
 function pc_journal(array $d): array {
   $pc = acct(ACC_PETTY); $j = []; $tot = array_sum(array_column($d['lines'], 'amount'));
   if ($d['dir'] === 'in') $j[] = ['date' => $d['date'], 'account' => $pc['code'], 'account_name' => $pc['name'], 'memo' => $d['party'] !== '' ? 'Cash in from ' . $d['party'] : 'Petty cash in', 'debit' => $tot, 'credit' => 0];
@@ -574,7 +631,7 @@ function pc_journal(array $d): array {
   return $j;
 }
 $FN['siakun_pc_save'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null); pc_ensure();
+  $u = require_session($a['p_session_token'] ?? null); pc_ensure(); pc_std_schema();
   $p = $a['p_pc'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
   return tx(function () use ($p, $u) {
     $id = s($p['id'] ?? ''); $old = $id !== '' ? doc_get_lock($id) : null;
@@ -611,7 +668,7 @@ $FN['siakun_pc_post'] = function (array $a) {
   return tx(function () use ($a, $u) {
     $r = doc_get_lock(s($a['p_id'] ?? ''));
     if ($r['doc_type'] !== 'PCV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft voucher can be posted');
-    $d = dget($r); $d['lines'] = pc_lines($d['lines'], $d['dir']); $d['journal'] = pc_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
+    $d = dget($r); $d['lines'] = pc_lines($d['lines'], $d['dir'], empty($d['imported']), false); $d['journal'] = pc_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
     q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
     audit($u, 'doc', 'Petty cash voucher posted', $r['number'] . ' IDR ' . number_format((float)$r['total'], 0, '.', ','));
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
@@ -622,17 +679,30 @@ $FN['siakun_pc_void'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
   return tx(function () use ($a, $u) {
     $r = doc_get_lock(s($a['p_id'] ?? ''));
-    if ($r['doc_type'] !== 'PCV' || !in_array($r['status'], ['Draft', 'Posted'], true)) throw new ApiError('This voucher cannot be cancelled');
+    if ($r['doc_type'] !== 'PCV' || $r['status'] !== 'Posted') throw new ApiError('Only a Posted voucher can be voided. A Draft can be deleted.');
     $reason = trim(s($a['p_reason'] ?? '')); if ($reason === '') throw new ApiError('Reason is required');
     $d = dget($r); $rd = datev(s($a['p_date'] ?? '')) ?? wib_today();
-    if ($r['status'] === 'Posted') {
-      $d['reversal'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason,
-        'journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Reversal of ' . $r['number'] . ' — ' . $reason, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
-      $st = 'Reversed';
-    } else { $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason]; $st = 'Void'; }
-    q('UPDATE siakun_docs SET status=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$st, jenc($d), $u['username'], now6(), $r['id']]);
-    audit($u, 'doc', 'Petty cash voucher ' . strtolower($st), $r['number'] . ' — ' . $reason);
+    // jurnal asli tetap; jurnal balik dibuat di tanggal void
+    $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason];
+    $d['reversal'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason,
+      'journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Void of ' . $r['number'] . ' — ' . $reason, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
+    q("UPDATE siakun_docs SET status='Void', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Petty cash voucher void', $r['number'] . ' — ' . $reason);
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Hapus beneran hanya Draft. Nomornya tetap terpakai (penghitung tidak mundur), tidak dipakai ulang.
+$FN['siakun_pc_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? ''));
+    if ($r['doc_type'] !== 'PCV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft voucher can be deleted. A Posted voucher can only be voided.');
+    if (!in_array($u['role'], ['Admin', 'Director'], true) && $r['created_by'] !== $u['username']) throw new ApiError('Only the person who made this draft, Admin or Director can delete it', 403);
+    $y = (int)$r['year']; $base = (int)$r['base_no']; $dir = $base >= 1000000 ? 'in' : 'out'; $m = intdiv($base % 1000000, 10000); $n = $base % 10000;
+    q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_no=GREATEST(last_no,VALUES(last_no))', ['PC' . pc_code($dir) . sprintf('%02d', $m), $y, $n]);
+    q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]);
+    audit($u, 'doc', 'Petty cash draft deleted (number not reused)', $r['number']);
+    return true;
   });
 };
 // Saldo awal kas kecil (diisi Admin) + catatan per bulan
