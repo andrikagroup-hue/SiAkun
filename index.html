@@ -95,7 +95,7 @@ table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
 table.list .cust .c1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-table.list.ulist{table-layout:auto}.cbst-Received{background:#fef3c7;color:#92400e}.cbst-Returned{background:#fee2e2;color:#b91c1c}.cbst-Paid,.cbst-Posted{background:#dcfce7;color:#166534}.cbst-Draft{background:#e2e8f0;color:#334155}.cbst-Reversed{background:#fee2e2;color:#b91c1c;text-decoration:line-through}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
+table.list.ulist{table-layout:auto}.rst-Draft{background:#e2e8f0;color:#334155}.rst-Terkirim{background:#dbeafe;color:#1e40af}.rst-Disetujui{background:#ccfbf1;color:#0f766e}.rst-Selesai{background:#dcfce7;color:#166534}.rst-Batal{background:#fee2e2;color:#b91c1c}.rst-dup{background:#fef3c7;color:#92400e}.rst-none{background:#f1f5f9;color:#94a3b8}.cbst-Received{background:#fef3c7;color:#92400e}.cbst-Returned{background:#fee2e2;color:#b91c1c}.cbst-Paid,.cbst-Posted{background:#dcfce7;color:#166534}.cbst-Draft{background:#e2e8f0;color:#334155}.cbst-Reversed{background:#fee2e2;color:#b91c1c;text-decoration:line-through}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
 table.list tr.revtog td{height:auto;padding:4px 12px 8px;background:#fff}
 .revbtn{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
 .revbtn:hover{color:var(--pri);background:var(--pri-soft)}
@@ -435,6 +435,7 @@ const MENU=[
   {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA'},
   {id:'kontak',ic:'👥',t:'Contacts'},
   {id:'items',ic:'📦',t:'Item List'},
+  {id:'register',ic:'🗂️',t:'Document Register',short:'Register',all:1},
   {h:'FINANCE'},
   {id:'kas',ic:'🏦',t:'Cash & Bank',short:'Cash'},
   {id:'laporan',ic:'📊',t:'Reports',soon:1},
@@ -446,7 +447,7 @@ const MENU=[
 ];
 // Hak akses menu: Admin/Director semua menu; Staff hanya menu yang dicentang di menu Users (null = semua).
 const isAdmDir=()=>!!USER&&['Admin','Director'].includes(USER.role);
-const canMenu=id=>{const m=MENU.find(x=>x.id===id);if(!m)return false;if(m.admin)return isAdmDir();if(m.soon||isAdmDir()||!Array.isArray(USER?.menu_access))return true;return USER.menu_access.includes(id);};
+const canMenu=id=>{const m=MENU.find(x=>x.id===id);if(!m)return false;if(m.admin)return isAdmDir();if(m.all)return true;if(m.soon||isAdmDir()||!Array.isArray(USER?.menu_access))return true;return USER.menu_access.includes(id);};
 function visMenu(){const out=[];let h=null;for(const m of MENU){if(m.h){h=m;continue;}if(!canMenu(m.id))continue;if(h){out.push(h);h=null;}out.push(m);}return out;}
 
 // =====================================================================
@@ -639,6 +640,112 @@ U.edit=function(i){
       K.close();toast('User saved');U.list();}catch(e){toast(e.message,1);b.disabled=false;}};
 };
 U.roleChg=function(){const st=$('#um-role').value==='Staff';$('#um-menus').style.display=st?'':'none';$('#um-allm').style.display=st?'none':'';};
+
+// =====================================================================
+//  DOCUMENT REGISTER — register nomor dokumen AMS (pengganti Excel Registrasi & Database Penomoran)
+// =====================================================================
+const R={d:null,kind:'',month:'',st:'',q:'',dup:false};
+const REG_ST_EN={Draft:'Draft',Terkirim:'Sent',Disetujui:'Approved',Selesai:'Completed',Batal:'Cancelled'};
+const rapi={
+  list:()=>rpc('siakun_reg_list',{p_session_token:token()}),
+  reserve:p=>rpc('siakun_reg_reserve',{p_session_token:token(),p_row:p}),
+  update:p=>rpc('siakun_reg_update',{p_session_token:token(),p_row:p}),
+  kind:p=>rpc('siakun_reg_kind_save',{p_session_token:token(),p_kind:p}),
+  code:(c,m)=>rpc('siakun_reg_code_save',{p_session_token:token(),p_code:c,p_meaning:m}),
+  imp:rows=>rpc('siakun_reg_import',{p_session_token:token(),p_rows:rows},{timeout:60000}),
+};
+R.kindOf=c=>(R.d?.kinds||[]).find(k=>k.code===c)||{name:c};
+R.stLabel=s=>s?(REG_ST_EN[s]||s):'—';
+R.stBadge=s=>`<span class="badge rst-${esc(s||'none')}">${esc(R.stLabel(s))}</span>`;
+R.ym=r=>r.doc_date?r.doc_date.slice(0,7):(r.year&&r.month?r.year+'-'+String(r.month).padStart(2,'0'):'');
+R.copy=async function(t){try{await navigator.clipboard.writeText(t);toast('Copied');}catch(e){prompt('Copy this:',t);}};
+R.cp=t=>`<button class="btn btn-sm" title="Copy" onclick="event.stopPropagation();R.copy(${esc(JSON.stringify(t))})">⧉</button>`;
+R.list=async function(){
+  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
+  Q.editing=null;$('#page-title').textContent='Document Register';
+  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
+  try{R.d=await rapi.list();}catch(e){c.innerHTML=`<div class="card err">Failed to load the register: ${esc(e.message)}</div>`;return;}
+  R.render();
+};
+R.render=function(){
+  const c=$('#content');if(PAGE!=='register'||!c||!R.d)return;const d=R.d,adm=isAdmDir();
+  const months=[...new Set(d.rows.map(R.ym).filter(Boolean))].sort().reverse();
+  const f=R.q.trim().toLowerCase();
+  const rows=d.rows.filter(r=>(!R.kind||r.kind===R.kind)&&(!R.month||R.ym(r)===R.month)&&(!R.st||(R.st==='none'?!r.status:r.status===R.st))&&(!R.dup||r.dup_legacy)
+    &&(!f||[r.doc_no,r.file_name,r.subject,r.party,r.pic,r.note,r.code,R.kindOf(r.kind).name].join(' ').toLowerCase().includes(f)));
+  const dupN=d.rows.filter(r=>r.dup_legacy).length;
+  c.innerHTML=`<div class="toolbar"><input class="inp" id="rg-q" placeholder="🔍 Search number, subject, party, note…" value="${esc(R.q)}" oninput="R.q=this.value;R.render();const e=$('#rg-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <select class="inp" style="max-width:190px" onchange="R.kind=this.value;R.render()"><option value="">All types</option>${d.kinds.map(k=>`<option value="${k.code}" ${R.kind===k.code?'selected':''}>${esc(k.name)}</option>`).join('')}</select>
+    <select class="inp" style="max-width:150px" onchange="R.month=this.value;R.render()"><option value="">All months</option>${months.map(m=>`<option ${R.month===m?'selected':''} value="${m}">${esc(new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</option>`).join('')}</select>
+    <select class="inp" style="max-width:150px" onchange="R.st=this.value;R.render()"><option value="">All statuses</option>${d.statuses.map(s=>`<option value="${s}" ${R.st===s?'selected':''}>${R.stLabel(s)}</option>`).join('')}<option value="none" ${R.st==='none'?'selected':''}>— (empty)</option></select>
+    <label class="kchip${R.dup?' on':''}" style="white-space:nowrap"><input type="checkbox" ${R.dup?'checked':''} onchange="R.dup=this.checked;R.render()">Duplicate (legacy) · ${dupN}</label>
+    <div style="flex:1"></div>
+    ${adm&&!d.has_legacy?'<button class="btn" onclick="R.importDlg()">⬆ Import Excel register</button>':''}${adm?'<button class="btn" onclick="R.setup()">Types & Codes</button>':''}<button class="btn btn-pri" onclick="R.reserve()">＋ Reserve Number</button></div>
+  <div class="card kcard" style="margin-bottom:12px"><table class="list ulist"><thead><tr><th>Document type (${d.year})</th><th>Pattern</th><th style="text-align:right!important">Count</th><th>Last number</th><th>Next number</th></tr></thead><tbody>
+  ${d.kinds.map(k=>`<tr style="cursor:pointer" onclick="R.kind='${k.code}';R.render()"><td><b>${esc(k.name)}</b>${k.native?' <span class="badge" title="Issued automatically when the document is created in SiAkun">SiAkun</span>':''}</td><td class="hint">${esc(k.pattern)}</td><td class="r">${k.count}</td><td>${esc(k.last_no||'—')}</td><td><b>${esc(k.next_no)}</b></td></tr>`).join('')}</tbody></table></div>
+  <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>Date</th><th>Type</th><th>Document No.</th><th>Subject / Party</th><th>Status</th><th>Note</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr style="cursor:pointer" onclick="R.view('${r.id}')"><td style="white-space:nowrap">${r.doc_date?esc(fmtDate(r.doc_date)):`<span class="hint">${esc(R.ym(r))}</span>`}</td><td>${esc(R.kindOf(r.kind).name)}${r.code?` <span class="badge">${esc(r.code)}</span>`:''}</td>
+    <td style="white-space:nowrap"><b>${esc(r.doc_no)}</b> ${R.cp(r.doc_no)}${r.live_no&&r.live_no!==r.doc_no?`<div class="hint">now ${esc(r.live_no)}</div>`:''}${r.dup_legacy?' <span class="badge rst-dup">Duplicate (legacy)</span>':''}${r.source==='siakun'?' <span class="badge" title="Issued by SiAkun">SiAkun</span>':''}</td>
+    <td>${esc(r.subject||'')}${r.party?`<div class="hint">${esc(r.party)}${r.pic?' · '+esc(r.pic):''}</div>`:''}</td><td>${R.stBadge(r.status)}</td><td class="hint" style="max-width:280px">${esc(r.note||'')}</td></tr>`).join('')}</tbody></table>`
+  :'<div class="empty hint" style="padding:30px;text-align:center">No numbers in this list.</div>'}</div>`;
+};
+R.view=function(id){const r=R.d.rows.find(x=>x.id===id);if(!r)return;const adm=isAdmDir(),k=R.kindOf(r.kind);const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
+  const ext=r.source!=='siakun';const i=(id,v,ph)=>`<input class="inp" id="${id}" value="${esc(v||'')}" placeholder="${esc(ph||'')}">`;
+  K.modal(esc(r.doc_no),`<div style="margin-bottom:10px">${R.stBadge(r.status)} ${r.dup_legacy?'<span class="badge rst-dup">Duplicate (legacy)</span>':''} <span class="badge">${{legacy:'From Excel register',siakun:'Issued by SiAkun',reserve:'Reserved'}[r.source]}</span></div>
+    ${ln('Document No.',`<b>${esc(r.doc_no)}</b> ${R.cp(r.doc_no)}${r.live_no&&r.live_no!==r.doc_no?`<div class="hint">Latest revision: ${esc(r.live_no)}</div>`:''}${r.legacy_no&&r.legacy_no!==r.doc_no?`<div class="hint">In Excel: ${esc(r.legacy_no)}</div>`:''}`)}
+    ${ln('File name',r.file_name?`${esc(r.file_name)} ${R.cp(r.file_name)}`:'')}
+    ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">not recorded</span>')}${ln('Type',esc(k.name)+(r.code?' · '+esc(r.code):'')+(r.mpo?' · PO month '+String(r.mpo).padStart(2,'0'):''))}
+    ${r.source==='siakun'&&r.live_status?ln('SiAkun status',esc(r.live_status)):''}
+    ${adm?`${ext?D.fl('Subject',i('rg-subj',r.subject))+`<div class="grid g2">${D.fl('Party / company',i('rg-party',r.party))}${D.fl('PIC / nickname',i('rg-pic',r.pic))}</div>`+D.fl('Status',`<select class="inp" id="rg-st">${['',...R.d.statuses].map(s=>`<option value="${s}" ${r.status===s?'selected':''}>${s?R.stLabel(s):'— (empty)'}</option>`).join('')}</select>`):ln('Subject',esc(r.subject))+ln('Party',esc(r.party))+D.fl('PIC / nickname',i('rg-pic',r.pic))}
+      ${D.fl('Drive link (optional)',i('rg-link',r.drive_link,'https://drive.google.com/…'))}${D.fl('Note',`<textarea class="inp" id="rg-note" rows="2">${esc(r.note||'')}</textarea>`)}`
+    :`${ln('Subject',esc(r.subject))}${ln('Party',esc(r.party)+(r.pic?' ('+esc(r.pic)+')':''))}${ln('Drive link',r.drive_link?`<a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open</a>`:'')}${ln('Note',esc(r.note))}`}
+    ${ln('Recorded',esc(r.created_by||'')+' · '+esc(String(r.created_at||'').slice(0,10)))}`,
+    `${adm&&ext&&r.status!=='Batal'?`<button class="btn btn-danger" onclick="R.cancel('${id}')">Cancel number</button>`:''}<div style="flex:1"></div>${r.drive_link?`<a class="btn" href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open Drive</a>`:''}<button class="btn" onclick="K.close()">Close</button>${adm?`<button class="btn btn-pri" onclick="R.save('${id}')">Save</button>`:''}`);};
+R.save=async function(id,extra){const g=x=>{const e=document.getElementById(x);return e?e.value:undefined;};
+  try{await rapi.update({id,subject:g('rg-subj'),party:g('rg-party'),pic:g('rg-pic'),status:g('rg-st'),drive_link:g('rg-link'),note:g('rg-note'),...(extra||{})});K.close();toast('Saved');R.list();}catch(e){toast(e.message,1);}};
+R.cancel=function(id){if(!confirm('Mark this number as Cancelled? It stays in the register and will not be reused.'))return;R.save(id,{status:'Batal'});};
+R.reserve=function(){const d=R.d;const ks=d.kinds.filter(k=>!k.native);
+  R.rf={kind:ks.find(k=>k.code==='SU')?.code||ks[0]?.code,doc_date:today(),code:'',mpo:'',subject:'',party:'',pic:'',status:'Draft',drive_link:'',note:''};
+  K.modal('Reserve Number',`<div class="hint" style="margin-bottom:10px">For documents made outside SiAkun. Quotation, PR, PO, DO, CI, PRF and BPV get their number automatically when created in SiAkun.</div><div id="rf-b"></div>`,
+    `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="rf-ok" onclick="R.doReserve()">Reserve</button>`);R.rfDraw();};
+R.rfDraw=function(){const f=R.rf,d=R.d,k=R.kindOf(f.kind);const i=(key,ph,t)=>`<input class="inp" ${t?`type="${t}"`:''} value="${esc(f[key]||'')}" placeholder="${esc(ph||'')}" oninput="R.rf.${key}=this.value;R.rfPrev()">`;
+  $('#rf-b').innerHTML=`<div class="grid g2">${D.fl('Date *',`<input class="inp" type="date" value="${esc(f.doc_date)}" onchange="R.rf.doc_date=this.value;R.rfPrev()">`)}${D.fl('Document type *',`<select class="inp" onchange="R.rf.kind=this.value;R.rf.code='';R.rf.mpo='';R.rfDraw()">${d.kinds.filter(x=>!x.native).map(x=>`<option value="${x.code}" ${x.code===f.kind?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`)}</div>
+  ${k.uses_code||k.needs_mpo?`<div class="grid g2">${k.uses_code?D.fl('Letter code (Kode) *',`<select class="inp" onchange="R.rf.code=this.value;R.rfPrev()"><option value="">— choose —</option>${d.codes.map(c=>`<option value="${c.code}" ${c.code===f.code?'selected':''}>${esc(c.code)} — ${esc(c.meaning)}</option>`).join('')}</select>`):''}${k.needs_mpo?D.fl('PO receipt month (1–12) *',i('mpo','e.g. 7','number')):''}</div>`:''}
+  ${k.note?`<div class="hint" style="margin:-4px 0 8px">${esc(k.note)}</div>`:''}
+  ${D.fl('Subject (what & for whom) *',i('subject'))}<div class="grid g2">${D.fl('Party / company',i('party'))}${D.fl('Nickname / PIC',i('pic'))}</div>
+  <div class="grid g2">${D.fl('Status',`<select class="inp" onchange="R.rf.status=this.value">${d.statuses.map(s=>`<option value="${s}" ${s===f.status?'selected':''}>${R.stLabel(s)}</option>`).join('')}</select>`)}${D.fl('Drive link (optional)',i('drive_link'))}</div>
+  ${D.fl('Note',i('note'))}<div class="card" style="padding:10px;background:#f8fafc" id="rf-prev"></div>`;R.rfPrev();};
+R.fmt=function(pat,n,code,date,mpo){const y=+date.slice(0,4),m=+date.slice(5,7);const RM=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+  return pat.replace('{N3}',String(n).padStart(3,'0')).replace('{N}',n).replace('{S}',code||'{S}').replace('{R}',RM[m-1]||'').replace('{YM}',y+String(m).padStart(2,'0')).replace('{YYMM}',String(y).slice(2)+String(m).padStart(2,'0')).replace('{Y}',y).replace('{MPO}',mpo?String(mpo).padStart(2,'0'):'{MPO}');};
+R.file=(no,p,pic)=>no.replace(/\//g,'-')+(p?'_'+p:'')+(pic?' ('+pic+')':'');
+R.rfPrev=function(){const f=R.rf,k=R.kindOf(f.kind),el=$('#rf-prev');if(!el||!f.doc_date)return;
+  const n=String(f.doc_date).slice(0,4)==String(R.d.year)?k.next_seq:'…';const no=R.fmt(k.pattern,n,f.code,f.doc_date,f.mpo);
+  el.innerHTML=`<div class="hint">Preview (the final number is given when you click Reserve)</div><b>${esc(no)}</b><div class="hint">${esc(R.file(no,f.party.trim(),f.pic.trim()))}</div>`;};
+R.doReserve=async function(){const b=$('#rf-ok');b.disabled=true;
+  try{const r=await rapi.reserve(R.rf);K.close();
+    K.modal('Number reserved',`<div class="kv"><span>Document No.</span><div><b style="font-size:16px">${esc(r.doc_no)}</b> ${R.cp(r.doc_no)}</div></div><div class="kv"><span>File name</span><div>${esc(r.file_name)} ${R.cp(r.file_name)}</div></div><div class="hint" style="margin-top:8px">Saved in the register as ${esc(R.stLabel(r.status))}.</div>`,
+      `<button class="btn btn-pri" onclick="K.close();R.list()">Done</button>`);}catch(e){toast(e.message,1);b.disabled=false;}};
+R.setup=function(){const d=R.d;
+  K.modal('Document Types & Letter Codes',`<div class="dh">Document types</div><table class="dmini"><thead><tr><th>Type</th><th>Pattern</th><th>Start</th><th>Reset</th></tr></thead><tbody>${d.kinds.map(k=>`<tr><td>${esc(k.name)}</td><td>${esc(k.pattern)}</td><td>${k.start_no}</td><td>${esc(k.reset)}</td></tr>`).join('')}</tbody></table>
+    <div class="grid g2" style="margin-top:8px">${D.fl('Code (short, e.g. BAPP)','<input class="inp" id="nk-c">')}${D.fl('Name','<input class="inp" id="nk-n">')}</div>
+    <div class="grid g2">${D.fl('Pattern — {N} {N3} {S} {R} {Y} {YM} {YYMM} {MPO}','<input class="inp" id="nk-p" placeholder="{N3}/BAPP/AMS/{R}/{Y}">')}${D.fl('Start number','<input class="inp" id="nk-s" value="1">')}</div>
+    ${D.fl('Note','<input class="inp" id="nk-o">')}<button class="btn" onclick="R.addKind()">＋ Add document type</button>
+    <div class="dh" style="margin-top:16px">Letter codes (Kode Surat)</div><div class="hint">${d.codes.map(c=>`<b>${esc(c.code)}</b> ${esc(c.meaning)}`).join(' · ')}</div>
+    <div class="grid g2" style="margin-top:8px">${D.fl('Code','<input class="inp" id="nc-c">')}${D.fl('Meaning','<input class="inp" id="nc-m">')}</div><button class="btn" onclick="R.addCode()">＋ Add letter code</button>`,
+    `<button class="btn" onclick="K.close()">Close</button>`);};
+R.addKind=async function(){try{await rapi.kind({code:$('#nk-c').value,name:$('#nk-n').value,pattern:$('#nk-p').value,start_no:$('#nk-s').value,note:$('#nk-o').value});toast('Added');K.close();R.list();}catch(e){toast(e.message,1);}};
+R.addCode=async function(){try{await rapi.code($('#nc-c').value,$('#nc-m').value);toast('Added');K.close();R.list();}catch(e){toast(e.message,1);}};
+// Import sheet REGISTER dari file Excel (dibaca di browser; file Excel tidak diubah)
+R.importDlg=function(){K.modal('Import Excel register',`<div class="hint" style="margin-bottom:10px">Choose the file <b>Registrasi & Database Standar Penomoran Standar Dokumen AMS 2026.xlsx</b>. All rows of the REGISTER sheet are imported as they are (notes included). Duplicate numbers are kept and marked <b>Duplicate (legacy)</b>. This can be done once.</div><input type="file" id="ri-f" accept=".xlsx"><div id="ri-p" class="hint" style="margin-top:10px"></div>`,
+  `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="ri-ok" disabled onclick="R.doImport()">Import</button>`);
+  $('#ri-f').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#ri-p').textContent='Reading…';try{R.impRows=await R.parse(f);$('#ri-p').innerHTML=`${R.impRows.length} rows found in REGISTER. First: <b>${esc(R.impRows[0]?.doc_no||'')}</b>, last: <b>${esc(R.impRows.at(-1)?.doc_no||'')}</b>.`;$('#ri-ok').disabled=!R.impRows.length;}catch(err){$('#ri-p').textContent='Could not read the file: '+err.message;}};};
+R.loadXlsx=()=>window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Excel reader could not be loaded'));document.head.appendChild(s);});
+R.parse=async function(file){await R.loadXlsx();const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});const ws=wb.Sheets.REGISTER;if(!ws)throw new Error('Sheet REGISTER not found');
+  const a=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});const hi=a.findIndex(r=>r&&r[0]==='No'&&String(r[8]||'').toUpperCase().includes('NOMOR'));if(hi<0)throw new Error('Header row not found');
+  const ds=v=>v instanceof Date?new Date(v.getTime()-v.getTimezoneOffset()*6e4).toISOString().slice(0,10):'';const t=v=>v==null?'':String(v).trim();
+  return a.slice(hi+1).map((r,i)=>({row:hi+2+i,r})).filter(x=>x.r&&t(x.r[2])&&t(x.r[8])).map(({row,r})=>({row,doc_date:ds(r[1]),kind:t(r[2]),code:t(r[3]),subject:t(r[5]),party:t(r[6]),pic:t(r[7]),doc_no:t(r[8]),file_name:t(r[9]),status:t(r[10]),drive_link:t(r[11]),note:t(r[12]),seq:+r[13]||0,year:+r[14]||0,month:+r[15]||0}));};
+R.doImport=async function(){const b=$('#ri-ok');b.disabled=true;try{const r=await rapi.imp(R.impRows);K.close();toast(`Imported ${r.inserted} rows, linked ${r.merged} to SiAkun documents`);R.list();
+  K.modal('Import finished',`<div class="kv"><span>New rows</span><div>${r.inserted}</div></div><div class="kv"><span>Linked to SiAkun docs</span><div>${r.merged}</div></div><div class="kv"><span>Duplicate (legacy)</span><div>${esc((r.duplicates||[]).join(', ')||'—')}</div></div>`,`<button class="btn btn-pri" onclick="K.close()">OK</button>`);}catch(e){toast(e.message,1);b.disabled=false;}};
 
 // =====================================================================
 //  CASH & BANK — PRF (tanda terima berkas tagihan supplier) & BPV (bukti uang keluar dari bank), gaya FINA
@@ -887,7 +994,7 @@ function renderNav(){
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
-function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 // Halaman Privacy Policy publik (dipakai di layar persetujuan Google): siakun.ptams.id/?privacy
 function showPrivacy(){
   document.title='Privacy Policy — SiAkun';
@@ -2064,7 +2171,7 @@ A.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Chart of Accounts';
   const c=$('#content');c.innerHTML='<div class="loading">Loading accounts…</div>';
-  try{A.rows=await aapi.list()||[];}catch(e){c.innerHTML=`<div class="card err">Failed to load accounts: ${esc(e.message)}</div>`;return;}
+  try{[A.rows,A.info]=await Promise.all([aapi.list().then(r=>r||[]),rpc('siakun_coa_info',{p_session_token:token()}).catch(()=>null)]);}catch(e){c.innerHTML=`<div class="card err">Failed to load accounts: ${esc(e.message)}</div>`;return;}
   A.render();
 };
 A.setCls=function(k){A.cls=k;A.render();};
@@ -2082,7 +2189,7 @@ A.render=function(){
     const d=f?0:A.depth(a),hd=a.kind==='Header';
     return sec+`<tr class="${hd?'ahead':''}${a.active?'':' aoff'}">
       <td class="acode" data-l="Code">${esc(a.code)}</td>
-      <td class="aname" data-l="Account"><div style="padding-left:${d*18}px" title="${esc(a.name)}">${esc(a.name)}${a.is_cash_bank?' <span class="badge acb">Cash/Bank</span>':''}</div></td>
+      <td class="aname" data-l="Account"><div style="padding-left:${d*18}px" title="${esc(a.name)}">${esc(a.name)}${a.is_cash_bank?' <span class="badge acb">Cash/Bank</span>':''}${a.notes?`<div class="hint" style="white-space:normal">${esc(a.notes)}</div>`:''}</div></td>
       <td data-l="Type"><span class="badge ${hd?'ak-h':'ak-d'}">${hd?'Header':'Detail'}</span></td>
       <td data-l="Normal balance"><span class="anb ${a.normal_balance==='Debit'?'dr':'cr'}">${a.normal_balance==='Debit'?'Debit':'Credit'}</span></td>
       <td data-l="Status">${a.active?'<span class="ast on">Active</span>':'<span class="ast">Inactive</span>'}</td>
@@ -2095,8 +2202,14 @@ A.render=function(){
   </div>
   <div class="ksum asum">${AGROUP.map(([k,l])=>`<button class="ks${A.cls===k?' on':''}" onclick="A.setCls('${k}')"><i class="kd ad-${k}"></i><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
   <div class="card kcard">${list.length?`<table class="list klist alist"><thead><tr><th>Code</th><th>Account Name</th><th>Type</th><th>Normal Balance</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table>`
-    :`<div class="empty">${rows.length?'No matching accounts.':'No accounts yet.'}</div>`}</div>`;
+    :`<div class="empty">${rows.length?'No matching accounts.':'No accounts yet.'}</div>`}</div>${A.notesHtml()}`;
 };
+// Catatan CoA: kebijakan aset tetap + pemetaan kode Jurnal Kas Kecil AMS 2026 → kode SiAkun (dipakai saat import nanti)
+A.notesHtml=function(){const i=A.info;if(!i)return'';const nm=c=>(A.byCode(c)||{}).name||'';
+  return`<div class="card" style="margin-top:12px;padding:14px"><div class="dh">Notes</div><div style="margin:6px 0 10px"><b>${esc(i.policy)}</b></div>
+  <details><summary style="cursor:pointer;font-weight:600">Mapping: Petty Cash Journal AMS 2026 (old code) → SiAkun account (${(i.map||[]).length} rows)</summary>
+  <table class="dmini" style="margin-top:8px"><thead><tr><th>Journal code</th><th>SiAkun account</th><th>When</th></tr></thead><tbody>${(i.map||[]).map(([o,n,w])=>`<tr><td>${esc(o)}</td><td>${esc(n)} ${esc(nm(n))}</td><td class="hint">${esc(w||'')}</td></tr>`).join('')}</tbody></table></details>
+  ${i.migration?`<div class="hint" style="margin-top:8px">Aligned with the petty cash journal on ${esc(String(i.migration.at||'').slice(0,10))}: added ${esc((i.migration.added||[]).map(x=>x.split(' ')[0]).join(', ')||'none')}${(i.migration.existing||[]).length?' · existing used: '+esc(i.migration.existing.join('; ')):''}.</div>`:''}</div>`;};
 A.menu=function(btn,code){
   const a=A.byCode(code);if(!a)return;
   const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===code)return;}

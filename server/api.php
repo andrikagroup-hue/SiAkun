@@ -86,6 +86,7 @@ function require_session($token, ?array $roles = null): array {
   ensure_user_schema();
   $u = one('SELECT au.* FROM siakun_sessions s JOIN siakun_app_users au ON au.username=s.username WHERE s.token_hash=? AND s.expires_at>? AND au.is_active=1', [$h, now6()]);
   if (!$u) throw new ApiError('Session expired', 401);
+  if (!db()->inTransaction()) { ensure_cb_schema(); ensure_reg_schema(); coa_migrate(); }
   if ($roles !== null && !in_array($u['role'], $roles, true)) throw new ApiError('Access denied', 403);
   q('UPDATE siakun_sessions SET last_seen_at=?, expires_at=GREATEST(expires_at, ?) WHERE token_hash=?', [now6(), plus('+12 hours'), $h]);
   return $u;
@@ -218,6 +219,7 @@ const FX_CURS = ['EUR', 'USD', 'SGD'];
 const PRF_DOCS = ['invoice' => 'Invoice', 'tax2' => 'Tax Invoice (2 copies)', 'do' => 'Delivery Order', 'btb' => 'BTB (Goods Receipt)', 'po_copy' => 'PO copy'];
 function ensure_cb_schema(): void {
   static $done = false; if ($done) return; $done = true;
+  if (one("SHOW TABLES LIKE 'siakun_files'") && one("SHOW TABLES LIKE 'siakun_fx_daily'")) return;
   q('CREATE TABLE IF NOT EXISTS siakun_fx_daily(rate_date DATE NOT NULL, currency VARCHAR(8) NOT NULL, buy DECIMAL(18,4) NOT NULL, sell DECIMAL(18,4) NOT NULL, mid DECIMAL(18,4) NOT NULL, source VARCHAR(200) NOT NULL, fetched_at DATETIME(6) NOT NULL, PRIMARY KEY(rate_date,currency)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
   q('CREATE TABLE IF NOT EXISTS siakun_files(id CHAR(36) PRIMARY KEY, doc_id CHAR(36) NOT NULL, name VARCHAR(255) NOT NULL, mime VARCHAR(100) NOT NULL, size INT NOT NULL, data LONGBLOB NOT NULL, created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, KEY(doc_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
 }
@@ -291,7 +293,8 @@ function doc_alloc(string $t, string $d): array {
   q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
   $last = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$t, $y]);
   $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
-  $n = max($last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+  ensure_reg_schema();
+  $n = max($last, $max === null ? DOC_START[$t] : (int)$max, reg_max($t, $y) ?? 0) + 1;
   q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $t, $y]);
   return [$y, $ym, $n];
 }
@@ -299,6 +302,7 @@ function cb_insert(array $u, string $t, string $d, string $party, ?string $conta
   [$y, $ym, $n] = doc_alloc($t, $d); $id = uuid4(); $num = doc_number($t, $ym, $n, 0);
   q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
     [$id, $t, $y, $n, $ym, $num, $d, $party, $contact, $status, $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+  reg_issue($t, $y, $n, $num, $d, $party, '', 'docs', $id, $u['username']);
   audit($u, 'doc', $t . ' created', $num);
   return $id;
 }
@@ -355,7 +359,7 @@ $FN['siakun_prf_delete'] = function (array $a) {
     if ($r['status'] === 'Paid') throw new ApiError('A paid PRF cannot be deleted');
     $b = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND data LIKE ?", ['%"prf_id":"' . $r['id'] . '"%']);
     if ($b) throw new ApiError('This PRF is used in ' . $b['number'] . '. Remove it from that payment first.');
-    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r);
+    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r); reg_void($r['id'], $r['number'], $u['username']);
     audit($u, 'doc', 'PRF deleted', $r['number']);
     return true;
   });
@@ -488,7 +492,7 @@ $FN['siakun_bpv_delete'] = function (array $a) {
     $r = doc_get_lock(s($a['p_id'] ?? ''));
     if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft payment can be deleted. Posted payments are reversed, not deleted.');
     q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]);
-    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r);
+    q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); cb_undo_counter($r); reg_void($r['id'], $r['number'], $u['username']);
     audit($u, 'doc', 'BPV draft deleted', $r['number']);
     return true;
   });
@@ -517,6 +521,278 @@ $FN['siakun_file_get'] = function (array $a) {
   if (!$f) throw new ApiError('File not found');
   need_menu($u, doc_menu($f['doc_type']));
   return ['name' => $f['name'], 'mime' => $f['mime'], 'data' => base64_encode($f['data'])];
+};
+
+// =====================================================================
+//  DOCUMENT REGISTER — menggantikan Excel "Registrasi & Database Standar Penomoran Standar Dokumen AMS 2026".
+//  Aturan nomor dari sheet MASTER. Satu nomor = satu kali (UNIQUE kind|tahun|urut). Nomor terbit tidak dipakai ulang.
+// =====================================================================
+const REG_STATUS = ['Draft', 'Terkirim', 'Disetujui', 'Selesai', 'Batal'];
+// code, nama (persis MASTER), pola, nomor awal, reset, catatan, perlu kode surat, perlu bulan PO, dibuat di SiAkun
+const REG_KINDS = [
+  ['Q', 'Penawaran (SPH)', 'Q-{N}/AMS/{S}/{R}/{Y}', 101, 'Per tahun', 'Kode = inisial sales (mis. FH, RS) atau EM', 1, 0, 1],
+  ['SO', 'Sales Order', 'SO-AMS-{YM}-{N}', 1000, 'Per tahun', '', 0, 0, 0],
+  ['PO', 'Purchase Order', 'PO-AMS-{YM}-{N}', 1000, 'Per tahun', '', 0, 0, 1],
+  ['PR', 'Purchase Requisition', 'PR-AMS-{YM}-{N}', 10000, 'Per tahun', '', 0, 0, 1],
+  ['DO', 'Delivery Order', 'DO-AMS-{YM}-{N}', 1000, 'Per tahun', '', 0, 0, 1],
+  ['SJ', 'Surat Jalan', '{N}.{MPO}/AMS/SJ/{R}/{Y}', 101, 'Per tahun', 'Wajib isi kolom Bulan Terima PO', 0, 1, 0],
+  ['BAST', 'BAST', '{N}.{MPO}/AMS/BAST/{R}/{Y}', 101, 'Per tahun', 'Wajib isi kolom Bulan Terima PO', 0, 1, 0],
+  ['INV', 'Invoice', 'AMS{YYMM}-INV{N}', 101, 'Per tahun', 'Ditulis tanpa spasi', 0, 0, 0],
+  ['CUST', 'Customer No', 'CUST-{N}', 10000, 'Per tahun', '', 0, 0, 0],
+  ['SU', 'Surat Umum', '{N3}/{S}/AMS/{R}/{Y}', 1, 'Per tahun (cek)', 'Surat kuasa, pernyataan, perjanjian EM, surat ke bank, dll. SATU counter untuk semua surat; Kode = jenis surat (tabel Kode Surat)', 1, 0, 0],
+  ['PKWT', 'PKWT', '{N3}/PKWT/AMS/{R}/{Y}', 1, 'Per tahun (cek)', 'Kontrak karyawan, counter sendiri', 0, 0, 0],
+  ['CI', 'Commercial Invoice', 'CI-AMS-{YM}-{N}', 1000, 'Per tahun', 'Dibuat dari Delivery Order di SiAkun (nomor ikut DO)', 0, 0, 1],
+  ['PRF', 'Payment Receipt Form', 'PRF-AMS-{YM}-{N}', 1000, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
+  ['BPV', 'Bank Payment Voucher', 'BPV-AMS-{YM}-{N}', 1000, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
+];
+const REG_CODES = [['SK', 'Surat Kuasa'], ['ADM', 'Surat administrasi (referensi, pernyataan)'], ['SPPKP', 'Surat Pernyataan Pengukuhan PKP'], ['SPP', 'Surat Pernyataan Belum Ada Pemasukan'],
+  ['LKN', 'Laporan Keuangan Nihil'], ['SPUP', 'Surat Pernyataan Tidak Ada Utang Pajak'], ['BD', 'Surat dari Business Development'], ['DIR', 'Surat dari Direktur'],
+  ['EM', 'Perjanjian Kerja Sama EM Partner'], ['SKB', 'Surat Kesepakatan Bersama'], ['REF', 'Surat Permohonan Referensi Bank'], ['SPNG', 'Surat Pengantar (proposal/penawaran)'], ['KLP', 'Klarifikasi Lingkup Pekerjaan']];
+function ensure_reg_schema(): void {
+  static $done = false; if ($done) return; $done = true;
+  if (one("SHOW TABLES LIKE 'siakun_doc_register'") && setting_get('reg_backfill_v1') !== null) return; // tanpa DDL (DDL = commit otomatis)
+  q('CREATE TABLE IF NOT EXISTS siakun_reg_kinds(code VARCHAR(12) PRIMARY KEY, name VARCHAR(100) NOT NULL, pattern VARCHAR(100) NOT NULL, start_no INT NOT NULL, reset_rule VARCHAR(40) NOT NULL, note TEXT NOT NULL, uses_code TINYINT(1) NOT NULL DEFAULT 0, needs_mpo TINYINT(1) NOT NULL DEFAULT 0, native TINYINT(1) NOT NULL DEFAULT 0, sort INT NOT NULL DEFAULT 0, UNIQUE KEY(name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+  q('CREATE TABLE IF NOT EXISTS siakun_reg_codes(code VARCHAR(12) PRIMARY KEY, meaning VARCHAR(200) NOT NULL, sort INT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+  q('CREATE TABLE IF NOT EXISTS siakun_doc_register(id CHAR(36) PRIMARY KEY, kind VARCHAR(12) NOT NULL, year INT NOT NULL, seq INT NOT NULL, month TINYINT NULL, doc_date DATE NULL, code VARCHAR(12) NOT NULL DEFAULT \'\', mpo TINYINT NULL,
+    doc_no VARCHAR(150) NOT NULL, file_name VARCHAR(500) NOT NULL DEFAULT \'\', subject TEXT NOT NULL, party TEXT NOT NULL, pic VARCHAR(200) NOT NULL DEFAULT \'\', status VARCHAR(20) NOT NULL DEFAULT \'\',
+    drive_link TEXT NOT NULL, note TEXT NOT NULL, source VARCHAR(10) NOT NULL, ref_table VARCHAR(12) NULL, ref_id CHAR(36) NULL, legacy_no VARCHAR(150) NULL, legacy_row INT NULL, dup_legacy TINYINT(1) NOT NULL DEFAULT 0,
+    uniq_key VARCHAR(60) NULL, created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL,
+    UNIQUE KEY reg_uq(uniq_key), KEY(kind,year,seq), KEY(ref_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+  if ((int)val('SELECT COUNT(*) FROM siakun_reg_kinds') === 0) foreach (REG_KINDS as $i => $k) q('INSERT IGNORE INTO siakun_reg_kinds VALUES(?,?,?,?,?,?,?,?,?,?)', [$k[0], $k[1], $k[2], $k[3], $k[4], $k[5], $k[6], $k[7], $k[8], ($i + 1) * 10]);
+  if ((int)val('SELECT COUNT(*) FROM siakun_reg_codes') === 0) foreach (REG_CODES as $i => $c) q('INSERT IGNORE INTO siakun_reg_codes VALUES(?,?,?)', [$c[0], $c[1], ($i + 1) * 10]);
+  if (setting_get('reg_backfill_v1') === null) { reg_backfill(); setting_put('reg_backfill_v1', now6()); }
+}
+function reg_key(string $k, int $y, int $n): string { return $k . '|' . $y . '|' . $n; }
+function reg_max(string $kind, int $y): ?int { $v = val('SELECT MAX(seq) FROM siakun_doc_register WHERE kind=? AND year=?', [$kind, $y]); return $v === null ? null : (int)$v; }
+function roman_m(int $m): string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][$m - 1] ?? ''; }
+// Sama dengan rumus Excel kolom NOMOR DOKUMEN
+function reg_format(string $pat, int $n, string $code, string $date, ?int $mpo): string {
+  $y = (int)substr($date, 0, 4); $m = (int)substr($date, 5, 2);
+  return strtr($pat, ['{N3}' => str_pad((string)$n, 3, '0', STR_PAD_LEFT), '{N}' => (string)$n, '{S}' => $code, '{R}' => roman_m($m), '{YM}' => $y . sprintf('%02d', $m), '{YYMM}' => substr((string)$y, 2) . sprintf('%02d', $m), '{Y}' => (string)$y, '{MPO}' => $mpo === null ? '{MPO}' : sprintf('%02d', (int)$mpo)]);
+}
+// Sama dengan rumus Excel kolom NAMA FILE
+function reg_file(string $no, string $party, string $pic): string { return str_replace('/', '-', $no) . ($party !== '' ? '_' . $party : '') . ($pic !== '' ? ' (' . $pic . ')' : ''); }
+function reg_issue(string $kind, int $y, int $seq, string $no, ?string $date, string $party, string $subject, string $refTable, string $refId, string $by, string $code = ''): void {
+  ensure_reg_schema();
+  $k = reg_key($kind, $y, $seq);
+  if (one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k])) throw new ApiError('Number ' . $no . ' is already registered. Please try again.');
+  q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,\'\',\'Draft\',\'\',\'\',\'siakun\',?,?,?,?,?,?,?)',
+    [uuid4(), $kind, $y, $seq, $date ? (int)substr($date, 5, 2) : null, $date, $code, $no, reg_file($no, $party, ''), $subject, $party, $refTable, $refId, $k, $by, now6(), $by, now6()]);
+}
+function reg_backfill(): void {
+  foreach (q('SELECT d.* FROM siakun_docs d WHERE d.rev=(SELECT MIN(x.rev) FROM siakun_docs x WHERE x.doc_type=d.doc_type AND x.year=d.year AND x.base_no=d.base_no)')->fetchAll() as $r) {
+    $k = reg_key($r['doc_type'], (int)$r['year'], (int)$r['base_no']); if (one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k])) continue;
+    $dd = $r['doc_date'] ?: substr($r['created_at'], 0, 10);
+    q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,\'\',NULL,?,?,\'\',?,\'\',\'\',\'\',\'\',\'siakun\',\'docs\',?,?,?,?,?,?)',
+      [uuid4(), $r['doc_type'], (int)$r['year'], (int)$r['base_no'], (int)substr($dd, 5, 2), $dd, $r['number'], reg_file($r['number'], (string)$r['party'], ''), (string)$r['party'], $r['id'], $k, 'system', now6(), 'system', now6()]);
+  }
+  foreach (q('SELECT d.* FROM siakun_quotations d WHERE d.rev=(SELECT MIN(x.rev) FROM siakun_quotations x WHERE x.year=d.year AND x.base_no=d.base_no)')->fetchAll() as $r) {
+    $k = reg_key('Q', (int)$r['year'], (int)$r['base_no']); if (one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k])) continue;
+    q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,\'\',\'\',\'\',\'\',\'siakun\',\'quote\',?,?,?,?,?,?)',
+      [uuid4(), 'Q', (int)$r['year'], (int)$r['base_no'], (int)substr($r['doc_date'], 5, 2), $r['doc_date'], $r['sales_code'], $r['number'], reg_file($r['number'], (string)$r['customer'], ''), (string)$r['subject'], (string)$r['customer'], $r['id'], $k, 'system', now6(), 'system', now6()]);
+  }
+}
+// Draft dokumen SiAkun dihapus: nomornya tetap tercatat (Batal), tidak dipakai ulang
+function reg_void(string $refId, string $num, string $by): void {
+  ensure_reg_schema();
+  q("UPDATE siakun_doc_register SET status='Batal', note=TRIM(CONCAT(note, IF(note='', '', ' | '), ?)), ref_id=NULL, updated_by=?, updated_at=? WHERE ref_id=?", ['Draft ' . $num . ' deleted in SiAkun; number not reused', $by, now6(), $refId]);
+}
+// status register untuk dokumen SiAkun mengikuti dokumennya (revisi terakhir)
+function reg_live(array $r): array {
+  if ($r['source'] !== 'siakun' || !$r['ref_id']) return $r;
+  if ($r['ref_table'] === 'quote') {
+    $base = one('SELECT year,base_no FROM siakun_quotations WHERE id=?', [$r['ref_id']]); if (!$base) return $r;
+    $d = one('SELECT * FROM siakun_quotations WHERE year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['year'], $base['base_no']]);
+    $st = $d['status']; $r['status'] = in_array($st, ['Draft'], true) ? 'Draft' : (in_array($st, ['Menang', 'Won'], true) ? 'Disetujui' : (in_array($st, ['Batal', 'Cancelled'], true) ? 'Batal' : (in_array($st, ['Kalah', 'Lost'], true) ? 'Selesai' : 'Terkirim')));
+    $r['live_no'] = $d['number']; $r['live_status'] = $st; if ($r['party'] === '') $r['party'] = $d['customer'];
+  } else {
+    $base = one('SELECT doc_type,year,base_no FROM siakun_docs WHERE id=?', [$r['ref_id']]); if (!$base) return $r;
+    $d = one('SELECT * FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['doc_type'], $base['year'], $base['base_no']]);
+    $st = $d['status']; $r['status'] = $st === 'Draft' ? 'Draft' : (in_array($st, ['Cancelled', 'Reversed'], true) ? 'Batal' : (in_array($st, ['Returned'], true) ? 'Terkirim' : 'Selesai'));
+    $r['live_no'] = $d['number']; $r['live_status'] = $st;
+  }
+  return $r;
+}
+function reg_next(array $k, int $y): int {
+  $c = $k['code']; $cands = [(int)$k['start_no'] - 1, reg_max($c, $y) ?? 0];
+  if ($c === 'Q') { $cands[] = (int)(val("SELECT last_no FROM siakun_doc_counters WHERE doc_type='Q' AND year=?", [$y]) ?? 100); $cands[] = (int)(val('SELECT MAX(base_no) FROM siakun_quotations WHERE year=?', [$y]) ?? 0); }
+  elseif (in_array($c, DOC_TYPES, true)) { $cands[] = (int)(val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?', [$c, $y]) ?? DOC_START[$c]); $cands[] = (int)(val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$c, $y]) ?? 0); }
+  else $cands[] = (int)(val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?', ['R_' . $c, $y]) ?? 0);
+  return max($cands) + 1;
+}
+function reg_row_out(array $r): array {
+  $r = reg_live($r);
+  return ['id' => $r['id'], 'kind' => $r['kind'], 'year' => (int)$r['year'], 'seq' => (int)$r['seq'], 'month' => $r['month'] === null ? null : (int)$r['month'], 'doc_date' => $r['doc_date'], 'code' => $r['code'], 'mpo' => $r['mpo'] === null ? null : (int)$r['mpo'],
+    'doc_no' => $r['doc_no'], 'live_no' => $r['live_no'] ?? null, 'file_name' => $r['file_name'], 'subject' => $r['subject'], 'party' => $r['party'], 'pic' => $r['pic'], 'status' => $r['status'], 'live_status' => $r['live_status'] ?? null,
+    'drive_link' => $r['drive_link'], 'note' => $r['note'], 'source' => $r['source'], 'ref_table' => $r['ref_table'], 'ref_id' => $r['ref_id'], 'legacy_no' => $r['legacy_no'], 'legacy_row' => $r['legacy_row'] === null ? null : (int)$r['legacy_row'],
+    'dup_legacy' => (bool)$r['dup_legacy'], 'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])];
+}
+$FN['siakun_reg_list'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null); ensure_reg_schema();
+  $kinds = q('SELECT * FROM siakun_reg_kinds ORDER BY sort, name')->fetchAll(); $y = (int)substr(wib_today(), 0, 4);
+  $sum = [];
+  foreach ($kinds as $k) {
+    $last = one('SELECT doc_no FROM siakun_doc_register WHERE kind=? AND year=? ORDER BY seq DESC, legacy_row DESC LIMIT 1', [$k['code'], $y]);
+    $n = reg_next($k, $y);
+    $sum[] = ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'start_no' => (int)$k['start_no'], 'reset' => $k['reset_rule'], 'note' => $k['note'], 'uses_code' => (bool)$k['uses_code'], 'needs_mpo' => (bool)$k['needs_mpo'], 'native' => (bool)$k['native'],
+      'count' => (int)val('SELECT COUNT(*) FROM siakun_doc_register WHERE kind=? AND year=?', [$k['code'], $y]), 'last_no' => $last['doc_no'] ?? null, 'next_seq' => $n,
+      'next_no' => reg_format($k['pattern'], $n, $k['uses_code'] ? '{S}' : '', wib_today(), $k['needs_mpo'] ? null : 0)];
+  }
+  return ['year' => $y, 'kinds' => $sum, 'codes' => q('SELECT code,meaning FROM siakun_reg_codes ORDER BY sort, code')->fetchAll(), 'statuses' => REG_STATUS,
+    'has_legacy' => (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE source='legacy' OR legacy_row IS NOT NULL") > 0,
+    'rows' => array_map('reg_row_out', q('SELECT * FROM siakun_doc_register ORDER BY COALESCE(doc_date, CONCAT(year,\'-\',LPAD(COALESCE(month,1),2,\'0\'),\'-01\')) DESC, kind, seq DESC')->fetchAll())];
+};
+// Reserve Number: untuk dokumen di luar SiAkun. Aman walau 2 orang klik bersamaan (kunci baris counter + UNIQUE).
+$FN['siakun_reg_reserve'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); ensure_reg_schema();
+  $p = $a['p_row'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $k = one('SELECT * FROM siakun_reg_kinds WHERE code=?', [s($p['kind'] ?? '')]); if (!$k) throw new ApiError('Choose a document type');
+    if ((int)$k['native']) throw new ApiError($k['name'] . ' numbers are issued automatically when the document is created in SiAkun');
+    $d = datev(s($p['doc_date'] ?? '')); if (!$d) throw new ApiError('Date is required');
+    $code = strtoupper(trim(s($p['code'] ?? '')));
+    if ((int)$k['uses_code']) { if ($code === '' || !one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Choose a letter code (Kode Surat)'); } else $code = '';
+    $mpo = null; if ((int)$k['needs_mpo']) { $mpo = (int)($p['mpo'] ?? 0); if ($mpo < 1 || $mpo > 12) throw new ApiError('Enter the PO receipt month (1–12)'); }
+    $subj = trim(s($p['subject'] ?? '')); if ($subj === '') throw new ApiError('Subject is required');
+    $party = trim(s($p['party'] ?? '')); $pic = trim(s($p['pic'] ?? ''));
+    $st = s($p['status'] ?? 'Draft'); if (!in_array($st, REG_STATUS, true)) $st = 'Draft';
+    $y = (int)substr($d, 0, 4); $cn = 'R_' . $k['code'];
+    q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$cn, $y, 0]);
+    val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$cn, $y]);
+    $n = reg_next($k, $y);
+    q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $cn, $y]);
+    $no = reg_format($k['pattern'], $n, $code, $d, $mpo); $file = reg_file($no, $party, $pic); $id = uuid4();
+    q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'reserve\',?,?,?,?,?)',
+      [$id, $k['code'], $y, $n, (int)substr($d, 5, 2), $d, $code, $mpo, $no, $file, $subj, $party, $pic, $st, trim(s($p['drive_link'] ?? '')), trim(s($p['note'] ?? '')), reg_key($k['code'], $y, $n), $u['username'], now6(), $u['username'], now6()]);
+    audit($u, 'register', 'Number reserved', $no);
+    return reg_row_out(one('SELECT * FROM siakun_doc_register WHERE id=?', [$id]));
+  });
+};
+// Edit / Batal (Admin/Director). Nomor tidak bisa diubah; nomor Batal tetap tercatat.
+$FN['siakun_reg_update'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
+  $p = $a['p_row'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $r = one('SELECT * FROM siakun_doc_register WHERE id=? FOR UPDATE', [s($p['id'] ?? '')]); if (!$r) throw new ApiError('Register row not found');
+    $link = trim(s($p['drive_link'] ?? $r['drive_link'])); $note = trim(s($p['note'] ?? $r['note']));
+    if ($r['source'] === 'siakun') {
+      q('UPDATE siakun_doc_register SET drive_link=?, note=?, pic=?, updated_by=?, updated_at=? WHERE id=?', [$link, $note, trim(s($p['pic'] ?? $r['pic'])), $u['username'], now6(), $r['id']]);
+    } else {
+      $st = s($p['status'] ?? $r['status']); if ($st !== '' && !in_array($st, REG_STATUS, true)) throw new ApiError('Invalid status');
+      $party = trim(s($p['party'] ?? $r['party'])); $pic = trim(s($p['pic'] ?? $r['pic']));
+      $file = $r['source'] === 'reserve' ? reg_file($r['doc_no'], $party, $pic) : $r['file_name'];
+      q('UPDATE siakun_doc_register SET subject=?, party=?, pic=?, status=?, drive_link=?, note=?, file_name=?, updated_by=?, updated_at=? WHERE id=?',
+        [trim(s($p['subject'] ?? $r['subject'])), $party, $pic, $st, $link, $note, $file, $u['username'], now6(), $r['id']]);
+    }
+    audit($u, 'register', 'Register updated', $r['doc_no']);
+    return reg_row_out(one('SELECT * FROM siakun_doc_register WHERE id=?', [$r['id']]));
+  });
+};
+$FN['siakun_reg_kind_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
+  $p = $a['p_kind'] ?? [];
+  $code = strtoupper(trim(s($p['code'] ?? ''))); $name = trim(s($p['name'] ?? '')); $pat = trim(s($p['pattern'] ?? ''));
+  if (!preg_match('/^[A-Z0-9]{2,10}$/', $code)) throw new ApiError('Code: 2–10 letters/numbers');
+  if ($name === '' || $pat === '' || strpos($pat, '{N') === false) throw new ApiError('Name and number pattern (with {N} or {N3}) are required');
+  if (one('SELECT code FROM siakun_reg_kinds WHERE code=? OR name=?', [$code, $name])) throw new ApiError('This document type already exists');
+  q('INSERT INTO siakun_reg_kinds VALUES(?,?,?,?,?,?,?,?,0,?)', [$code, $name, $pat, max(0, (int)($p['start_no'] ?? 1)), trim(s($p['reset'] ?? 'Per tahun')) ?: 'Per tahun', trim(s($p['note'] ?? '')),
+    strpos($pat, '{S}') !== false ? 1 : 0, strpos($pat, '{MPO}') !== false ? 1 : 0, (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_kinds')]);
+  audit($u, 'register', 'Document type added', $code . ' ' . $name . ' ' . $pat);
+  return true;
+};
+$FN['siakun_reg_code_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
+  $code = strtoupper(trim(s($a['p_code'] ?? ''))); $m = trim(s($a['p_meaning'] ?? ''));
+  if (!preg_match('/^[A-Z0-9]{2,10}$/', $code) || $m === '') throw new ApiError('Code (2–10 letters) and meaning are required');
+  if (one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Code ' . $code . ' already exists');
+  q('INSERT INTO siakun_reg_codes VALUES(?,?,?)', [$code, $m, (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_codes')]);
+  audit($u, 'register', 'Letter code added', $code . ' ' . $m);
+  return true;
+};
+// Import sheet REGISTER (sekali). Baris apa adanya; nomor dobel ditandai "Duplicate (legacy)", tidak diubah.
+$FN['siakun_reg_import'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
+  $rows = $a['p_rows'] ?? []; if (!is_array($rows) || !$rows) throw new ApiError('No rows');
+  return tx(function () use ($rows, $u) {
+    if ((int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE legacy_row IS NOT NULL") > 0) throw new ApiError('The Excel register has already been imported');
+    $kinds = []; foreach (q('SELECT code,name FROM siakun_reg_kinds')->fetchAll() as $k) $kinds[$k['name']] = $k['code'];
+    $res = ['inserted' => 0, 'merged' => 0, 'duplicates' => [], 'errors' => []];
+    foreach ($rows as $i => $x) {
+      $kn = trim(s($x['kind'] ?? '')); $kind = $kinds[$kn] ?? null;
+      if (!$kind) { $res['errors'][] = 'Row ' . ($x['row'] ?? $i) . ': unknown type "' . $kn . '"'; continue; }
+      $seq = (int)($x['seq'] ?? 0); $y = (int)($x['year'] ?? 0); $no = trim(s($x['doc_no'] ?? ''));
+      if ($seq <= 0 || $y <= 0 || $no === '') { $res['errors'][] = 'Row ' . ($x['row'] ?? $i) . ': missing number'; continue; }
+      $d = datev(s($x['doc_date'] ?? '')); $m = (int)($x['month'] ?? 0) ?: ($d ? (int)substr($d, 5, 2) : null);
+      $f = ['doc_date' => $d, 'month' => $m, 'code' => trim(s($x['code'] ?? '')), 'subject' => trim(s($x['subject'] ?? '')), 'party' => trim(s($x['party'] ?? '')), 'pic' => trim(s($x['pic'] ?? '')),
+        'file' => trim(s($x['file_name'] ?? '')), 'status' => trim(s($x['status'] ?? '')), 'link' => trim(s($x['drive_link'] ?? '')), 'note' => trim(s($x['note'] ?? '')), 'row' => (int)($x['row'] ?? 0)];
+      $mpo = in_array($kind, ['SJ', 'BAST'], true) && preg_match('/^\d+\.(\d{2})\//', $no, $mm) ? (int)$mm[1] : null;
+      $same = q('SELECT * FROM siakun_doc_register WHERE kind=? AND year=? AND seq=? FOR UPDATE', [$kind, $y, $seq])->fetchAll();
+      $tp = $kind === 'Q' ? 'Q' : $kind;
+      $match = null; foreach ($same as $s0) if ($s0['source'] === 'siakun' && $s0['legacy_row'] === null && (strcasecmp($s0['doc_no'], $no) === 0 || strcasecmp($tp . '-' . $seq, $no) === 0)) $match = $s0;
+      if ($match) {
+        q('UPDATE siakun_doc_register SET legacy_no=?, legacy_row=?, subject=IF(subject=\'\', ?, subject), party=IF(party=\'\', ?, party), pic=?, drive_link=?, note=?, file_name=IF(?<>\'\', ?, file_name), updated_by=?, updated_at=? WHERE id=?',
+          [$no, $f['row'], $f['subject'], $f['party'], $f['pic'], $f['link'], $f['note'], $f['file'], $f['file'], $u['username'], now6(), $match['id']]);
+        $res['merged']++; continue;
+      }
+      $dup = count($same) > 0 || ($kind === 'SU' && $y === 2026 && $seq === 13); // 013: PKS Wiejan juga bernomor 013 (arahan Ratu)
+      if ($dup) { q('UPDATE siakun_doc_register SET dup_legacy=1, uniq_key=NULL WHERE kind=? AND year=? AND seq=?', [$kind, $y, $seq]); $res['duplicates'][] = $no; }
+      q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,legacy_no,legacy_row,dup_legacy,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'legacy\',?,?,?,?,?,?,?,?)',
+        [uuid4(), $kind, $y, $seq, $m, $d, $f['code'], $mpo, $no, $f['file'], $f['subject'], $f['party'], $f['pic'], $f['status'], $f['link'], $f['note'], $no, $f['row'], $dup ? 1 : 0, $dup ? null : reg_key($kind, $y, $seq), $u['username'], now6(), $u['username'], now6()]);
+      $res['inserted']++;
+    }
+    if ($res['errors']) throw new ApiError('Import stopped, nothing saved: ' . implode('; ', array_slice($res['errors'], 0, 5)));
+    audit($u, 'register', 'Excel register imported', $res['inserted'] . ' rows, ' . $res['merged'] . ' merged, duplicates: ' . implode(', ', $res['duplicates']));
+    return $res;
+  });
+};
+
+// =====================================================================
+//  CoA — samakan dengan Jurnal Kas Kecil AMS 2026 (sekali jalan; kode akun lama tidak diubah)
+// =====================================================================
+const COA_ADD_20261224 = [
+  ['1-24100', 'Intangible Assets – Website', 1, '1-20000', 'Debit', 'website'],
+  ['1-24900', 'Accum. Amortization – Website', 1, '1-20000', 'Credit', 'amortization'],
+  ['1-21500', 'Leasehold Improvements', 1, '1-20000', 'Debit', 'leasehold'],
+  ['1-22500', 'Accum. Depreciation – Leasehold Improvements', 1, '1-20000', 'Credit', 'depreciation – leasehold'],
+  ['6-12300', 'Office Pantry & Meals', 6, null, 'Debit', 'pantry'],
+  ['6-12400', 'Cleaning & Household Supplies', 6, null, 'Debit', 'cleaning'],
+  ['6-12500', 'Small Office Equipment', 6, null, 'Debit', 'small office equipment'],
+  ['6-12600', 'Building Service Charge & Security', 6, null, 'Debit', 'service charge'],
+  ['6-19100', 'Donations & Community Dues', 6, null, 'Debit', 'donation'],
+];
+const COA_NOTES_20261224 = ['1-21500' => 'Renovation & installation of the rented shophouse: interior, kitchen set, curtains, PABX, electrical installation, PLN power upgrade, glass, WPC.',
+  '6-12300' => 'Coffee, gallon water, staff meals.', '6-12500' => 'Small items below the asset threshold: cables, sockets, padlocks, kettle.', '6-12600' => 'Shophouse service charge (IPL), security dues.', '6-19100' => 'Neighbourhood (RT/RW) social dues.'];
+const COA_ASSET_POLICY = 'Fixed asset policy: an item used for more than 1 year with a price of at least IDR 300,000 per unit is recorded as a fixed asset; below that it is expensed.';
+const COA_JOURNAL_MAP = [['1-10001', '1-11100', ''], ['1-10002', '1-11200', ''], ['1-16001', '1-24100', ''], ['1-17001', '1-21100', 'printer, phone, CCTV, laptop, electronics'], ['1-17001', '1-21400', 'desk, chair, cabinet, whiteboard'],
+  ['1-17002', '1-21500', ''], ['1-17091', '1-22100', 'per asset (office equipment)'], ['1-17091', '1-22400', 'per asset (furniture)'], ['2-20001', '2-21100', ''], ['6-60001', '6-11000', ''], ['6-60002', '6-12100', ''], ['6-60003', '6-12100', ''],
+  ['6-60004', '6-18100', ''], ['6-60005', '6-12300', ''], ['6-60006', '6-12200', ''], ['6-60007', '6-12400', ''], ['6-60008', '6-12500', ''], ['6-60009', '6-14000', ''], ['6-60010', '6-12600', ''], ['6-60011', '6-16000', ''],
+  ['6-60012', '6-15000', 'notary'], ['6-60012', '6-15100', 'PKP, KADIN, permits'], ['6-60013', '6-13000', ''], ['6-60014', '6-13200', ''], ['6-60015', '6-19100', ''], ['6-60016', '8-11000', ''], ['6-60017', '6-17000', '']];
+function coa_migrate(): void {
+  static $done = false; if ($done) return; $done = true;
+  if (setting_get('coa_mig_20261224') !== null) return;
+  $out = ['added' => [], 'existing' => []];
+  tx(function () use (&$out) {
+    $sort = (int)(val('SELECT MAX(sort) FROM siakun_accounts') ?? 0);
+    foreach (COA_ADD_20261224 as [$code, $name, $cls, $parent, $nb, $kw]) {
+      $ex = one('SELECT code,name FROM siakun_accounts WHERE code=?', [$code]);
+      if (!$ex) { $sim = one('SELECT code,name FROM siakun_accounts WHERE LOWER(name)=LOWER(?) OR (LOWER(name) LIKE ? AND class=?) LIMIT 1', [$name, '%' . strtolower($kw) . '%' . ($code === '1-24900' ? 'website%' : ''), $cls]); if ($sim) $ex = $sim; }
+      if ($ex) { $out['existing'][] = $code . ' → uses ' . $ex['code'] . ' ' . $ex['name']; continue; }
+      if ($parent && !one('SELECT code FROM siakun_accounts WHERE code=?', [$parent])) $parent = null;
+      $sort += 10;
+      q('INSERT INTO siakun_accounts(code,name,class,kind,parent_code,normal_balance,is_cash_bank,active,sort,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,\'Detail\',?,?,0,1,?,?,\'system\',?,\'system\',?)',
+        [$code, $name, $cls, $parent, $nb, $sort, COA_NOTES_20261224[$code] ?? '', now6(), now6()]);
+      $out['added'][] = $code . ' ' . $name;
+    }
+    $out['total'] = (int)val('SELECT COUNT(*) FROM siakun_accounts');
+    setting_put('coa_mig_20261224', jenc($out + ['at' => now6()]));
+    setting_put('coa_journal_map', jenc(COA_JOURNAL_MAP));
+    setting_put('coa_asset_policy', COA_ASSET_POLICY);
+    q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['coa_' . rand_hex(12), now6(), 'system', 'System', 'System', 'CoA aligned with petty cash journal', 'Added: ' . implode('; ', $out['added']) . ($out['existing'] ? ' | Existing: ' . implode('; ', $out['existing']) : ''), now6()]);
+  });
+}
+$FN['siakun_coa_info'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null); coa_migrate();
+  return ['policy' => setting_get('coa_asset_policy') ?? COA_ASSET_POLICY, 'map' => jdec(setting_get('coa_journal_map') ?? 'null') ?? COA_JOURNAL_MAP, 'migration' => jdec(setting_get('coa_mig_20261224') ?? 'null')];
 };
 
 // ----- menu User (Admin/Director): buat & atur user, tanpa self-register -----
@@ -604,6 +880,7 @@ $FN['siakun_q_next_number'] = function (array $a) {
   $y = (int)substr($d, 0, 4);
   $last = val("SELECT last_no FROM siakun_doc_counters WHERE doc_type='Q' AND year=?", [$y]);
   $max = val('SELECT MAX(base_no) FROM siakun_quotations WHERE year=?', [$y]);
+  $rmax = reg_max('Q', $y); if ($rmax !== null && ($max === null || $rmax > (int)$max)) $max = $rmax;
   $sales = s($a['p_sales'] ?? '') === '' ? 'RS' : s($a['p_sales']);
   return q_number(max($last === null ? 100 : (int)$last, $max === null ? 100 : (int)$max) + 1, 0, $sales, $d);
 };
@@ -621,11 +898,13 @@ $FN['siakun_q_save'] = function (array $a) {
       q("INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES('Q',?,100)", [$y]);
       $last = (int)val("SELECT last_no FROM siakun_doc_counters WHERE doc_type='Q' AND year=? FOR UPDATE", [$y]);
       $max = val('SELECT MAX(base_no) FROM siakun_quotations WHERE year=?', [$y]);
+      $rmax = reg_max('Q', $y); if ($rmax !== null && ($max === null || $rmax > (int)$max)) $max = $rmax;
       $n = max($last, $max === null ? 100 : (int)$max) + 1;
       q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='Q' AND year=?", [$n, $y]);
       $nid = uuid4();
       q('INSERT INTO siakun_quotations(id,year,base_no,rev,sales_code,number,doc_date,customer,subject,status,grand_total,data,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?)',
         [$nid, $y, $n, $sales, q_number($n, 0, $sales, $d), $d, $to, $subj, 'Draft', $gt, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+      reg_issue('Q', $y, $n, q_number($n, 0, $sales, $d), $d, (string)$to, (string)$subj, 'quote', $nid, $u['username'], $sales);
       return row_q(one('SELECT * FROM siakun_quotations WHERE id=?', [$nid]));
     }
     $r = one('SELECT * FROM siakun_quotations WHERE id=? FOR UPDATE', [$id]);
@@ -678,6 +957,7 @@ $FN['siakun_q_delete'] = function (array $a) {
       q("UPDATE siakun_quotations SET status=? WHERE year=? AND base_no=? AND rev=? AND status='Direvisi'", [($prev === null || $prev === '') ? 'Terkirim' : $prev, $r['year'], $r['base_no'], (int)$r['rev'] - 1]);
     } else {
       q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='Q' AND year=? AND last_no=?", [(int)$r['base_no'] - 1, $r['year'], $r['base_no']]);
+      reg_void($r['id'], $r['number'], 'system');
     }
     return true;
   });
@@ -863,7 +1143,7 @@ $FN['siakun_doc_next_number'] = function (array $a) {
   $y = (int)substr($d, 0, 4);
   $last = val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?', [$t, $y]);
   $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
-  $n = max($last === null ? DOC_START[$t] : (int)$last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+  $n = max($last === null ? DOC_START[$t] : (int)$last, $max === null ? DOC_START[$t] : (int)$max, reg_max($t, $y) ?? 0) + 1;
   return doc_number($t, substr($d, 0, 4) . substr($d, 5, 2), $n, 0);
 };
 $FN['siakun_doc_save'] = function (array $a) {
@@ -916,11 +1196,13 @@ $FN['siakun_doc_save'] = function (array $a) {
       q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
       $last = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$t, $y]);
       $max = val('SELECT MAX(base_no) FROM siakun_docs WHERE doc_type=? AND year=?', [$t, $y]);
-      $n = max($last, $max === null ? DOC_START[$t] : (int)$max) + 1;
+      ensure_reg_schema();
+      $n = max($last, $max === null ? DOC_START[$t] : (int)$max, reg_max($t, $y) ?? 0) + 1;
       q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $t, $y]);
       $nid = uuid4();
       q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
         [$nid, $t, $y, $n, $ym, doc_number($t, $ym, $n, 0), $d, $party, $contact, 'Draft', $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+      reg_issue($t, $y, $n, doc_number($t, $ym, $n, 0), $d, $party, '', 'docs', $nid, $u['username']);
       audit($u, 'doc', $t . ' created', doc_number($t, $ym, $n, 0));
       return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
     }
@@ -1098,6 +1380,7 @@ $FN['siakun_ci_create'] = function (array $a) {
     $nid = uuid4(); $num = doc_number('CI', $do['ym'], (int)$do['base_no'], 0);
     q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,NULL,?,NULL,?,?,?,NULL,?,NULL,?,?,?,?)',
       [$nid, 'CI', $do['year'], $do['base_no'], $do['ym'], $num, $doc['consignee']['company'], 'Draft', 'IDR', ci_total($doc), jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+    if (!one("SELECT id FROM siakun_doc_register WHERE uniq_key=?", [reg_key('CI', (int)$do['year'], (int)$do['base_no'])])) reg_issue('CI', (int)$do['year'], (int)$do['base_no'], $num, null, $doc['consignee']['company'], 'Commercial Invoice for ' . $do['number'], 'docs', $nid, $u['username']);
     audit($u, 'doc', 'CI created', $num . ' from ' . $do['number']);
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
   });
@@ -1113,6 +1396,7 @@ $FN['siakun_doc_delete'] = function (array $a) {
       q("UPDATE siakun_docs SET status='Signed' WHERE doc_type=? AND year=? AND base_no=? AND rev=? AND status='Revised'", [$r['doc_type'], $r['year'], $r['base_no'], (int)$r['rev'] - 1]);
     } else {
       q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]);
+      reg_void($r['id'], $r['number'], $u['username']);
     }
     audit($u, 'doc', $r['doc_type'] . ' draft deleted', $r['number']);
     return true;
