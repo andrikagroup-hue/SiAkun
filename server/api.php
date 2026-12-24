@@ -77,18 +77,32 @@ function row_c(array $r): array { return ['id' => $r['id'], 'name' => $r['name']
 function row_a(array $r): array { return ['code' => $r['code'], 'name' => $r['name'], 'class' => (int)$r['class'], 'kind' => $r['kind'], 'parent_code' => $r['parent_code'], 'normal_balance' => $r['normal_balance'], 'is_cash_bank' => (bool)$r['is_cash_bank'], 'active' => (bool)$r['active'], 'sort' => (int)$r['sort'], 'notes' => $r['notes'], 'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])]; }
 function row_s(array $r): array { return ['code' => $r['code'], 'name' => $r['name'], 'title' => $r['title'], 'phone' => $r['phone'], 'signature' => $r['signature'], 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])]; }
 
+// Pemeriksaan struktur tabel & migrasi umum cukup sekali per versi. Kalau menambah tabel/kolom/migrasi di sini, naikkan SCHEMA_V.
+const SCHEMA_V = '20261225a';
+function schema_ready(): bool { static $ok = null; if ($ok !== true) $ok = setting_get('schema_ready') === SCHEMA_V; return $ok; }
+function ensure_indexes(): void {
+  try {
+  if (!one("SHOW INDEX FROM siakun_docs WHERE Key_name='d_type_date'")) q('ALTER TABLE siakun_docs ADD KEY d_type_date(doc_type,doc_date)');
+  if (!one("SHOW INDEX FROM siakun_docs WHERE Key_name='d_number'")) q('ALTER TABLE siakun_docs ADD KEY d_number(number)');
+  } catch (Throwable $e) {} // dua permintaan bersamaan: yang kedua cukup lewat
+}
 // ---------- sesi & peran (siakun_require_session) ----------
 function require_session($token, ?array $roles = null): array {
   $token = $token === null ? null : (string)$token;
   if ($token === null || strlen($token) < 32) throw new ApiError('Invalid session', 401);
-  q('DELETE FROM siakun_sessions WHERE expires_at<=?', [now6()]);
   $h = hash('sha256', $token);
-  ensure_user_schema();
-  $u = one('SELECT au.* FROM siakun_sessions s JOIN siakun_app_users au ON au.username=s.username WHERE s.token_hash=? AND s.expires_at>? AND au.is_active=1', [$h, now6()]);
+  $ready = schema_ready();
+  if (!$ready) ensure_user_schema();
+  $u = one('SELECT au.*, s.last_seen_at AS _seen FROM siakun_sessions s JOIN siakun_app_users au ON au.username=s.username WHERE s.token_hash=? AND s.expires_at>? AND au.is_active=1', [$h, now6()]);
   if (!$u) throw new ApiError('Session expired', 401);
-  if (!db()->inTransaction()) { ensure_cb_schema(); ensure_reg_schema(); coa_migrate(); coa_migrate_cash(); }
+  $seen = $u['_seen']; unset($u['_seen']);
+  if (!$ready && !db()->inTransaction()) { ensure_cb_schema(); ensure_reg_schema(); coa_migrate(); coa_migrate_cash(); ensure_indexes(); setting_put('schema_ready', SCHEMA_V); }
   if ($roles !== null && !in_array($u['role'], $roles, true)) throw new ApiError('Access denied', 403);
-  q('UPDATE siakun_sessions SET last_seen_at=?, expires_at=GREATEST(expires_at, ?) WHERE token_hash=?', [now6(), plus('+12 hours'), $h]);
+  // perpanjang sesi paling sering 1x per menit (dulu 2 penulisan database di setiap permintaan, saling menunggu)
+  if ($seen === null || $seen < plus('-60 seconds')) {
+    q('UPDATE siakun_sessions SET last_seen_at=?, expires_at=GREATEST(expires_at, ?) WHERE token_hash=?', [now6(), plus('+12 hours'), $h]);
+    q('DELETE FROM siakun_sessions WHERE expires_at<=?', [now6()]);
+  }
   return $u;
 }
 function audit(array $u, string $prefix, string $action, string $detail): void {
@@ -123,6 +137,14 @@ function contact_usage(string $id, string $name): ?string {
   $rows = q("SELECT DISTINCT number FROM siakun_quotations WHERE JSON_UNQUOTE(JSON_EXTRACT(data,'$.contact_id'))=? OR LOWER(TRIM(customer))=LOWER(TRIM(?)) ORDER BY number", [$id, $name])->fetchAll(PDO::FETCH_COLUMN);
   try { $rows = array_merge($rows, q("SELECT DISTINCT number FROM siakun_docs WHERE contact_id=? ORDER BY number", [$id])->fetchAll(PDO::FETCH_COLUMN)); } catch (Throwable $e) {}
   return $rows ? implode(', ', $rows) : null;
+}
+
+// Sama dengan contact_usage(), tetapi untuk semua kontak sekaligus (dulu 2 query per kontak yang membaca seluruh isi quotation)
+function contact_usage_all(): array {
+  $o = ['q_id' => [], 'q_name' => [], 'doc' => []];
+  foreach (q("SELECT number, customer, JSON_UNQUOTE(JSON_EXTRACT(data,'$.contact_id')) cid FROM siakun_quotations")->fetchAll() as $r) { if ($r['cid'] !== null) $o['q_id'][$r['cid']][$r['number']] = 1; $o['q_name'][ulower(trim((string)$r['customer'], ' '))][$r['number']] = 1; }
+  try { foreach (q('SELECT DISTINCT contact_id, number FROM siakun_docs WHERE contact_id IS NOT NULL ORDER BY number')->fetchAll() as $r) $o['doc'][$r['contact_id']][$r['number']] = 1; } catch (Throwable $e) {}
+  return $o;
 }
 
 // =====================================================================
@@ -268,25 +290,29 @@ function fx_latest(?string $cur = null): array {
 }
 // Dipanggil tiap kali aplikasi meminta kurs: kalau sudah lewat 10:00 WIB dan kurs hari ini belum ada, ambil (maks. 1x per 30 menit).
 // Cron server (php api.php fx_fetch) juga bisa memanggil fx_fetch langsung.
-function fx_maybe_fetch(): void {
+function fx_due(): bool {
   $now = wib_now(); $today = $now->format('Y-m-d');
-  if ((int)$now->format('G') < 10) return;
+  if ((int)$now->format('G') < 10) return false;
   $last = val('SELECT MAX(rate_date) FROM siakun_fx_daily WHERE currency=?', ['EUR']);
-  if ($last !== null && $last >= $today) return;
+  if ($last !== null && $last >= $today) return false;
   $att = setting_get('fx_last_attempt');
-  if ($att !== null && $att !== '' && strtotime($att) > time() - 1800) return;
+  return !($att !== null && $att !== '' && strtotime($att) > time() - 1800);
+}
+function fx_maybe_fetch(): void {
+  if (!fx_due()) return;
   try { fx_fetch(); } catch (Throwable $e) { setting_put('fx_last_error', 'Rate fetch failed'); }
 }
-$FN['siakun_fx_today'] = function (array $a) {
-  require_session($a['p_session_token'] ?? null); ensure_cb_schema();
-  fx_maybe_fetch();
+// Kurs yang tersimpan langsung dikirim; kalau perlu ambil baru dari BI ('due'), browser memanggil siakun_fx_refresh di belakang layar.
+$FN['siakun_fx_today'] = function (array $a) { require_session($a['p_session_token'] ?? null); return fx_today_out(); };
+$FN['siakun_fx_refresh'] = function (array $a) { require_session($a['p_session_token'] ?? null); ensure_cb_schema(); fx_maybe_fetch(); return fx_today_out(); };
+function fx_today_out(): array {
   $rates = fx_latest(); $err = setting_get('fx_last_error') ?? '';
   $now = wib_now(); $today = $now->format('Y-m-d'); $wd = (int)$now->format('N') <= 5;
   $warn = '';
   if (!$rates) $warn = 'No Bank Indonesia rate yet' . ($err !== '' ? ' (' . $err . ')' : '');
   elseif ($err !== '' && $wd && (int)$now->format('G') >= 10 && ($rates['EUR']['date'] ?? '') < $today) $warn = 'Today\'s BI rate could not be fetched — using the last rate (' . ($rates['EUR']['date'] ?? '') . ')';
-  return ['today' => $today, 'rates' => $rates, 'warning' => $warn];
-};
+  return ['today' => $today, 'rates' => $rates, 'warning' => $warn, 'due' => fx_due()];
+}
 
 // ---------- helper dokumen Cash & Bank ----------
 function doc_alloc(string $t, string $d): array {
@@ -1247,12 +1273,12 @@ function reg_live(array $r): array {
   if ($r['source'] !== 'siakun' || !$r['ref_id']) return $r;
   if ($r['ref_table'] === 'quote') {
     $base = one('SELECT year,base_no FROM siakun_quotations WHERE id=?', [$r['ref_id']]); if (!$base) return $r;
-    $d = one('SELECT * FROM siakun_quotations WHERE year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['year'], $base['base_no']]);
+    $d = one('SELECT number,status,customer FROM siakun_quotations WHERE year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['year'], $base['base_no']]);
     $st = $d['status']; $r['status'] = in_array($st, ['Draft'], true) ? 'Draft' : (in_array($st, ['Menang', 'Won'], true) ? 'Disetujui' : (in_array($st, ['Batal', 'Cancelled'], true) ? 'Batal' : (in_array($st, ['Kalah', 'Lost'], true) ? 'Selesai' : 'Terkirim')));
     $r['live_no'] = $d['number']; $r['live_status'] = $st; if ($r['party'] === '') $r['party'] = $d['customer'];
   } else {
     $base = one('SELECT doc_type,year,base_no FROM siakun_docs WHERE id=?', [$r['ref_id']]); if (!$base) return $r;
-    $d = one('SELECT * FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['doc_type'], $base['year'], $base['base_no']]);
+    $d = one('SELECT number,status FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=? ORDER BY rev DESC LIMIT 1', [$base['doc_type'], $base['year'], $base['base_no']]);
     $st = $d['status']; $r['status'] = $st === 'Draft' ? 'Draft' : (in_array($st, ['Cancelled', 'Reversed', 'Void'], true) ? 'Batal' : (in_array($st, ['Returned'], true) ? 'Terkirim' : 'Selesai'));
     $r['live_no'] = $d['number']; $r['live_status'] = $st;
   }
@@ -1653,7 +1679,12 @@ $FN['siakun_contact_list'] = function (array $a) {
   require_session($a['p_session_token'] ?? null);
   $rows = q('SELECT * FROM siakun_contacts ORDER BY LOWER(name)')->fetchAll();
   usort($rows, fn($x, $y) => name_cmp($x['name'], $y['name']));
-  return array_map(fn($r) => row_c($r) + ['used_in' => contact_usage($r['id'], $r['name'])], $rows);
+  $use = contact_usage_all(); $low = fn($x) => ulower(trim((string)$x, ' '));
+  return array_map(function ($r) use ($use, $low) {
+    $q = array_keys(($use['q_id'][$r['id']] ?? []) + ($use['q_name'][$low($r['name'])] ?? [])); sort($q, SORT_STRING);
+    $n = array_merge($q, array_keys($use['doc'][$r['id']] ?? []));
+    return row_c($r) + ['used_in' => $n ? implode(', ', $n) : null];
+  }, $rows);
 };
 $FN['siakun_contact_save'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
@@ -2146,6 +2177,23 @@ function menu_gate(string $fn, array $a): void {
   if ($id !== null && $id !== '') { $t = val('SELECT doc_type FROM siakun_docs WHERE id=?', [$id]); if ($t) { $cbBlock((string)$t); need_menu($u, doc_menu((string)$t)); } }
 }
 
+// Kirim jawaban. p_etag: isi sama dengan yang sudah dipegang browser → cukup {"__same":1}. p_pack: gambar yang sama persis (TTD/stempel) dikirim sekali.
+function send_json(string $j, array $a): void {
+  if (array_key_exists('p_etag', $a)) {
+    $e = md5($j); header('X-Etag: ' . $e);
+    if ($e === (string)$a['p_etag']) $j = '{"__same":1}';
+    elseif (!empty($a['p_pack'])) {
+      $img = []; $key = '@@' . rand_hex(8) . ':';
+      $p = preg_replace_callback('~"(data:image/[a-z+.-]++;base64,[A-Za-z0-9+/=]{1500,}+)"~', function ($m) use (&$img, $key) { $img[$m[1]] ??= count($img); return '"' . $key . $img[$m[1]] . '"'; }, $j);
+      if ($p !== null && $img) $j = '{"__pack":' . jenc(array_keys($img)) . ',"k":' . jenc($key) . ',"d":' . $p . '}';
+    }
+  }
+  if (strlen($j) > 1000 && function_exists('gzencode') && !ini_get('zlib.output_compression') && str_contains((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip')) {
+    $z = gzencode($j, 5); if ($z !== false) { header('Content-Encoding: gzip'); header('Vary: Accept-Encoding'); header('Content-Length: ' . strlen($z)); $j = $z; }
+  }
+  echo $j;
+}
+
 // Cron server: php api.php fx_fetch  (ambil kurs BI harian)
 if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'fx_fetch') { echo jenc(fx_fetch()), "\n"; exit(0); }
 if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
@@ -2161,7 +2209,7 @@ if (PHP_SAPI !== 'cli' || getenv('SIAKUN_API_RUN')) {
     menu_gate($fn, $args);
     $out = $FN[$fn]($args);
     header('X-App-Ms: ' . round((microtime(true) - $_SERVER['REQUEST_TIME_FLOAT']) * 1000)); //PERF
-    echo jenc($out);
+    send_json(jenc($out), $args);
   } catch (ApiError $e) {
     http_response_code($e->http);
     echo jenc(['message' => $e->getMessage()]);

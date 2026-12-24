@@ -695,14 +695,50 @@ const ERR_EN=[
   [/^Kontak ini tidak bisa dihapus karena dipakai di quotation: (.+)$/,(m,a)=>`This contact cannot be deleted because it is used in quotation: ${a}`],
 ];
 function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))return m.replace(re,to);}return m;}
+// ---------- simpanan sementara di memori ----------
+// Daftar yang dibaca berulang disimpan (hanya di memori tab ini). Setiap pembacaan tetap bertanya ke server; kalau isinya sama persis, server cukup menjawab "sama".
+// gen naik setiap ada penyimpanan: daftar lama dianggap usang dan halaman menunggu data baru seperti biasa.
+const RC={m:new Map(),fl:new Map(),gen:0,
+  read:new Set(['doc_list','contact_list','account_list','coa_info','reg_list','item_list','q_list','pc_std_list','signer_list','setting_get','fx_today','pc_settings'].map(x=>'siakun_'+x)),
+  neutral:new Set(['validate_session','google_config','login','google_login','file_get','doc_get','doc_next_number','q_next_number','fx_refresh','user_list','signatories'].map(x=>'siakun_'+x)),
+  key:(fn,b)=>fn+Object.entries(b||{}).filter(([k,v])=>k!=='p_session_token'&&v!=null).map(x=>x.join('=')).sort().join('&'),
+  fresh:(...f)=>f.every(x=>RC.m.get(RC.key('siakun_'+x))?.gen===RC.gen),
+  sig:(...f)=>f.map(x=>RC.m.get(RC.key('siakun_'+x))?.etag).join(),
+  unpack(raw){const o=JSON.parse(raw);if(!o||!o.__pack)return o;const k=o.k,w=x=>{if(typeof x==='string')return x.startsWith(k)?o.__pack[+x.slice(k.length)]:x;if(x&&typeof x==='object')for(const i in x)x[i]=w(x[i]);return x;};return w(o.d);}};
 async function rpc(fn,body,opt={}){
+  // hanya pembacaan murni (pc_settings dengan isian = penyimpanan)
+  if(RC.read.has(fn)&&!Object.keys(body||{}).some(k=>!['p_session_token','p_key','p_type'].includes(k))){
+    const k=RC.key(fn,body);if(RC.fl.has(k))return RC.unpack(await RC.fl.get(k));
+    const c=RC.m.get(k),gen=RC.gen;
+    const pr=(async()=>{const r=await rpcRaw(fn,{...body,p_etag:c?.etag||'',p_pack:1},{...opt,raw:1});const raw=r.raw==='{"__same":1}'?c.raw:r.raw;if(r.etag)RC.m.set(k,{etag:r.etag,raw,gen});return raw;})();
+    RC.fl.set(k,pr);try{return RC.unpack(await pr);}finally{if(RC.fl.get(k)===pr)RC.fl.delete(k);}
+  }
+  if(RC.neutral.has(fn))return rpcRaw(fn,body,opt);
+  RC.gen++;RC.fl.clear();try{return await rpcRaw(fn,body,opt);}finally{RC.gen++;RC.fl.clear();}
+}
+// Tampilkan daftar yang sudah ada di layar seketika, lalu cocokkan dengan server dan gambar ulang hanya kalau ada yang berubah.
+let NAVN=0;
+const busyUI=()=>!!document.querySelector('.modal')||!!Q?.editing||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
+async function navList({page,need,have,load,draw,wait,err}){
+  const n=++NAVN,c=$('#content'),here=()=>n===NAVN&&[].concat(page).includes(PAGE);
+  if(have()&&RC.fresh(...need)){
+    draw();const s=RC.sig(...need);
+    try{await load();}catch(e){if(here())toast('Could not refresh: '+e.message,1);return;}
+    if(here()&&RC.sig(...need)!==s&&!busyUI())draw();return;
+  }
+  c.innerHTML=`<div class="loading">${wait||'Loading…'}</div>`;
+  try{await load();}catch(e){if(here())c.innerHTML=`<div class="card err">${err||'Failed to load data'}: ${esc(e.message)}</div>`;return;}
+  if(here())draw();
+}
+async function rpcRaw(fn,body,opt={}){
   // Server SiAkun sendiri (hosting AMS): POST api.php {fn,args} — nama fungsi & argumen sama seperti dulu
   const _t0=performance.now();/*PERF*/
   const ctrl=new AbortController();const tm=setTimeout(()=>ctrl.abort(),opt.timeout||15000);
   try{
     const res=await fetch(API_URL,{method:'POST',signal:ctrl.signal,credentials:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({fn,args:body||{}})});
-    const raw=await res.text();if(window.PF)PF.log.push([fn.replace('siakun_',''),Math.round(_t0),Math.round(performance.now()-_t0),+res.headers.get('X-App-Ms')||0,Math.round(raw.length/1024)]);/*PERF*/let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
+    const raw=await res.text();if(window.PF)PF.log.push([fn.replace('siakun_',''),Math.round(_t0),Math.round(performance.now()-_t0),+res.headers.get('X-App-Ms')||0,Math.round((+res.headers.get('Content-Length')||raw.length)/1024)]);/*PERF*/let data=null;try{data=raw?JSON.parse(raw):null;}catch(e){data=raw;}
+    if(opt.raw&&res.ok)return{raw,etag:res.headers.get('X-Etag')};
     if(!res.ok){
       const msg=trErr((data&&data.message)||raw||('HTTP '+res.status));
       if(!opt.noSession&&/session expired|invalid session/i.test(msg)){Draft.save();if(Q?.editing)Q.editing.dirty=false;clearSession();alert('Your session has expired. Please log in again.\n\nYour unsaved work is kept in this browser. After logging in, click "Continue".');location.reload();}
@@ -713,21 +749,22 @@ async function rpc(fn,body,opt={}){
   finally{clearTimeout(tm);}
 }
 const api={
-  list:()=>rpc('siakun_q_list',{p_session_token:token()}),
+  list:o=>rpc('siakun_q_list',{p_session_token:token()},o),
   save:(id,doc)=>rpc('siakun_q_save',{p_session_token:token(),p_id:id||null,p_doc:doc}),
   status:(id,s)=>rpc('siakun_q_set_status',{p_session_token:token(),p_id:id,p_status:s}),
   revise:id=>rpc('siakun_q_revise',{p_session_token:token(),p_id:id}),
   del:id=>rpc('siakun_q_delete',{p_session_token:token(),p_id:id}),
   next:(sales,date)=>rpc('siakun_q_next_number',{p_session_token:token(),p_sales:sales,p_date:date}),
-  signers:()=>rpc('siakun_signer_list',{p_session_token:token()}),
+  signers:o=>rpc('siakun_signer_list',{p_session_token:token()},o),
   saveSigner:(s,sig)=>rpc('siakun_signer_save',{p_session_token:token(),p_code:s.code,p_name:s.name||'',p_title:s.title||'',p_phone:s.phone||'',p_signature:sig===undefined?null:sig}),
 };
 // Daftar penanda tangan (kode sales). Kode baru yang pernah dipakai otomatis tersimpan & muncul di pilihan.
 let SIGNERS=SALES.map(s=>({...s}));
 let STAMP='';
-async function loadStamp(){try{STAMP=await solidInk(await rpc('siakun_setting_get',{p_session_token:token(),p_key:'company_stamp'})||'');}catch(e){console.warn('stamp',e);}}
+let SIGREADY=null; // TTD + stempel hanya dipakai di editor quotation
+async function loadStamp(first){try{STAMP=await solidInk(await rpc('siakun_setting_get',{p_session_token:token(),p_key:'company_stamp'},{noSession:!!first})||'');}catch(e){console.warn('stamp',e);}}
 const canAdmin=()=>['Admin','Director'].includes(USER?.role);
-async function loadSigners(){try{const r=await api.signers();if(Array.isArray(r)&&r.length)SIGNERS=r;}catch(e){console.warn('signers',e);}}
+async function loadSigners(first){try{const r=await api.signers({noSession:!!first});if(Array.isArray(r)&&r.length)SIGNERS=r;}catch(e){console.warn('signers',e);}}
 const signerOf=code=>SIGNERS.find(s=>s.code===String(code||'').toUpperCase());
 
 // ---------- Login ----------
@@ -884,7 +921,7 @@ P.isVoid=r=>r.status==='Void'||r.status==='Reversed';
 P.badge=r=>P.isVoid(r)?'<span class="badge" style="background:#F7E9E9!important;color:#A32D2D!important">VOID</span>':`<span class="badge cbst-${r.status}">${esc(r.status)}</span>`;
 P.tags=r=>(r.data?.imported?' <span class="badge" title="Imported from the petty cash journal (Excel)">Imported</span>':'')+(r.data?.dup_legacy?' <span class="badge" style="background:#FBF1E6!important;color:#8A5A12!important" title="The same Ref. No is used on another date in the old records">Duplicate (legacy)</span>':'');
 P.pettyAccts=()=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&!P.isCash(a.code));
-P.load=async function(){await C.load();P.set=await papi.settings();P.std=await papi.stdList();if(!P.ym)P.ym=today().slice(0,7);};
+P.load=async function(){await Promise.all([C.load(),papi.settings().then(x=>P.set=x),papi.stdList().then(x=>P.std=x)]);if(!P.ym)P.ym=today().slice(0,7);};
 P.months=()=>{const s=new Set(P.all().map(r=>String(r.doc_date).slice(0,7)));s.add(today().slice(0,7));return[...s].sort().reverse();};
 // Saldo awal bulan = saldo awal Admin + mutasi Posted sejak tanggal saldo awal sampai sebelum bulan ini
 P.opening=function(ym,ac='all'){const o=P.set?.opening;if(!o)return{amount:0,date:null,missing:true};const start=ym+'-01';
@@ -953,7 +990,13 @@ P.impRun=async function(){const b=$('#pi-ok');b.disabled=true;b.textContent='Imp
   try{const res=await rpc('siakun_pc_import',{p_session_token:token(),p_vouchers:P.imp.vouchers});await D.load();P.set=await papi.settings();$('#pi-p').innerHTML=P.impSummary(P.imp,res);b.textContent='Done';toast('Imported '+res.vouchers+' vouchers');if(PAGE==='kas')C.render();}
   catch(e){toast(e.message,1);$('#pi-p').insertAdjacentHTML('afterbegin',`<div style="color:#b91c1c;margin-bottom:6px"><b>${esc(e.message)}</b></div>`);b.textContent='Import';b.disabled=false;}};
 // ---------- form ----------
-P.form=async function(id,dir){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};if(d.dir==='tr')return P.tform(id);
+// Voucher baru: form langsung terbuka dari data yang sudah ada, daftar transaksi disegarkan di belakang. Edit: tetap menunggu data terbaru.
+P.ready=async function(id){if(!id&&D.rows&&A.rows&&K.rows&&P.std&&RC.fresh('doc_list','pc_std_list')){papi.stdList().then(x=>P.std=x).catch(()=>{});return;}
+  await Promise.all([C.load(),papi.stdList().then(x=>P.std=x)]);};
+// Setelah simpan/post/void: pakai baris yang dikembalikan server, daftar lengkap disegarkan di belakang
+P.saved=function(r){const i=(D.rows||[]).findIndex(x=>x.id===r.id);if(i>=0)D.rows[i]=r;else(D.rows=D.rows||[]).unshift(r);
+  D.load().then(()=>{if(PAGE==='kas'&&!Q.editing&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''))C.render();}).catch(e=>toast('Could not refresh: '+e.message,1));};
+P.form=async function(id,dir){try{await P.ready(id);}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};if(d.dir==='tr')return P.tform(id);
   P.pf={id:r?.id||'',dir:r?d.dir:dir,cash_account:d.cash_account||'1-11100',date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
   K.modal((r?'Edit ':'New ')+(P.pf.dir==='in'?'Cash In':'Cash Out')+(r?' · '+esc(r.number):''),`<div id="pf-b"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="P.save()">Save as Draft</button>`);P.draw();};
@@ -983,9 +1026,9 @@ P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts
   <div class="hint">Journal when posted: ${f.dir==='in'?`Debit ${esc(cn)}, Credit the account of each line`:`Debit the account of each line, Credit ${esc(cn)}`}.</div>`;};
 P.save=async function(){const f=P.pf,b=$('#pf-ok');b.disabled=true;
   try{const r=await papi.save({id:f.id,dir:f.dir,cash_account:f.cash_account,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
-    K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+    P.saved(r);K.close();toast('Saved as Draft: '+r.number);C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 // ---------- Cash Transfer antar akun kas ----------
-P.tform=async function(id){try{await C.load();P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
+P.tform=async function(id){try{await P.ready(id);}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
   P.tf={id:r?.id||'',date:d.date||today(),from:d.from_account||'1-11100',to:d.to_account||'1-11400',amount:d.lines?.[0]?.amount??'',note:d.lines?.[0]?.note||''};
   K.modal((r?'Edit ':'New ')+'Cash Transfer'+(r?' · '+esc(r.number):''),'<div id="tf-b"></div>',`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="tf-ok" onclick="P.tsave()">Save as Draft</button>`);P.tdraw();};
 P.tdraw=function(){const f=P.tf,el=$('#tf-b');if(!el)return;const n=c=>P.cashName(c)+' ('+c+')',std=(P.std||[]).find(x=>x.dir==='tr'&&x.account===f.to)?.name||'Cash Transfer';
@@ -998,7 +1041,7 @@ P.tdraw=function(){const f=P.tf,el=$('#tf-b');if(!el)return;const n=c=>P.cashNam
   <div class="hint">Transaction: ${esc(std)}. Not an expense. Journal when posted: Debit ${esc(n(f.to))}, Credit ${esc(n(f.from))}.</div>`;};
 P.tsave=async function(){const f=P.tf,b=$('#tf-ok');b.disabled=true;
   try{const r=await papi.save({id:f.id,dir:'tr',date:f.date,from_account:f.from,to_account:f.to,amount:String(f.amount).replace(/,/g,''),note:f.note});
-    K.close();toast('Saved as Draft: '+r.number);await D.load();C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
+    P.saved(r);K.close();toast('Saved as Draft: '+r.number);C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 // ---------- Standard Transactions (nama baku) ----------
 P.dirName=d=>d==='tr'?'Cash Transfer':d==='in'?'Cash In':d==='out'?'Cash Out':'Both';
 P.stdDlg=async function(){try{P.std=await papi.stdList();}catch(e){return toast(e.message,1);}const adm=isAdmDir(),an=c=>(A.rows||[]).find(a=>a.code===c)?.name||'';
@@ -1035,9 +1078,9 @@ P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdm
     `${r.status==='Draft'&&(adm||r.created_by===USER?.username)?`<button class="btn btn-danger" onclick="P.del('${id}')">Delete draft</button>`:''}${adm&&r.status==='Posted'?`<button class="btn btn-danger" onclick="P.cancel('${id}')">Void</button>`:''}<div style="flex:1"></div>
      <button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();P.form('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="P.post('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();P.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
 P.post=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})? After posting it can no longer be edited, only voided.`))return;
-  try{await papi.post(id);K.close();toast('Posted');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
+  try{P.saved(await papi.post(id));K.close();toast('Posted');if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
 P.cancel=async function(id){const r=D.byId(id);if(r.status!=='Posted')return;const reason=prompt(`Void ${r.number}? It stays in the list marked VOID and is no longer counted. A reversal journal is made today; the original journal is kept and the number is never reused.\n\nReason (required):`);if(!reason||!reason.trim())return;
-  try{await papi.voidv(id,reason.trim());K.close();toast('Voided');await D.load();if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
+  try{P.saved(await papi.voidv(id,reason.trim()));K.close();toast('Voided');if(PAGE==='kas')C.render();P.view(id);}catch(e){toast(e.message,1);}};
 P.del=async function(id){const r=D.byId(id);if(!confirm(`Delete draft ${r.number}? It is removed completely. The number ${r.number} will not be used again.`))return;
   try{await papi.del(id);K.close();toast('Draft deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
@@ -1151,9 +1194,7 @@ R.cp=t=>`<button class="btn btn-sm" title="Copy" onclick="event.stopPropagation(
 R.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Document Register';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
-  try{R.d=await rapi.list();}catch(e){c.innerHTML=`<div class="card err">Failed to load the register: ${esc(e.message)}</div>`;return;}
-  R.render();
+  await navList({page:'register',need:['reg_list'],have:()=>!!R.d,err:'Failed to load the register',load:async()=>{R.d=await rapi.list();},draw:()=>R.render()});
 };
 R.render=function(){
   const c=$('#content');if(PAGE!=='register'||!c||!R.d)return;const d=R.d,adm=isAdmDir();
@@ -1239,7 +1280,11 @@ R.doImport=async function(){const b=$('#ri-ok');b.disabled=true;try{const r=awai
 //  CASH & BANK — PRF (tanda terima berkas tagihan supplier) & BPV (bukti uang keluar dari bank), gaya FINA
 // =====================================================================
 const FX={rates:{},today:'',warning:'',loaded:false};
-FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.rates=r.rates||{};FX.today=r.today||'';FX.warning=r.warning||'';FX.loaded=true;}catch(e){FX.warning='Exchange rates could not be loaded';}};
+FX.apply=r=>{FX.rates=r.rates||{};FX.today=r.today||'';FX.warning=r.warning||'';FX.loaded=true;};
+FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.apply(r);if(r.due)FX.refresh();}catch(e){FX.warning='Exchange rates could not be loaded';}};
+// ambil kurs baru dari BI tanpa menahan halaman (situs BI kadang lambat); digambar ulang hanya kalau angkanya berubah
+FX.refresh=async function(){if(FX.busy)return;FX.busy=true;const s=()=>JSON.stringify([FX.rates,FX.warning]),b=s();
+  try{FX.apply(await rpc('siakun_fx_refresh',{p_session_token:token()},{timeout:40000}));if(s()!==b&&!busyUI()){if(PAGE==='kas')C.render();else if(PAGE==='pr'||PAGE==='po')D.render();}}catch(e){}finally{FX.busy=false;}};
 FX.warnHtml=()=>FX.warning?`<div class="hint" style="color:#b45309;margin:-4px 0 8px"><i data-g3="warn" data-s="14"></i> ${esc(FX.warning)}</div>`:'';
 const cbapi={
   prfSave:p=>rpc('siakun_prf_save',{p_session_token:token(),p_prf:p}),
@@ -1275,9 +1320,7 @@ C.load=async function(){await Promise.all([D.load(),K.ensure(),A.rows?null:aapi.
 C.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Cash & Bank';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
-  try{await C.load();P.set=await papi.settings();}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
-  C.render();
+  await navList({page:'kas',need:['doc_list','pc_settings'],have:()=>!!(D.rows&&P.set&&A.rows&&K.rows),load:()=>{papi.stdList().then(x=>P.std=x).catch(()=>{});return Promise.all([C.load(),papi.settings().then(x=>P.set=x)]);},draw:()=>C.render()});
 };
 C.render=function(){
   const c=$('#content');if(PAGE!=='kas'||!c)return;
@@ -1496,13 +1539,13 @@ function showPrivacy(){
   <p style="margin-top:30px"><a href="/">← Back to SiAkun</a></p></div>`;
 }
 /*PERF-START*/
-if(/^\?perf\b/.test(location.search)){window.PF={log:[]};PF.idle=async()=>{const c=$('#content');for(;;){await new Promise(r=>requestAnimationFrame(r));if(c.children.length&&!c.querySelector('.loading')&&!$('#app').classList.contains('hidden'))return performance.now();}};
+if(/^\?perf\b/.test(location.search)){window.PF={log:[]};PF.idle=async()=>{const c=$('#content');for(let f=1;;f=0){if(!f)await new Promise(r=>{const o=new MutationObserver(()=>{o.disconnect();r();});o.observe(c,{childList:true});});if(c.children.length&&!c.querySelector('.loading')&&!$('#app').classList.contains('hidden'))return performance.now();}};
 PF.run=async()=>{const out=[],mark=()=>PF.log.length,seg=(n,ms,i)=>{const L=PF.log.slice(i);out.push(`## ${n}: ${(ms/1000).toFixed(2)} s | req ${L.length} | ${L.reduce((s,x)=>s+x[4],0)} KB`);L.forEach(x=>out.push(`   ${x[0]} start+${x[1]} total ${x[2]} server ${x[3]} ms ${x[4]} KB`));};
  const nav=performance.getEntriesByType('navigation')[0];const t=await PF.idle();seg('open',t,0);out.push(`   html ttfb ${Math.round(nav.responseStart)} done ${Math.round(nav.responseEnd)} transfer ${Math.round(nav.transferSize/1024)} KB of ${Math.round(nav.decodedBodySize/1024)}; dcl ${Math.round(nav.domContentLoadedEventEnd)}`);
  performance.getEntriesByType('resource').filter(e=>!/api\.php/.test(e.name)).forEach(e=>out.push(`   res ${e.name.slice(-40)} ${Math.round(e.startTime)}+${Math.round(e.duration)} ${Math.round(e.transferSize/1024)} KB`));
  const go2=async(n,f)=>{const i=mark(),t0=performance.now();f();$('#content').firstElementChild||0;await new Promise(r=>setTimeout(r,0));const e=await PF.idle();seg(n,e-t0,i);await new Promise(r=>setTimeout(r,400));};
  for(const k of['1st','2nd'])for(const[n,f]of[['Petty Cash',()=>{C.tab='pc';go('kas');}],['Purchase Order',()=>go('po')],['Document Register',()=>go('register')],['Chart of Accounts',()=>go('coa')],['Quotation',()=>go('quotation')]])await go2(n+' '+k,f);
- C.tab='pc';go('kas');await PF.idle();if(!P.std)P.std=await papi.stdList();const s=P.std.find(x=>x.name==='Parking');for(const k of[1,2]){const i=mark(),t0=performance.now();await rpc('siakun_perf_save',{p_session_token:token(),p_pc:{dir:'out',date:'2026-12-24',party:'Speed test',lines:[{std_id:s.id,account:s.account,amount:'1000'}]}});await (P.afterSave?P.afterSave():D.load());C.render();seg('Save Draft '+k,performance.now()-t0,i);}
+ C.tab='pc';go('kas');await PF.idle();if(!P.std)P.std=await papi.stdList();const s=P.std.find(x=>x.name==='Parking');for(const k of[1,2]){const i=mark(),t0=performance.now();await rpc('siakun_perf_save',{p_session_token:token(),p_pc:{dir:'out',date:'2026-12-24',party:'Speed test',lines:[{std_id:s.id,account:s.account,amount:'1000'}]}});if(P.saved)P.saved({...D.of('PCV')[0]});else await D.load();C.render();seg('Save Draft '+k,performance.now()-t0,i);}
  out.push('DB '+JSON.stringify(await rpc('siakun_perf_db',{p_session_token:token()})));
  const h=PF.hash?await PF.hash():'';out.push('CHECK '+P.months().map(m=>m+':'+['1-11100','1-11400','all'].map(c=>P.sum(m,c).close).join('/')).join(' '));
  const p=document.createElement('pre');p.style.cssText='font-size:11px;white-space:pre-wrap';p.textContent='PERF DONE\n'+out.join('\n');$('#content').innerHTML='';$('#content').append(p);};
@@ -1512,13 +1555,14 @@ async function boot(){
   G3.init();
   if(/^\?privacy\b/.test(location.search)){showPrivacy();return;}
   if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
+  const early=[loadSigners(1),loadStamp(1),api.list({noSession:true}).catch(()=>{})]; // dikirim bersamaan dengan cek sesi, tidak antre
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
   catch(e){clearSession();$('#login').classList.remove('hidden');initGoogleLogin();if(!/session/i.test(e.message))showLoginError(e.message);return;}
   $('#app').classList.remove('hidden');
   const isOwner=String(USER.username).toLowerCase()==='ratu'&&USER.role==='Admin';
   $('#ava').textContent=(USER.name||USER.username||'U')[0].toUpperCase();
   $('#u-name').textContent=USER.name||USER.username;$('#u-role').textContent=(isOwner?'Owner':USER.role)+' · '+USER.username;
-  renderNav();await Promise.all([loadSigners(),loadStamp()]);go(canMenu('quotation')?'quotation':firstMenu());
+  SIGREADY=Promise.all(early.slice(0,2));renderNav();go(canMenu('quotation')?'quotation':firstMenu());
   if(window.PF)PF.run();/*PERF*/
 }
 
@@ -1612,9 +1656,7 @@ Q.list=async function(force){
   if(!force&&Q.editing?.dirty&&!confirm('You have unsaved changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)'))return;
   Q.editing=null;
   $('#page-title').textContent='Quotation';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading quotations…</div>';
-  try{Q.rows=await api.list()||[];}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
-  Q.renderList();
+  await navList({page:'quotation',need:['q_list'],have:()=>!!Q.rows,wait:'Loading quotations…',load:async()=>{Q.rows=await api.list()||[];},draw:()=>Q.renderList()});
 };
 Q.renderList=function(){
   const c=$('#content');const f=Q.filter.toLowerCase();
@@ -1762,6 +1804,7 @@ Q.copy=function(id){
 //  QUOTATION — editor
 // =====================================================================
 Q.edit=async function(id,preset){
+  await SIGREADY;
   const r=id?Q.byId(id):null;
   Q.editing={id:id||null,row:r,doc:r?clone(r.data):(preset||newDoc())};
   const d=Q.editing.doc;d.sections=d.sections||[];d.terms=d.terms||[];d.signer=d.signer||newDoc().signer;
@@ -2494,9 +2537,7 @@ K.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
   Q.editing=null;
   $('#page-title').textContent='Contacts';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading contacts…</div>';
-  try{await K.load();}catch(e){c.innerHTML=`<div class="card err">Failed to load contacts: ${esc(e.message)}</div>`;return;}
-  K.render();
+  await navList({page:'kontak',need:['contact_list'],have:()=>!!K.rows,wait:'Loading contacts…',err:'Failed to load contacts',load:()=>K.load(),draw:()=>K.render()});
 };
 // ----- helpers tampilan Contacts -----
 const KNE='<span class="ne">Not filled yet</span>';
@@ -2674,9 +2715,7 @@ A.guessParent=code=>{ // header terdekat yang awalan kodenya cocok
 A.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Chart of Accounts';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading accounts…</div>';
-  try{[A.rows,A.info]=await Promise.all([aapi.list().then(r=>r||[]),rpc('siakun_coa_info',{p_session_token:token()}).catch(()=>null)]);}catch(e){c.innerHTML=`<div class="card err">Failed to load accounts: ${esc(e.message)}</div>`;return;}
-  A.render();
+  await navList({page:'coa',need:['account_list','coa_info'],have:()=>!!(A.rows&&A.info),wait:'Loading accounts…',err:'Failed to load accounts',load:async()=>{[A.rows,A.info]=await Promise.all([aapi.list().then(r=>r||[]),rpc('siakun_coa_info',{p_session_token:token()}).catch(()=>null)]);},draw:()=>A.render()});
 };
 A.setCls=function(k){A.cls=k;A.render();};
 A.render=function(){
@@ -2903,9 +2942,7 @@ D.list=async function(t){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)')){PAGE='quotation';renderNav();return;}
   Q.editing=null;D.type=t;D.ym='all';D.q='';
   $('#page-title').textContent=DT[t].t;
-  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
-  try{await Promise.all([D.load(),K.ensure()]);}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
-  D.render();
+  await navList({page:['pr','po','do'],need:['doc_list'],have:()=>!!(D.rows&&K.rows),load:()=>Promise.all([D.load(),K.ensure()]),draw:()=>D.render()});
 };
 D.stLabel=r=>r.doc_type==='PR'&&r.status==='Draft'?'Waiting Approval':r.status;
 D.stBadge=r=>`<span class="badge dst-${r.status}">${esc(D.stLabel(r))}</span>`;
@@ -3655,9 +3692,7 @@ I.usage=function(code){const s=new Set();(D.rows||[]).filter(r=>r.doc_type==='PR
 I.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Item List';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
-  try{await Promise.all([I.load(),D.rows?null:D.load()]);}catch(e){c.innerHTML=`<div class="card err">Failed to load data: ${esc(e.message)}</div>`;return;}
-  I.render();
+  await navList({page:'items',need:['item_list'],have:()=>!!(I.rows&&D.rows),load:()=>Promise.all([I.load(),D.rows?null:D.load()]),draw:()=>I.render()});
 };
 I.render=function(){
   const c=$('#content');if(PAGE!=='items'||!c)return;

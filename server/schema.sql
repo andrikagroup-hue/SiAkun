@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS siakun_docs(
   signed_date DATE NULL, data LONGTEXT NOT NULL, snapshot LONGTEXT NULL,
   created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  UNIQUE KEY d_uq(doc_type,year,base_no,rev), KEY(contact_id)
+  UNIQUE KEY d_uq(doc_type,year,base_no,rev), KEY(contact_id), KEY d_type_date(doc_type,doc_date), KEY d_number(number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 -- Item List (Daftar Barang) — kode AMS-[KATEGORI]-[nnn]
