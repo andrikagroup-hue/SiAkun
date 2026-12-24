@@ -95,6 +95,17 @@ table.list td.dt{white-space:nowrap}
 table.list td.amt{font-variant-numeric:tabular-nums;font-weight:600}
 table.list .cust .c1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+i[data-g3]{display:inline-flex;align-items:center;justify-content:center;font-style:normal;vertical-align:-3px;line-height:0}
+svg.g3{display:inline-block;overflow:visible;flex:none}
+.stat{position:relative}.stat .sti{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
+.nav-i .ic svg.g3,.bnav .bi .ic svg.g3,.btn-pri svg.g3{filter:drop-shadow(0 0 1.2px rgba(255,255,255,.5))}
+@media (max-width:900px){.stat .sti svg.g3{width:32px;height:32px}}
+.nav-i .ic{width:24px;display:inline-flex;align-items:center;justify-content:center}
+#page-ic{display:inline-flex;margin-right:10px;line-height:0}#page-ic:empty{display:none}
+.ib,.dexp{display:inline-flex;align-items:center;justify-content:center}
+.icb svg.g3{width:18px;height:18px}
+.bnav .bi .ic{display:flex!important;justify-content:center}
+@media (max-width:900px){#page-ic svg.g3{width:26px;height:26px}}
 table.list.ulist{table-layout:auto}.rst-Draft{background:#e2e8f0;color:#334155}.rst-Terkirim{background:#dbeafe;color:#1e40af}.rst-Disetujui{background:#ccfbf1;color:#0f766e}.rst-Selesai{background:#dcfce7;color:#166534}.rst-Batal{background:#fee2e2;color:#b91c1c}.rst-dup{background:#fef3c7;color:#92400e}.rst-none{background:#f1f5f9;color:#94a3b8}.cbst-Received{background:#fef3c7;color:#92400e}.cbst-Returned{background:#fee2e2;color:#b91c1c}.cbst-Paid,.cbst-Posted{background:#dcfce7;color:#166534}.cbst-Draft{background:#e2e8f0;color:#334155}.cbst-Reversed{background:#fee2e2;color:#b91c1c;text-decoration:line-through}table.list.ulist th{width:auto!important;text-align:left!important}table.list.ulist td{padding:8px 12px;height:auto}table.list.ulist .badge{margin:1px 2px 1px 0;display:inline-block}
 table.list tr.revtog td{height:auto;padding:4px 12px 8px;background:#fff}
 .revbtn{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
@@ -373,7 +384,7 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     <div class="fld"><label>Password</label><input id="lg-pass" class="inp" type="password" autocomplete="current-password" placeholder="Enter password"></div>
     <button id="lg-btn" class="btn btn-pri btn-block" onclick="doLogin()">Login →</button>
     <div id="lg-google" class="hidden" style="margin-top:10px"><div class="lg-or">or</div><div id="lg-gbtn" style="display:flex;justify-content:center"></div></div>
-    <div class="note">🔒 Restricted access for internal team</div>
+    <div class="note"><i data-g3="lock" data-s="14"></i> Restricted access for internal team</div>
   </div>
 </div>
 
@@ -388,14 +399,14 @@ table.klist td.kc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   </aside>
   <div class="main">
     <header class="top">
-      <h1 id="page-title">Quotation</h1>
+      <span id="page-ic"></span><h1 id="page-title">Quotation</h1>
       <div class="sp"></div>
       <div class="user" onclick="toggleUserMenu(event)">
         <div class="ava" id="ava">R</div>
         <div class="umenu" id="umenu">
           <div class="who"><b id="u-name"></b><span id="u-role"></span></div>
-          <div class="mi" onclick="linkGoogle()">🔗 Link Google account</div>
-          <div class="mi" onclick="logout()">🚪 Logout</div>
+          <div class="mi" onclick="linkGoogle()"><i data-g3="link"></i> Link Google account</div>
+          <div class="mi" onclick="logout()"><i data-g3="logout"></i> Logout</div>
         </div>
       </div>
     </header>
@@ -423,27 +434,117 @@ const SALES=[{code:'RS',name:"Siti Sa'diah Azzahra (Ratu)",title:'Business Devel
 const ROMAN=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
 const STATUSES=['Draft','Terkirim','Menang','Kalah','Batal','Direvisi'];
 const ST_EN={Draft:'Draft',Terkirim:'Sent',Menang:'Won',Kalah:'Lost',Batal:'Cancelled',Direvisi:'Revised'};const stLabel=s=>ST_EN[s]||s;
+// =====================================================================
+//  IKON 3D (SVG buatan sendiri): hijau tua + emas mengkilap, cahaya dari kiri atas, bayangan lembut di bawah.
+//  Satu set seragam: viewBox 48, bayangan & gradien sama. Pakai: G3.ic('bank',22) atau <i data-g3="add"></i> (diisi otomatis).
+// =====================================================================
+const G3={};
+G3.DEFS=`<linearGradient id="g3g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fb583"/><stop offset=".45" stop-color="#1f7d50"/><stop offset="1" stop-color="#0c4630"/></linearGradient>
+<linearGradient id="g3a" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#fff6c2"/><stop offset=".3" stop-color="#f7cf4c"/><stop offset=".68" stop-color="#d99a1e"/><stop offset="1" stop-color="#9a6410"/></linearGradient>
+<linearGradient id="g3h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<radialGradient id="g3d" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#2f9a66"/><stop offset="1" stop-color="#0a3a26"/></radialGradient>
+<filter id="g3s" x="-25%" y="-20%" width="150%" height="155%"><feDropShadow dx="0" dy="1.8" stdDeviation="1.5" flood-color="#06281a" flood-opacity=".38"/></filter>`;
+const _G='url(#g3g)',_A='url(#g3a)',_H='url(#g3h)',_D='url(#g3d)',_GE='#0a3a25',_AE='#80520a';
+const gp=(d,f=_G,e)=>`<path d="${d}" fill="${f}" stroke="${e||(f===_A?_AE:_GE)}" stroke-width=".9" stroke-linejoin="round"/>`;
+const gr=(x,y,w,h,r,f=_G,e)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" stroke="${e||(f===_A?_AE:_GE)}" stroke-width=".9"/>`;
+const gc=(x,y,r,f=_G,e)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="${e||(f===_A?_AE:_GE)}" stroke-width=".9"/>`;
+const gh=d=>`<path d="${d}" fill="${_H}" opacity=".55"/>`;                       // kilap (highlight)
+const gs=(d,w=3.2,c=_A)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const coin=(x,y,r)=>gc(x,y,r,_A)+`<circle cx="${x}" cy="${y}" r="${r*.72}" fill="none" stroke="#a8700f" stroke-width=".9" opacity=".7"/><text x="${x}" y="${y+r*.42}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="${r*1.2}" fill="#7a4c06">$</text>`+gh(`M${x-r*.7} ${y-r*.25}a${r*.75} ${r*.6} 0 0 1 ${r*1.3} -${r*.45}a${r} ${r*.5} 0 0 0 -${r*1.3} ${r*.45}z`);
+const page=(x=11,y=5,w=24,h=36)=>gp(`M${x+2} ${y}h${w-9}l9 9v${h-11}a2 2 0 0 1-2 2H${x+2}a2 2 0 0 1-2-2V${y+2}a2 2 0 0 1 2-2z`)+gp(`M${x+w-7} ${y}v7a2 2 0 0 0 2 2h7z`,_A)+gh(`M${x+2.5} ${y+2}h${w-11}v4c-6 1-11 4-${w-11} 9z`);
+const lines=(x,y,n,w,gap=5.5)=>Array.from({length:n},(_,i)=>`<rect x="${x}" y="${y+i*gap}" width="${i===n-1?w*.6:w}" height="2.6" rx="1.3" fill="${_A}"/>`).join('');
+G3.P={
+  quotation:()=>page()+lines(16,19,3,13)+coin(34,35,8.5),
+  wallet:()=>gp('M7 15a4 4 0 0 1 4-4h24l3 4z',_A)+gr(5,14,36,26,5)+gr(28,22,15,10,4,_A)+gc(33,27,2,_G)+gh('M8 17h30v5c-12 0-22 2-30 6z'),
+  pr:()=>gr(9,8,28,35,4)+gr(16,4,14,8,3,_A)+lines(15,18,4,16)+gh('M11 10h24v5c-10 1-18 4-24 8z'),
+  po:()=>page()+lines(16,19,2,13)+gp('M24 30h4l2.5 9h10l2.5-7H31',_A)+gc(32.5,42,2.4,_A)+gc(39.5,42,2.4,_A),
+  do:()=>gr(3,12,27,21,3)+gp('M30 18h8l6 7v8H30z',_A)+gp('M33 21h4l3.5 4H33z','#cfe9dc','#80520a')+gc(12,36,5,_D)+gc(12,36,2,_A)+gc(36,36,5,_D)+gc(36,36,2,_A)+gs('M8 19h16',2.6)+gh('M5 14h23v5c-9 0-16 2-23 5z'),
+  coa:()=>gr(8,6,30,37,4)+gr(8,6,7,37,3,_A)+gr(19,13,15,8,2,_A)+lines(19,26,3,15,5)+gh('M16 8h20v6c-8 0-14 2-20 5z'),
+  contacts:()=>gr(9,5,28,38,4)+gr(37,9,4,7,2,_A)+gr(37,19,4,7,2,_A)+gr(37,29,4,7,2,_A)+gc(23,19,5.5,_A)+gp('M13.5 35a9.5 8 0 0 1 19 0z',_A)+gh('M11 7h24v6c-9 0-17 2-24 6z'),
+  items:()=>gp('M24 5l17 8-17 8-17-8z','#3fa372')+gp('M7 13l17 8v21L7 33z')+gp('M41 13l-17 8v21l17-9z','#145c3c')+gp('M15.5 9l17 8v6.5l-4.5-2.2v-6z',_A)+gp('M32.5 17v6.5l-4.5 2.2v-6.5z',_A)+gh('M9 15l15 7v5c-6-2-11-5-15-8z'),
+  register:()=>gp('M5 12a3 3 0 0 1 3-3h10l4 4h18a3 3 0 0 1 3 3v3H5z',_A)+gr(12,14,26,14,2,'#fbf4dc','#b98d2e')+lines(15,18,2,18,4.5)+gp('M4 19h40l-2.5 20a3 3 0 0 1-3 2.6H9.5a3 3 0 0 1-3-2.6z')+gh('M6 21h36l-.4 4c-13 0-25 2-35 6z'),
+  bank:()=>gp('M24 4l19 10H5z',_A)+gr(7,15,34,4,1.5,_A)+gr(9,19,30,16,1,_G)+[11,19,27,35].map(x=>gr(x-1.2,19,4.4,16,1,_A)).join('')+gr(5,35,38,4,1.5,_A)+gr(3,39,42,4,1.5,_A)+gh('M10 11l14-6.5 9 4.5z'),
+  reports:()=>gr(6,30,8,12,2)+gr(18,22,8,20,2)+gr(30,14,8,28,2)+gs('M6 25L18 16l8 4L41 7',3.4)+gp('M34 6h8v8z',_A)+gh('M19 23h6v5c-2 0-4 1-6 2z'),
+  inventory:()=>gp('M6 8a2 2 0 0 1 2-2h15l19 19-17 17L6 23z')+gc(15,15,3.6,_A)+gs('M20 26l7 7M25 21l7 7',2.6)+gh('M8 8h14l6 6c-9 0-15 3-20 7z'),
+  assets:()=>gr(9,9,22,34,2)+gr(31,19,10,24,2,_A)+[13,20].map(x=>[14,21,28].map(y=>gr(x,y,4.5,4.5,1,_A)).join('')).join('')+gr(16,35,8,8,1,_A)+gh('M11 11h18v6c-7 0-13 2-18 5z'),
+  users:()=>gc(19,15,7.5)+gp('M5 41a14 12 0 0 1 28 0z')+gp('M34 21l9 3.5v7c0 6-4 10-9 12-5-2-9-6-9-12v-7z',_A)+gs('M30 32l3 3 6-6',2.4,'#0c4630')+gh('M13 12a7 6 0 0 1 12-2c-5 0-9 2-12 5z'),
+  add:()=>gc(24,24,18)+gs('M24 15v18M15 24h18',5.2)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  edit:()=>gp('M30 7l9 9-21 21-11 2 2-11z')+gp('M30 7l9 9 3-3a3 3 0 0 0 0-4l-5-5a3 3 0 0 0-4 0z',_A)+gp('M9 28l9 9-11 2z',_A)+gh('M12 26l17-17 3 3-18 17z'),
+  print:()=>gr(13,5,22,12,2,_A)+gr(5,15,38,18,5)+gr(13,27,22,16,2,_A)+lines(17,32,2,14,4.5)+gc(36,21,1.8,_A)+gh('M8 17h32v5c-12 0-22 2-32 5z'),
+  upload:()=>gr(5,32,38,10,4,_A)+gp('M24 4l13 13h-8v13H19V17h-8z')+gh('M24 7l9 9h-4c-6 0-9 2-11 5V16h-5z'),
+  download:()=>gr(5,32,38,10,4,_A)+gp('M19 4h10v13h8L24 30 11 17h8z')+gh('M20 6h8v6c-3 0-6 2-8 4z'),
+  copy:()=>gr(5,5,24,28,4,_A)+gr(17,15,26,28,4)+lines(22,22,3,15)+gh('M19 17h22v5c-8 0-15 2-22 5z'),
+  close:()=>gc(24,24,18)+gs('M17 17l14 14M31 17L17 31',5)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  eye:()=>gp('M3 24C10 13 17 9 24 9s14 4 21 15c-7 11-14 15-21 15S10 35 3 24z',_A)+gc(24,24,9.5)+gc(24,24,4,'#06281a')+'<circle cx="21" cy="21" r="2" fill="#fff" opacity=".85"/>'+gh('M8 22c5-7 10-10 16-10s11 3 16 10c-10-4-22-4-32 0z'),
+  trash:()=>gr(7,8,34,7,3,_A)+gr(18,4,12,6,2,_A)+gp('M10 15h28l-2.5 25a3 3 0 0 1-3 2.6h-17a3 3 0 0 1-3-2.6z')+gs('M19 21v15M24 21v15M29 21v15',2.4)+gh('M12 17h24l-.4 4c-8 0-16 1-23 4z'),
+  rev:()=>page()+lines(16,19,2,13)+gc(34,35,8.5,_A)+gs('M34 30v10M29 35h10',3,'#0c4630'),
+  search:()=>gc(20,20,13,_A)+gc(20,20,9)+gp('M29 31l3-3 11 11a2 2 0 0 1 0 3l-1 1a2 2 0 0 1-3 0z',_A)+gh('M13 16a8 7 0 0 1 13-2c-5 0-9 1-13 4z'),
+  link:()=>gs('M20 28l8-8',4.4,_G)+gp('M22 9l3-3a9 9 0 0 1 13 13l-3 3-4-4 3-3a3.5 3.5 0 0 0-5-5l-3 3z',_A)+gp('M26 39l-3 3A9 9 0 0 1 10 29l3-3 4 4-3 3a3.5 3.5 0 0 0 5 5l3-3z',_A),
+  logout:()=>gr(6,5,24,38,3)+gc(24,25,2,_A)+gp('M28 18h7v-6l10 12-10 12v-6h-7z',_A)+gh('M8 7h20v6c-7 0-14 2-20 6z'),
+  lock:()=>gs('M15 22v-7a9 9 0 0 1 18 0v7',5,_A)+gr(8,21,32,22,5)+gc(24,30,3.5,_A)+gr(22.5,31,3,7,1.5,_A)+gh('M10 23h28v5c-10 0-19 1-28 5z'),
+  unlock:()=>gs('M15 22v-7a9 9 0 0 1 17.5-3',5,_A)+gr(8,21,32,22,5)+gc(24,30,3.5,_A)+gr(22.5,31,3,7,1.5,_A)+gh('M10 23h28v5c-10 0-19 1-28 5z'),
+  warn:()=>gp('M24 4l21 37H3z',_A)+gr(22,16,4,14,2,_G)+gc(24,35,2.6,_G)+gh('M24 8l6 11c-5-1-9 0-13 2z'),
+  check:()=>gc(24,24,18)+gs('M15 25l6 6 12-13',5.2)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  hourglass:()=>gr(9,4,30,6,3,_A)+gr(9,38,30,6,3,_A)+gp('M13 10h22c0 8-7 11-7 14s7 6 7 14H13c0-8 7-11 7-14s-7-6-7-14z','#e7f5ec','#0a3a25')+gp('M17 35c2-4 5-5 7-5s5 1 7 5z',_A)+gp('M18 14h12c-1 3-4 5-6 6-2-1-5-3-6-6z',_A),
+  chevR:()=>gp('M17 8l16 16-16 16-5-5 11-11-11-11z')+gh('M17 11l3 3-5 5z'),
+  chevD:()=>gp('M8 17l16 16 16-16-5-5-11 11-11-11z')+gh('M11 17l3-3 5 5z'),
+  up:()=>gp('M24 6l16 18h-9v18H17V24H8z')+gh('M24 9l10 12h-5c-6 0-9 2-11 5V21h-5z'),
+  down:()=>gp('M17 6h14v18h9L24 42 8 24h9z')+gh('M18 8h12v6c-5 0-9 2-12 5z'),
+  attach:()=>gs('M33 22L21 34a6 6 0 0 1-8.5-8.5L27 11a4 4 0 0 1 6 6L19 31',4.2,_A),
+  mail:()=>gr(4,10,40,28,5)+gp('M6 13l18 14 18-14',_A)+gh('M7 13h34v4c-12 0-22 2-34 6z'),
+  send:()=>gp('M4 22L44 5 33 43l-9-14z',_A)+gp('M24 29l20-24-15 26z','#b37b14')+gh('M8 22l32-14-15 13z'),
+  chat:()=>gp('M24 6c11 0 20 7 20 16s-9 16-20 16c-3 0-5 0-8-1l-9 5 2-8c-3-3-5-7-5-12 0-9 9-16 20-16z')+gc(15,22,3,_A)+gc(24,22,3,_A)+gc(33,22,3,_A)+gh('M9 18c3-6 9-9 15-9 6 0 11 2 15 6-12-3-22-1-30 7z'),
+  win:()=>gp('M13 5h22v12a11 11 0 0 1-22 0z',_A)+gs('M13 9H6v4a7 7 0 0 0 7 7M35 9h7v4a7 7 0 0 1-7 7',3)+gr(21,27,6,8,1,_A)+gr(13,35,22,8,3)+gh('M15 7h18v4c-7 0-12 2-18 5z'),
+  lose:()=>gc(24,24,18)+gs('M24 14v18M16 25l8 8 8-8',4.6)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  undo:()=>gc(24,24,18)+gs('M16 18h12a7 7 0 0 1 0 14h-8M20 13l-5 5 5 5',4.2)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  swap:()=>gc(24,24,18)+gs('M17 13v20M12 18l5-5 5 5M31 35V15M26 30l5 5 5-5',3.8)+gh('M10 20a15 13 0 0 1 28-4c-10-2-20 0-28 7z'),
+  shield:()=>gp('M24 4l17 6v12c0 11-7 18-17 22C14 40 7 33 7 22V10z')+gs('M16 24l6 6 11-12',4.6)+gh('M10 12l14-5 13 5v4c-10 0-19 2-27 6z'),
+  more:()=>gr(4,15,40,18,9)+gc(14,24,3.6,_A)+gc(24,24,3.6,_A)+gc(34,24,3.6,_A)+gh('M8 17h32v4c-11 0-21 1-32 4z'),
+  back:()=>gp('M42 18H22V8L6 24l16 16V30h20z')+gh('M40 20H20v-6l-6 6c10 0 19 1 26 4z'),
+  save:()=>gr(6,6,36,36,5)+gr(14,6,18,12,2,_A)+gr(12,26,24,16,2,'#e7f5ec','#0a3a25')+lines(16,30,2,16,5)+gh('M8 8h6v10h18V8h8v6c-12 0-22 2-32 7z'),
+  share:()=>gc(36,10,6,_A)+gc(36,38,6,_A)+gc(12,24,6,_A)+gs('M17 21l14-8M17 27l14 8',3.6,_G),
+  arrowR:()=>gp('M6 18h20V8l16 16-16 16V30H6z')+gh('M8 20h20v-6l6 6c-10 0-19 1-26 4z'),
+};
+G3.alias={view:'eye',preview:'eye',x:'close',remove:'close',import:'upload',note:'edit',wa:'chat',invoice:'wallet',kas:'bank',coa:'coa',kontak:'contacts',aset:'assets',inventaris:'inventory',laporan:'reports',report:'reports',payment:'wallet',draft:'hourglass',cross:'close'};
+G3.inner=n=>{const f=G3.P[G3.alias[n]||n]||G3.P.check;return`<g filter="url(#g3s)">${f()}</g>`;};
+G3.ic=(n,s=20,cls='')=>`<svg class="g3 ${cls}" width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${G3.inner(n)}</svg>`;
+// SVG mandiri (gradien di dalamnya) untuk CSS background (kolom cari, badge status)
+G3.uri=n=>'url("data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs>${G3.DEFS}</defs>${G3.inner(n)}</svg>`)+'")';
+G3.fill=root=>{(root||document).querySelectorAll('i[data-g3]:empty').forEach(e=>{e.innerHTML=G3.ic(e.dataset.g3,+e.dataset.s||(e.closest('.btn-sm,.ib,.kib2,.dtog,.revbtn,.actbtn')?14:16));});};
+G3.init=function(){
+  const d=document.createElement('div');d.style.cssText='position:absolute;width:0;height:0;overflow:hidden';d.setAttribute('aria-hidden','true');
+  d.innerHTML=`<svg width="0" height="0"><defs>${G3.DEFS}</defs></svg>`;document.body.prepend(d);
+  const st=document.createElement('style');const bd=(sel,n)=>`${sel.split(',').map(x=>x+'::before').join(',')}{content:"";display:inline-block;width:12px;height:12px;margin-right:4px;vertical-align:-2px;background:${G3.uri(n)} center/contain no-repeat}`;
+  st.textContent=`input.inp.g3s,input.inp[placeholder^="Search"]{background:#fff ${G3.uri('search')} 10px center/17px no-repeat;padding-left:34px}
+  ${bd('.badge.dst-Signed,.badge.cbst-Paid,.badge.cbst-Posted,.badge.rst-Selesai,.badge.rst-Disetujui,.ast.on','check')}
+  ${bd('.badge.dst-Draft,.badge.cbst-Draft,.badge.cbst-Received,.badge.rst-Draft','hourglass')}
+  ${bd('.badge.dst-Cancelled,.badge.cbst-Returned,.badge.cbst-Reversed,.badge.rst-Batal','close')}
+  ${bd('.badge.rst-Terkirim','send')}${bd('.badge.rst-dup','warn')}`;
+  document.head.appendChild(st);
+  G3.fill();new MutationObserver(()=>G3.fill()).observe(document.body,{childList:true,subtree:true});
+};
+
 const MENU=[
   {h:'SALES'},
-  {id:'quotation',ic:'📑',t:'Quotation'},
-  {id:'invoice',ic:'🧾',t:'Invoices & Payments',soon:1},
+  {id:'quotation',ic:'quotation',t:'Quotation'},
+  {id:'invoice',ic:'wallet',t:'Invoices & Payments',soon:1},
   {h:'DATA ENTRY'},
-  {id:'pr',ic:'📝',t:'Purchase Requisition',short:'PR'},
-  {id:'po',ic:'🛒',t:'Purchase Order',short:'PO'},
-  {id:'do',ic:'🚚',t:'Delivery Order',short:'DO'},
+  {id:'pr',ic:'pr',t:'Purchase Requisition',short:'PR'},
+  {id:'po',ic:'po',t:'Purchase Order',short:'PO'},
+  {id:'do',ic:'do',t:'Delivery Order',short:'DO'},
   {h:'ESSENTIAL DATA'},
-  {id:'coa',ic:'📒',t:'Chart of Accounts',short:'CoA'},
-  {id:'kontak',ic:'👥',t:'Contacts'},
-  {id:'items',ic:'📦',t:'Item List'},
-  {id:'register',ic:'🗂️',t:'Document Register',short:'Register',all:1},
+  {id:'coa',ic:'coa',t:'Chart of Accounts',short:'CoA'},
+  {id:'kontak',ic:'contacts',t:'Contacts'},
+  {id:'items',ic:'items',t:'Item List'},
+  {id:'register',ic:'register',t:'Document Register',short:'Register',all:1},
   {h:'FINANCE'},
-  {id:'kas',ic:'🏦',t:'Cash & Bank',short:'Cash'},
-  {id:'laporan',ic:'📊',t:'Reports',soon:1},
+  {id:'kas',ic:'bank',t:'Cash & Bank',short:'Cash'},
+  {id:'laporan',ic:'reports',t:'Reports',soon:1},
   {h:'ASSETS'},
-  {id:'inventaris',ic:'🏷️',t:'Inventory',soon:1},
-  {id:'aset',ic:'🏢',t:'Fixed Assets',soon:1},
+  {id:'inventaris',ic:'inventory',t:'Inventory',soon:1},
+  {id:'aset',ic:'assets',t:'Fixed Assets',soon:1},
   {h:'SETTINGS',admin:1},
-  {id:'users',ic:'👤',t:'Users',admin:1},
+  {id:'users',ic:'users',t:'Users',admin:1},
 ];
 // Hak akses menu: Admin/Director semua menu; Staff hanya menu yang dicentang di menu Users (null = semua).
 const isAdmDir=()=>!!USER&&['Admin','Director'].includes(USER.role);
@@ -612,10 +713,10 @@ U.list=async function(){
 U.access=r=>r.role!=='Staff'?'<span class="hint">All menus</span>':(Array.isArray(r.menu_access)?(r.menu_access.length?r.menu_access.map(id=>`<span class="badge">${esc((UMENUS.find(x=>x[0]===id)||[id,id])[1].split(' (')[0])}</span>`).join(' '):'<span class="ne">No menu</span>'):'<span class="hint">All menus</span>');
 U.render=function(){
   const c=$('#content');if(PAGE!=='users'||!c)return;const rows=U.rows||[];
-  c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()">＋ New User</button></div>
+  c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()"><i data-g3="add"></i> New User</button></div>
   <div class="card kcard"><table class="list ulist"><thead><tr><th>Name</th><th>Username</th><th>Email (Google login)</th><th>Role</th><th>Menu access</th><th>Status</th><th></th></tr></thead><tbody>
   ${rows.map((r,i)=>`<tr${r.is_active?'':' style="opacity:.55"'}><td><div class="c1">${esc(r.name)}</div></td><td>${esc(r.username)}</td>
-    <td>${r.email?esc(r.email):'<span class="ne">—</span>'}${r.google_email&&r.google_email!==r.email?`<div class="hint">Google: ${esc(r.google_email)}</div>`:''}${r.google_linked_at?' <span class="hint" title="Has logged in with Google">✓ Google</span>':''}</td>
+    <td>${r.email?esc(r.email):'<span class="ne">—</span>'}${r.google_email&&r.google_email!==r.email?`<div class="hint">Google: ${esc(r.google_email)}</div>`:''}${r.google_linked_at?' <span class="hint" title="Has logged in with Google"><i data-g3="check" data-s="12"></i> Google</span>':''}</td>
     <td>${esc(r.role)}</td><td>${U.access(r)}</td><td>${r.is_active?'<span class="badge dst-Signed">Active</span>':'<span class="badge">Inactive</span>'}${r.has_password?'':'<div class="hint">Google only</div>'}</td>
     <td class="actc"><div class="kacts"><button class="kib2" title="Edit" onclick="U.edit(${i})">${svgI('edit')}</button></div></td></tr>`).join('')}
   </tbody></table></div>`;
@@ -659,7 +760,7 @@ R.stLabel=s=>s?(REG_ST_EN[s]||s):'—';
 R.stBadge=s=>`<span class="badge rst-${esc(s||'none')}">${esc(R.stLabel(s))}</span>`;
 R.ym=r=>r.doc_date?r.doc_date.slice(0,7):(r.year&&r.month?r.year+'-'+String(r.month).padStart(2,'0'):'');
 R.copy=async function(t){try{await navigator.clipboard.writeText(t);toast('Copied');}catch(e){prompt('Copy this:',t);}};
-R.cp=t=>`<button class="btn btn-sm" title="Copy" onclick="event.stopPropagation();R.copy(${esc(JSON.stringify(t))})">⧉</button>`;
+R.cp=t=>`<button class="btn btn-sm" title="Copy" onclick="event.stopPropagation();R.copy(${esc(JSON.stringify(t))})"><i data-g3="copy" data-s="14"></i></button>`;
 R.list=async function(){
   if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
   Q.editing=null;$('#page-title').textContent='Document Register';
@@ -674,13 +775,13 @@ R.render=function(){
   const rows=d.rows.filter(r=>(!R.kind||r.kind===R.kind)&&(!R.month||R.ym(r)===R.month)&&(!R.st||(R.st==='none'?!r.status:r.status===R.st))&&(!R.dup||r.dup_legacy)
     &&(!f||[r.doc_no,r.file_name,r.subject,r.party,r.pic,r.note,r.code,R.kindOf(r.kind).name].join(' ').toLowerCase().includes(f)));
   const dupN=d.rows.filter(r=>r.dup_legacy).length;
-  c.innerHTML=`<div class="toolbar"><input class="inp" id="rg-q" placeholder="🔍 Search number, subject, party, note…" value="${esc(R.q)}" oninput="R.q=this.value;R.render();const e=$('#rg-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+  c.innerHTML=`<div class="toolbar"><input class="inp" id="rg-q" placeholder="Search number, subject, party, note…" value="${esc(R.q)}" oninput="R.q=this.value;R.render();const e=$('#rg-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <select class="inp" style="max-width:190px" onchange="R.kind=this.value;R.render()"><option value="">All types</option>${d.kinds.map(k=>`<option value="${k.code}" ${R.kind===k.code?'selected':''}>${esc(k.name)}</option>`).join('')}</select>
     <select class="inp" style="max-width:150px" onchange="R.month=this.value;R.render()"><option value="">All months</option>${months.map(m=>`<option ${R.month===m?'selected':''} value="${m}">${esc(new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</option>`).join('')}</select>
     <select class="inp" style="max-width:150px" onchange="R.st=this.value;R.render()"><option value="">All statuses</option>${d.statuses.map(s=>`<option value="${s}" ${R.st===s?'selected':''}>${R.stLabel(s)}</option>`).join('')}<option value="none" ${R.st==='none'?'selected':''}>— (empty)</option></select>
     <label class="kchip${R.dup?' on':''}" style="white-space:nowrap"><input type="checkbox" ${R.dup?'checked':''} onchange="R.dup=this.checked;R.render()">Duplicate (legacy) · ${dupN}</label>
     <div style="flex:1"></div>
-    ${adm&&!d.has_legacy?'<button class="btn" onclick="R.importDlg()">⬆ Import Excel register</button>':''}${adm?'<button class="btn" onclick="R.setup()">Types & Codes</button>':''}<button class="btn btn-pri" onclick="R.reserve()">＋ Reserve Number</button></div>
+    ${adm&&!d.has_legacy?'<button class="btn" onclick="R.importDlg()"><i data-g3="upload"></i> Import Excel register</button>':''}${adm?'<button class="btn" onclick="R.setup()">Types & Codes</button>':''}<button class="btn btn-pri" onclick="R.reserve()"><i data-g3="add"></i> Reserve Number</button></div>
   <div class="card kcard" style="margin-bottom:12px"><table class="list ulist"><thead><tr><th>Document type (${d.year})</th><th>Pattern</th><th style="text-align:right!important">Count</th><th>Last number</th><th>Next number</th></tr></thead><tbody>
   ${d.kinds.map(k=>`<tr style="cursor:pointer" onclick="R.kind='${k.code}';R.render()"><td><b>${esc(k.name)}</b>${k.native?' <span class="badge" title="Issued automatically when the document is created in SiAkun">SiAkun</span>':''}</td><td class="hint">${esc(k.pattern)}</td><td class="r">${k.count}</td><td>${esc(k.last_no||'—')}</td><td><b>${esc(k.next_no)}</b></td></tr>`).join('')}</tbody></table></div>
   <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>Date</th><th>Type</th><th>Document No.</th><th>Subject / Party</th><th>Status</th><th>Note</th></tr></thead><tbody>
@@ -729,9 +830,9 @@ R.setup=function(){const d=R.d;
   K.modal('Document Types & Letter Codes',`<div class="dh">Document types</div><table class="dmini"><thead><tr><th>Type</th><th>Pattern</th><th>Start</th><th>Reset</th></tr></thead><tbody>${d.kinds.map(k=>`<tr><td>${esc(k.name)}</td><td>${esc(k.pattern)}</td><td>${k.start_no}</td><td>${esc(k.reset)}</td></tr>`).join('')}</tbody></table>
     <div class="grid g2" style="margin-top:8px">${D.fl('Code (short, e.g. BAPP)','<input class="inp" id="nk-c">')}${D.fl('Name','<input class="inp" id="nk-n">')}</div>
     <div class="grid g2">${D.fl('Pattern — {N} {N3} {S} {R} {Y} {YM} {YYMM} {MPO}','<input class="inp" id="nk-p" placeholder="{N3}/BAPP/AMS/{R}/{Y}">')}${D.fl('Start number','<input class="inp" id="nk-s" value="1">')}</div>
-    ${D.fl('Note','<input class="inp" id="nk-o">')}<button class="btn" onclick="R.addKind()">＋ Add document type</button>
+    ${D.fl('Note','<input class="inp" id="nk-o">')}<button class="btn" onclick="R.addKind()"><i data-g3="add"></i> Add document type</button>
     <div class="dh" style="margin-top:16px">Letter codes (Kode Surat)</div><div class="hint">${d.codes.map(c=>`<b>${esc(c.code)}</b> ${esc(c.meaning)}`).join(' · ')}</div>
-    <div class="grid g2" style="margin-top:8px">${D.fl('Code','<input class="inp" id="nc-c">')}${D.fl('Meaning','<input class="inp" id="nc-m">')}</div><button class="btn" onclick="R.addCode()">＋ Add letter code</button>`,
+    <div class="grid g2" style="margin-top:8px">${D.fl('Code','<input class="inp" id="nc-c">')}${D.fl('Meaning','<input class="inp" id="nc-m">')}</div><button class="btn" onclick="R.addCode()"><i data-g3="add"></i> Add letter code</button>`,
     `<button class="btn" onclick="K.close()">Close</button>`);};
 R.addKind=async function(){try{await rapi.kind({code:$('#nk-c').value,name:$('#nk-n').value,pattern:$('#nk-p').value,start_no:$('#nk-s').value,note:$('#nk-o').value});toast('Added');K.close();R.list();}catch(e){toast(e.message,1);}};
 R.addCode=async function(){try{await rapi.code($('#nc-c').value,$('#nc-m').value);toast('Added');K.close();R.list();}catch(e){toast(e.message,1);}};
@@ -752,7 +853,7 @@ R.doImport=async function(){const b=$('#ri-ok');b.disabled=true;try{const r=awai
 // =====================================================================
 const FX={rates:{},today:'',warning:'',loaded:false};
 FX.load=async function(){try{const r=await rpc('siakun_fx_today',{p_session_token:token()});FX.rates=r.rates||{};FX.today=r.today||'';FX.warning=r.warning||'';FX.loaded=true;}catch(e){FX.warning='Exchange rates could not be loaded';}};
-FX.warnHtml=()=>FX.warning?`<div class="hint" style="color:#b45309;margin:-4px 0 8px">⚠ ${esc(FX.warning)}</div>`:'';
+FX.warnHtml=()=>FX.warning?`<div class="hint" style="color:#b45309;margin:-4px 0 8px"><i data-g3="warn" data-s="14"></i> ${esc(FX.warning)}</div>`:'';
 const cbapi={
   prfSave:p=>rpc('siakun_prf_save',{p_session_token:token(),p_prf:p}),
   prfDel:id=>rpc('siakun_prf_delete',{p_session_token:token(),p_id:id}),
@@ -804,7 +905,7 @@ C.prfHtml=function(){
   let rows=(sets[C.f]||unpaid).filter(r=>!f||[r.number,r.party,r.data?.po_number,r.data?.invoice_no].join(' ').toLowerCase().includes(f));
   rows=rows.slice().sort((a,b)=>C.f==='unpaid'||C.f==='overdue'?String(a.data?.due_date||'9').localeCompare(String(b.data?.due_date||'9')):String(b.doc_date||'').localeCompare(String(a.doc_date||''))||b.base_no-a.base_no);
   const chip=(k,l,list,money)=>`<button class="ks${C.f===k?' on':''}" onclick="C.f='${k}';C.render()"><b>${list.length}</b><span>${l}${money?`<em>IDR ${dfmt(sum(list))}</em>`:''}</span></button>`;
-  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="🔍 Search PRF, supplier, PO, invoice no…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.pickPO()">＋ Receive Invoice</button></div>
+  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="Search PRF, supplier, PO, invoice no…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.pickPO()"><i data-g3="add"></i> Receive Invoice</button></div>
   <div class="ksum dsum">${chip('unpaid','Unpaid',unpaid,1)}${chip('overdue','Overdue',over,1)}${chip('returned','Returned – Incomplete',ret)}${chip('paid','Paid',paid,1)}${chip('all','All',all)}</div>
   <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>PRF No.</th><th>Supplier</th><th>PO</th><th>Supplier Invoice</th><th style="text-align:right!important">Amount</th><th>Received</th><th>Due Date</th><th>Status</th></tr></thead><tbody>
   ${rows.map(r=>`<tr style="cursor:pointer" onclick="C.viewPRF('${r.id}')"><td><b>${esc(r.number)}</b></td><td>${esc(r.party)}</td><td>${esc(shortNo(r.data?.po_number||''))}</td><td>${esc(r.data?.invoice_no||'')}${r.data?.invoice_date?`<div class="hint">${esc(fmtDate(r.data.invoice_date))}</div>`:''}</td>
@@ -814,7 +915,7 @@ C.prfHtml=function(){
 C.bpvHtml=function(){
   const f=C.q.trim().toLowerCase();
   const rows=C.bpvs().filter(r=>!f||[r.number,r.party,r.data?.bsi_ref].join(' ').toLowerCase().includes(f)).sort((a,b)=>String(b.doc_date||'').localeCompare(String(a.doc_date||''))||b.base_no-a.base_no);
-  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="🔍 Search BPV, paid to, BSI CMS ref…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.newBPV()">＋ New Payment</button></div>
+  return`<div class="toolbar"><input class="inp" id="cb-q" placeholder="Search BPV, paid to, BSI CMS ref…" value="${esc(C.q)}" oninput="C.q=this.value;C.render();const e=$('#cb-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><div style="flex:1"></div><button class="btn btn-pri" onclick="C.newBPV()"><i data-g3="add"></i> New Payment</button></div>
   <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>BPV No.</th><th>Payment Date</th><th>Paid To</th><th>Pay From</th><th>BSI CMS Ref.</th><th style="text-align:right!important">Amount</th><th>Status</th></tr></thead><tbody>
   ${rows.map(r=>`<tr style="cursor:pointer" onclick="C.viewBPV('${r.id}')"><td><b>${esc(r.number)}</b></td><td>${esc(fmtDate(r.doc_date))}</td><td>${esc(r.party)}</td><td>${esc(r.data?.pay_from_name||'')}</td><td>${esc(r.data?.bsi_ref||'')}</td><td class="r amt">IDR ${dfmt(r.total)}</td><td>${C.badge(r)}</td></tr>`).join('')}</tbody></table>`
   :'<div class="empty hint" style="padding:30px;text-align:center">No payments yet. Use <b>New Payment</b> for PRFs that are complete, or for other costs (rent, tax, salary).</div>'}</div>`;
@@ -870,10 +971,10 @@ C.viewPRF=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},cur=D.
     ${ln('Purchase Order',po?`<a href="#" onclick="K.close();D.view('${po.id}');return false">${esc(po.number)}</a>`:esc(d.po_number||''))}
     ${ln('Supplier invoice',esc(d.invoice_no||'')+(d.invoice_date?' · '+esc(fmtDate(d.invoice_date)):''))}${ln('Amount',`<b>${esc(dmoney(r.total,cur))}</b>`)}
     ${ln('Tax invoice no.',esc(d.tax_invoice_no||'')||'<span class="ne">—</span>')}
-    ${ln('Documents',PRF_DOCS.map(([k,l])=>`<span class="badge ${d.checklist?.[k]?'dst-Signed':''}" style="margin:1px">${d.checklist?.[k]?'✓':'✗'} ${esc(l)}</span>`).join(' '))}
+    ${ln('Documents',PRF_DOCS.map(([k,l])=>`<span class="badge ${d.checklist?.[k]?'dst-Signed':''}" style="margin:1px">${d.checklist?.[k]?'<i data-g3="check" data-s="13"></i>':'<i data-g3="close" data-s="13"></i>'} ${esc(l)}</span>`).join(' '))}
     ${ln('Due Date',r.status==='Returned'?'<span class="ne">Not counted (documents incomplete)</span>':esc(fmtDate(d.due_date))+` <span class="hint">(ToP ${esc(d.top_days)} days)</span>`)}
     ${d.paid_by?ln('Paid',`<a href="#" onclick="K.close();C.viewBPV('${d.paid_by.id}');return false">${esc(d.paid_by.number)}</a> · ${esc(fmtDate(d.paid_by.date))}`):''}${ln('Note',esc(d.note||''))}`,
-    `${r.status!=='Paid'?`<button class="btn btn-danger" onclick="C.delPRF('${id}')">Delete</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status!=='Paid'?`<button class="btn" onclick="K.close();C.editPRF('${id}')">Edit</button>`:''}${r.status==='Received'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newBPV(['${id}'])">Create Payment (BPV)</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')">🖨 View / Print</button>`);};
+    `${r.status!=='Paid'?`<button class="btn btn-danger" onclick="C.delPRF('${id}')">Delete</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status!=='Paid'?`<button class="btn" onclick="K.close();C.editPRF('${id}')">Edit</button>`:''}${r.status==='Received'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newBPV(['${id}'])">Create Payment (BPV)</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
 C.delPRF=async function(id){const r=D.byId(id);if(!confirm('Delete '+r.number+'? Use this only for a PRF entered by mistake.'))return;try{await cbapi.prfDel(id);K.close();toast('Deleted');await D.load();if(PAGE==='kas')C.render();}catch(e){toast(e.message,1);}};
 // ---------- BPV form ----------
 C.newBPV=async function(prfIds){
@@ -902,16 +1003,16 @@ C.bfHtml=function(){const f=C.bf;
     else{ref=`<select class="inp" onchange="C.bf.lines[${i}].account=this.value"><option value="">— account —</option>${C.expAccts().map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select><input class="inp" style="margin-top:4px" placeholder="description, e.g. Office rent January" value="${esc(l.desc||'')}" oninput="C.bf.lines[${i}].desc=this.value">`;
       amt=`<input class="inp r" style="width:130px" placeholder="IDR" value="${esc(l.amount||'')}" oninput="C.bf.lines[${i}].amount=this.value.replace(/,/g,'');C.bfTot()">`;}
     const rate=l.currency&&l.currency!=='IDR'?`<div class="hint" style="margin-top:4px">Actual payment rate: 1 ${esc(l.currency)} = IDR <input class="inp" style="width:110px;display:inline-block;padding:4px 6px" value="${esc(l.rate||'')}" oninput="C.bf.lines[${i}].rate=this.value.replace(/,/g,'');C.bfTot()"></div>`:'';
-    return`<tr><td>${{PRF:'PRF',DP:'Down payment',EXP:'Other cost'}[l.kind]}</td><td>${ref}${rate}</td><td class="r">${amt}<div class="hint" id="bf-a${i}">IDR ${dfmt(C.lineAmt(l))}</div></td><td><button class="btn btn-sm" onclick="C.bf.lines.splice(${i},1);C.bfRedraw()">✕</button></td></tr>`;};
+    return`<tr><td>${{PRF:'PRF',DP:'Down payment',EXP:'Other cost'}[l.kind]}</td><td>${ref}${rate}</td><td class="r">${amt}<div class="hint" id="bf-a${i}">IDR ${dfmt(C.lineAmt(l))}</div></td><td><button class="btn btn-sm" onclick="C.bf.lines.splice(${i},1);C.bfRedraw()"><i data-g3="close" data-s="14"></i></button></td></tr>`;};
   return`<div class="grid g2">${D.fl('Payment date *',`<input class="inp" type="date" value="${esc(f.pay_date)}" onchange="C.bf.pay_date=this.value">`)}${D.fl('Pay From (bank account) *',`<select class="inp" onchange="C.bf.pay_from=this.value">${C.banks().map(a=>`<option value="${a.code}" ${a.code===f.pay_from?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select>`)}</div>
   <div class="grid g2">${D.fl('Paid To *',`<input class="inp" list="bf-sup" value="${esc(f.paid_to)}" oninput="C.bf.paid_to=this.value;C.bf.contact_id=(D.suppliers().find(c=>c.name===this.value)||{}).id||''">${D.supList().replace('d-sup','bf-sup')}`)}${D.fl('BSI CMS reference (batch / transfer ref.)',`<input class="inp" value="${esc(f.bsi_ref)}" oninput="C.bf.bsi_ref=this.value">`)}</div>
   ${D.fl('Description',`<input class="inp" value="${esc(f.note)}" oninput="C.bf.note=this.value" placeholder="e.g. Payment for invoices PO-1013">`)}
   <table class="dmini" style="margin-top:6px"><thead><tr><th style="width:90px">Type</th><th>Reference</th><th class="r" style="width:150px">Amount</th><th style="width:36px"></th></tr></thead><tbody>${f.lines.map(lineRow).join('')||'<tr><td colspan="4" class="hint">No lines yet.</td></tr>'}</tbody>
   <tfoot><tr><td colspan="2" class="r"><b>TOTAL</b></td><td class="r"><b id="bf-tot">IDR ${dfmt(tot)}</b></td><td></td></tr></tfoot></table>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-    <select class="inp" style="flex:1;min-width:220px" onchange="if(this.value){C.bf.lines.push(C.prfLine(D.byId(this.value)));if(!C.bf.paid_to){const p=D.byId(this.value);C.bf.paid_to=p.party;C.bf.contact_id=p.data?.contact_id||'';}C.bfRedraw();}"><option value="">＋ Add PRF (complete, unpaid)…</option>${avail.map(p=>`<option value="${p.id}">${esc(p.number)} · ${esc(p.party)} · ${esc(dmoney(p.total,D.cur(p.currency)))} · due ${esc(fmtDate(p.data?.due_date||''))}</option>`).join('')}</select>
-    <button class="btn" onclick="C.bf.lines.push({kind:'DP',po_id:'',currency:'IDR',rate:1,amount_fc:''});C.bfRedraw()">＋ Down payment (PO)</button>
-    <button class="btn" onclick="C.bf.lines.push({kind:'EXP',account:'',desc:'',amount:''});C.bfRedraw()">＋ Other cost</button></div>
+    <select class="inp" style="flex:1;min-width:220px" onchange="if(this.value){C.bf.lines.push(C.prfLine(D.byId(this.value)));if(!C.bf.paid_to){const p=D.byId(this.value);C.bf.paid_to=p.party;C.bf.contact_id=p.data?.contact_id||'';}C.bfRedraw();}"><option value=""><i data-g3="add"></i> Add PRF (complete, unpaid)…</option>${avail.map(p=>`<option value="${p.id}">${esc(p.number)} · ${esc(p.party)} · ${esc(dmoney(p.total,D.cur(p.currency)))} · due ${esc(fmtDate(p.data?.due_date||''))}</option>`).join('')}</select>
+    <button class="btn" onclick="C.bf.lines.push({kind:'DP',po_id:'',currency:'IDR',rate:1,amount_fc:''});C.bfRedraw()"><i data-g3="add"></i> Down payment (PO)</button>
+    <button class="btn" onclick="C.bf.lines.push({kind:'EXP',account:'',desc:'',amount:''});C.bfRedraw()"><i data-g3="add"></i> Other cost</button></div>
   <div class="hint" style="margin-top:8px">Journal when posted: Debit Accounts Payable (PRF) / Advances to Suppliers (down payment) / chosen account (other cost), Credit the bank account.</div>`;};
 C.bfTot=function(){const f=C.bf;f.lines.forEach((l,i)=>{const e=$('#bf-a'+i);if(e)e.textContent='IDR '+dfmt(C.lineAmt(l));});const t=$('#bf-tot');if(t)t.textContent='IDR '+dfmt(f.lines.reduce((s,l)=>s+C.lineAmt(l),0));};
 C.saveBPV=async function(){const f=C.bf,b=$('#bf-ok');b.disabled=true;
@@ -920,16 +1021,16 @@ C.saveBPV=async function(){const f=C.bf,b=$('#bf-ok');b.disabled=true;
 C.jHtml=(j,title)=>!j?.length?'':`<div class="dh" style="margin-top:14px">${title}</div><table class="dmini"><thead><tr><th>Account</th><th>Memo</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${j.map(x=>`<tr><td>${esc(x.account)} ${esc(x.account_name)}</td><td class="hint">${esc(x.memo)}</td><td class="r">${x.debit?dfmt(x.debit):''}</td><td class="r">${x.credit?dfmt(x.credit):''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2" class="r"><b>Total</b></td><td class="r"><b>${dfmt(j.reduce((s,x)=>s+dn(x.debit),0))}</b></td><td class="r"><b>${dfmt(j.reduce((s,x)=>s+dn(x.credit),0))}</b></td></tr></tfoot></table>`;
 C.viewBPV=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{};const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';const adm=['Admin','Director'].includes(USER.role);
   const lines=(d.lines||[]).map(l=>`<tr><td>${l.kind==='PRF'?`<a href="#" onclick="K.close();C.viewPRF('${l.prf_id}');return false">${esc(l.prf_number)}</a> · ${esc(shortNo(l.po_number))} · Inv ${esc(l.invoice_no)}`:l.kind==='DP'?`Down payment ${esc(l.po_number)}${l.desc?' · '+esc(l.desc):''}`:`${esc(l.account)} ${esc(C.acctName(l.account))}${l.desc?' · '+esc(l.desc):''}`}${l.currency!=='IDR'?`<div class="hint">${esc(l.currency)} ${dfmt(l.amount_fc,2)} @ ${dfmt(l.rate,2)}</div>`:''}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('');
-  const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false">📎 ${esc(x.name)}</a>`).join('<br>');
+  const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
   K.modal(esc(r.number),`<div style="margin-bottom:10px">${C.badge(r)}</div>
     ${ln('Payment date',esc(fmtDate(d.pay_date)))}${ln('Paid To',esc(r.party))}${ln('Pay From',esc(d.pay_from)+' '+esc(d.pay_from_name||''))}${ln('BSI CMS ref.',esc(d.bsi_ref||'')||'<span class="ne">—</span>')}
     ${ln('Total',`<b>IDR ${dfmt(r.total)}</b>`)}${ln('Description',esc(d.note||''))}
-    ${ln('Proof of transfer',(files||'<span class="ne">none yet</span>')+(r.status!=='Reversed'?` <label class="btn btn-sm" style="margin-left:6px">⬆ Upload<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="C.upload('${id}',this.files[0])"></label>`:''))}
+    ${ln('Proof of transfer',(files||'<span class="ne">none yet</span>')+(r.status!=='Reversed'?` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="C.upload('${id}',this.files[0])"></label>`:''))}
     ${d.posted_at?ln('Posted',esc(d.posted_by)+' · '+esc(String(d.posted_at).slice(0,16))):''}
     ${d.reversal?ln('Reversed',esc(fmtDate(d.reversal.date))+' · '+esc(d.reversal.by)+' — '+esc(d.reversal.reason)):''}
     <table class="dmini" style="margin-top:10px"><thead><tr><th>Paid for</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${lines}</tbody></table>
     ${C.jHtml(d.journal,r.status==='Draft'?'Journal (preview — created when posted)':'Journal')}${d.reversal?C.jHtml(d.reversal.journal,'Reversal journal'):''}`,
-    `${r.status==='Draft'?`<button class="btn btn-danger" onclick="C.delBPV('${id}')">Delete</button>`:''}${r.status==='Posted'&&adm?`<button class="btn btn-danger" onclick="C.reverseBPV('${id}')">Reversal</button>`:''}<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();C.editBPV('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="C.postBPV('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')">🖨 View / Print</button>`);};
+    `${r.status==='Draft'?`<button class="btn btn-danger" onclick="C.delBPV('${id}')">Delete</button>`:''}${r.status==='Posted'&&adm?`<button class="btn btn-danger" onclick="C.reverseBPV('${id}')">Reversal</button>`:''}<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();C.editBPV('${id}')">Edit</button>`:''}${r.status==='Draft'&&adm?`<button class="btn" onclick="C.postBPV('${id}')">Post</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
 C.postBPV=async function(id){const r=D.byId(id);if(!confirm(`Post ${r.number} (IDR ${dfmt(r.total)})?\n\nAfter posting: linked PRFs become Paid, the journal is created, and this voucher can no longer be edited (only reversed).`))return;
   try{await cbapi.bpvPost(id);K.close();toast('Posted');await Promise.all([D.load(),FX.load()]);if(PAGE==='kas')C.render();C.viewBPV(id);}catch(e){toast(e.message,1);}};
 C.reverseBPV=async function(id){const r=D.byId(id);const reason=prompt(`Reverse ${r.number}? The voucher is kept (not deleted), a reversal journal is created and its PRFs become unpaid again.\n\nReason:`);if(!reason||!reason.trim())return;
@@ -944,7 +1045,7 @@ C.openFile=async function(fid){try{const f=await cbapi.fileGet(fid);const bin=at
 C.print=function(id){const r=D.byId(id);if(!r)return;
   const html=D.wrap(r.doc_type==='PRF'?{...r,status:''}:r,r.doc_type==='PRF'?C.prfBody(r):C.bpvBody(r));
   const m=document.createElement('div');m.className='modal';
-  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b><button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b><button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);const f=m.querySelector('iframe');f.srcdoc=html;
   m.querySelector('#pc').onclick=()=>m.remove();
   m.querySelector('#pp').onclick=()=>{const t=document.title;document.title=(r.number+'_'+(r.party||'')).replace(/[\\/:*?"<>|]/g,'').trim();try{f.contentWindow.document.title=document.title;}catch(e){}f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>document.title=t,1500);};};
@@ -988,10 +1089,11 @@ document.addEventListener('click',()=>$('#umenu')?.classList.remove('open'));
 // =====================================================================
 let USER=null, PAGE='quotation';
 function renderNav(){
+  {const pm=MENU.find(m=>m.id===PAGE),pe=$('#page-ic');if(pe)pe.innerHTML=pm?G3.ic(pm.ic,32):'';}
   $('#nav').innerHTML=visMenu().map(m=>m.h?`<div class="nav-h">${m.h}</div>`:
-    `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.t}${m.soon?'<span class="tag">Soon</span>':''}</div>`).join('');
+    `<div class="nav-i ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${G3.ic(m.ic,22)}</span>${m.t}${m.soon?'<span class="tag">Soon</span>':''}</div>`).join('');
   const VM=visMenu();const bn=[...VM.filter(m=>m.id&&!m.soon&&!m.admin),...VM.filter(m=>m.id&&m.soon)].slice(0,5);
-  $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${m.ic}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
+  $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${G3.ic(m.ic,24)}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
 function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
@@ -1007,6 +1109,7 @@ function showPrivacy(){
   <p style="margin-top:30px"><a href="/">← Back to SiAkun</a></p></div>`;
 }
 async function boot(){
+  G3.init();
   if(/^\?privacy\b/.test(location.search)){showPrivacy();return;}
   if(!token()){$('#login').classList.remove('hidden');initGoogleLogin();return;}
   try{USER=await rpc('siakun_validate_session',{p_session_token:token()},{noSession:true});}
@@ -1121,26 +1224,26 @@ Q.renderList=function(){
   const cnt=s=>latest.filter(r=>r.status===s).length;
   const won=latest.filter(r=>r.status==='Menang').reduce((a,r)=>a+n0(r.grand_total),0);
   const dr=Draft.get();
-  const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">📝 Unsaved quotation <b>${esc(dr.number||'new')}</b>${dr.doc?.to?' for '+esc(dr.doc.to):''} (${new Date(dr.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
+  const banner=dr?`<div class="lock" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><i data-g3="edit"></i> Unsaved quotation <b>${esc(dr.number||'new')}</b>${dr.doc?.to?' for '+esc(dr.doc.to):''} (${new Date(dr.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}).
     <span style="flex:1"></span><button class="btn btn-sm btn-pri" onclick="Q.restoreDraft()">Continue</button><button class="btn btn-sm" onclick="if(confirm('Discard the unsaved work?')){Draft.clear();Q.renderList();}">Discard</button></div>`:'';
   c.innerHTML=banner+`
   <div class="stats">
-    <div class="stat"><div class="l">Total Quotation</div><div class="v">${latest.length}</div></div>
-    <div class="stat" style="border-top-color:#3b82f6"><div class="l">Sent</div><div class="v">${cnt('Terkirim')}</div></div>
-    <div class="stat" style="border-top-color:#16a34a"><div class="l">Won</div><div class="v">${cnt('Menang')}</div></div>
-    <div class="stat" style="border-top-color:#e8510a"><div class="l">Won Value</div><div class="v" style="font-size:16px">IDR ${fmt(won)}</div></div>
+    <div class="stat"><i data-g3="quotation" data-s="40" class="sti"></i><div class="l">Total Quotation</div><div class="v">${latest.length}</div></div>
+    <div class="stat" style="border-top-color:#3b82f6"><i data-g3="send" data-s="40" class="sti"></i><div class="l">Sent</div><div class="v">${cnt('Terkirim')}</div></div>
+    <div class="stat" style="border-top-color:#16a34a"><i data-g3="win" data-s="40" class="sti"></i><div class="l">Won</div><div class="v">${cnt('Menang')}</div></div>
+    <div class="stat" style="border-top-color:#e8510a"><i data-g3="wallet" data-s="40" class="sti"></i><div class="l">Won Value</div><div class="v" style="font-size:16px">IDR ${fmt(won)}</div></div>
   </div>
   <div class="toolbar">
-    <input class="inp" placeholder="🔍 Search number, customer, subject…" value="${esc(Q.filter)}" oninput="Q.filter=this.value;Q.renderList();this.focus();this.setSelectionRange(this.value.length,this.value.length)">
+    <input class="inp" placeholder="Search number, customer, subject…" value="${esc(Q.filter)}" oninput="Q.filter=this.value;Q.renderList();this.focus();this.setSelectionRange(this.value.length,this.value.length)">
     <div style="flex:1"></div>
-    <button class="btn btn-pri" onclick="Q.edit()">＋ New Quotation</button>
+    <button class="btn btn-pri" onclick="Q.edit()"><i data-g3="add"></i> New Quotation</button>
   </div>
   <div class="card" style="padding:0;overflow:hidden">
   ${list.length?`<table class="list"><thead><tr><th>Number</th><th>Date</th><th>Customer / Subject</th><th class="r">Grand Total</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(g=>{const r=g[0];const k=r.year+'-'+r.base_no;const old=g.slice(1);
     const open=Q.open[k]||(f&&old.some(x=>(x.number+' '+x.customer+' '+x.subject).toLowerCase().includes(f))&&!r.number.toLowerCase().includes(f));
-    return Q.rowHtml(r,false)+(old.length?`<tr class="revtog"><td colspan="6"><button class="revbtn" onclick="Q.open['${k}']=!${open?'true':'false'};Q.renderList()">${open?'▾':'▸'} ${old.length} previous revision${old.length>1?'s':''}</button></td></tr>`+(open?old.map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
-  </tbody></table>`:`<div class="empty">${Q.rows.length?'No matching quotations.':'No quotations yet. Click <b>＋ New Quotation</b>.'}</div>`}
+    return Q.rowHtml(r,false)+(old.length?`<tr class="revtog"><td colspan="6"><button class="revbtn" onclick="Q.open['${k}']=!${open?'true':'false'};Q.renderList()">${open?'<i data-g3="chevD" data-s="12"></i>':'<i data-g3="chevR" data-s="12"></i>'} ${old.length} previous revision${old.length>1?'s':''}</button></td></tr>`+(open?old.map(x=>Q.rowHtml(x,true)).join(''):''):'');}).join('')}
+  </tbody></table>`:`<div class="empty">${Q.rows.length?'No matching quotations.':'No quotations yet. Click <b><i data-g3="add"></i> New Quotation</b>.'}</div>`}
   </div>`;
 };
 // ikon garis (gaya Feather) untuk tombol aksi di daftar
@@ -1159,7 +1262,7 @@ const ICON={
   wa:'<path d="M3 21l1.65-4.8A8.5 8.5 0 1 1 7.8 19.5z"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/>',
   copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
 };
-const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg></button>`;
+const icBtn=(ic,tip,js,cls='')=>`<button class="icb ${cls}" data-tip="${tip}" aria-label="${tip}" onclick="${js}">${G3.ic(ic,18)}</button>`;
 // Daftar aksi per baris (sesuai status). danger:true = merah & paling bawah
 Q.rowActions=function(r,sub){
   const id=r.id,A=[],admin=['Admin','Director'].includes(USER?.role);
@@ -1182,7 +1285,7 @@ Q.rowActions=function(r,sub){
   }
   return A.filter(a=>!a.danger).concat(A.filter(a=>a.danger));
 };
-const svgI=ic=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[ic]}</svg>`;
+const svgI=ic=>G3.ic(ic,18);
 Q.menu=function(btn,id,sub){
   const was=document.getElementById('actmenu');if(was){was.remove();if(was.dataset.id===id)return;}
   const r=Q.byId(id),acts=Q.rowActions(r,sub);if(!acts.length)return;
@@ -1200,12 +1303,12 @@ Q.menu=function(btn,id,sub){
 Q.rowHtml=function(r,sub){
   const id=r.id,has=Q.rowActions(r,sub).length;
   return`<tr class="${sub?'sub':''}">
-    <td class="num" data-l="Number">${sub?'<span style="color:#94a3b8;margin-right:4px">↳</span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
+    <td class="num" data-l="Number">${sub?'<span style="margin-right:4px"><i data-g3="chevR" data-s="12"></i></span>':''}${esc(r.number)}${r.rev?`<span class="rev">Rev.${r.rev}</span>`:''}</td>
     <td class="dt" data-l="Date">${fmtDate(r.doc_date)}</td>
     <td class="cust"><div class="c1" title="${esc(r.customer)}">${esc(r.customer)}</div><div class="hint c2" title="${esc(r.subject)}">${esc(r.subject)}</div></td>
     <td class="r amt" data-l="Grand Total">IDR ${fmt(r.grand_total)}</td>
     <td class="stc"><span class="badge st-${esc(r.status)}">${esc(stLabel(r.status))}</span></td>
-    <td class="actc"><div class="acts">${icBtn('eye','View / Print',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Actions <span class="car">▾</span></button>`:'<span class="actbtn" style="visibility:hidden">Actions <span class="car">▾</span></span>'}</div></td></tr>`;
+    <td class="actc"><div class="acts">${icBtn('eye','View / Print',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Actions <span class="car"><i data-g3="chevD" data-s="11"></i></span></button>`:'<span class="actbtn" style="visibility:hidden">Actions <span class="car"><i data-g3="chevD" data-s="11"></i></span></span>'}</div></td></tr>`;
 };
 Q.byId=id=>Q.rows.find(r=>r.id===id);
 Q.restoreDraft=function(){
@@ -1312,14 +1415,14 @@ Q.renderEditor=function(){
   const E=Q.editing,d=E.doc,L=E.locked,dis=L?'disabled':'';
   const salesOpts=SIGNERS.map(s=>`<option value="${esc(s.code)}">${esc(s.code)} — ${esc(s.name)}</option>`).join('');
   $('#content').innerHTML=`
-  ${L?`<div class="lock">🔒 This quotation is <b>${esc(stLabel(E.row.status))}</b>, so its content is locked to keep the record intact. To change it, go back to the list and create a <b>revision</b>.</div>`:''}
+  ${L?`<div class="lock"><i data-g3="lock"></i> This quotation is <b>${esc(stLabel(E.row.status))}</b>, so its content is locked to keep the record intact. To change it, go back to the list and create a <b>revision</b>.</div>`:''}
   <div class="card">
     <h3>Quotation Details</h3>
     <div class="grid g4">
       <div class="span2"><label class="hint">Number</label><div class="numbox" id="q-number">${E.row?esc(E.row.number)+(E.row.rev?' · Rev.'+E.row.rev:''):(E.nextNumber?esc(E.nextNumber)+'  (auto)':'…')}</div></div>
       <div><label class="hint">Date</label><input class="inp" type="date" value="${esc(d.date)}" ${dis} onchange="Q.set('date',this.value)"></div>
       <div><label class="hint">Sales Code</label><input class="inp" list="sales-list" value="${esc(d.sales_code)}" ${dis} maxlength="5" style="text-transform:uppercase;font-weight:700" placeholder="RS" onchange="Q.set('sales_code',this.value)"><datalist id="sales-list">${salesOpts}</datalist></div>
-      <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">To${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()">＋ New customer</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Type to search customers in Contacts…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
+      <div class="span2"><label class="hint" style="display:flex;gap:8px;align-items:center">To${L?'':'<span style="flex:1"></span><span class="link" onclick="Q.newCustomer()"><i data-g3="add"></i> New customer</span>'}</label>${L?inp('to',d.to,dis):`<div class="cbox"><input class="inp" id="to-inp" autocomplete="off" value="${esc(d.to)}" placeholder="Type to search customers in Contacts…" oninput="Q.toInput(this)" onfocus="Q.toInput(this)" onblur="setTimeout(Q.toClose,150)"><div class="cdrop" id="to-drop"></div></div>`}</div>
       <div class="span2"><label class="hint">Attn.</label>${inp('attn',d.attn,dis+' list="attn-list" placeholder="Mr./Mrs. …"')}<datalist id="attn-list">${Q.attnList()}</datalist></div>
       ${(!L||d.to_addr)?`<div class="span4"><label class="hint">Customer address</label><textarea class="inp" rows="2" ${dis} oninput="Q.set('to_addr',this.value)">${esc(d.to_addr||'')}</textarea></div>`:''}
       <div class="span4"><label class="hint">Subject</label>${inp('subject',d.subject,dis+' placeholder="e.g. Watermist Genset System"')}</div>
@@ -1332,7 +1435,7 @@ Q.renderEditor=function(){
     <h3>Items</h3>
     <datalist id="unit-list">${['Ea','Set','Lot','Ls','M','Unit','Pcs'].map(u=>`<option value="${u}">`).join('')}</datalist>
     ${d.sections.map((s,si)=>Q.secHtml(s,si,L)).join('')}
-    ${L?'':`<button class="btn" onclick="Q.addSec()">＋ Add Section (${ROMAN[d.sections.length]||''})</button>`}
+    ${L?'':`<button class="btn" onclick="Q.addSec()"><i data-g3="add"></i> Add Section (${ROMAN[d.sections.length]||''})</button>`}
   </div>
 
   <div class="card">
@@ -1377,8 +1480,8 @@ Q.renderEditor=function(){
         return`<select class="inp" ${dis} onchange="Q.termLabel(${ti},this.value)">${TERM_LABELS.map(o=>`<option value="${esc(o[0])}" ${known&&!t._other&&o[0]===t.label?'selected':''}>${esc(o[1])}</option>`).join('')}<option value="__other" ${other?'selected':''}>Other…</option></select>
         ${other?`<input class="inp" style="margin-top:4px" placeholder="Other title" value="${esc(t.label)}" ${dis} oninput="Q.editing.doc.terms[${ti}].label=this.value;Q.markDirty()" onchange="Q.renderEditor()">`:''}`;})()}</div>
       <textarea class="inp tv" rows="${Math.max(1,t.value.length)}" ${dis} oninput="Q.editing.doc.terms[${ti}].value=this.value.split('\\n')">${esc(t.value.join('\n'))}</textarea>
-      ${L?'<span></span>':`<button class="ib" title="Remove" onclick="Q.editing.doc.terms.splice(${ti},1);Q.renderEditor()">✕</button>`}</div>`).join('')}
-    ${L?'':`<button class="btn btn-sm" onclick="Q.editing.doc.terms.push({label:'',value:['']});Q.renderEditor()">＋ Add Term</button>`}
+      ${L?'<span></span>':`<button class="ib" title="Remove" onclick="Q.editing.doc.terms.splice(${ti},1);Q.renderEditor()"><i data-g3="close" data-s="14"></i></button>`}</div>`).join('')}
+    ${L?'':`<button class="btn btn-sm" onclick="Q.editing.doc.terms.push({label:'',value:['']});Q.renderEditor()"><i data-g3="add"></i> Add Term</button>`}
   </div>
 
   <div class="card">
@@ -1390,12 +1493,12 @@ Q.renderEditor=function(){
       <div><label class="hint">Phone</label>${inp('signer.phone',d.signer.phone,dis)}</div>
       <div class="span3"><div class="sigwrap">
         <div class="sigcard">
-          <div class="sighd"><b>Signature</b>${L?'':`<button class="actbtn" onclick="Q.sigMenu(this,'sig')">Manage <span class="car">▾</span></button>`}</div>
+          <div class="sighd"><b>Signature</b>${L?'':`<button class="actbtn" onclick="Q.sigMenu(this,'sig')">Manage <span class="car"><i data-g3="chevD" data-s="11"></i></span></button>`}</div>
           <div class="sigimg" style="height:96px">${d.signer.sig?`<img src="${d.signer.sig}" style="max-width:210px;max-height:84px">`:'<span class="hint">None yet</span>'}</div>
           <label class="tgl"><input type="checkbox" ${d.signer.show_sig!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_sig=this.checked;Q.markDirty()"><span class="tsw"></span>Show on print</label>
         </div>
         <div class="sigcard">
-          <div class="sighd"><b>Company stamp</b>${!L&&canAdmin()?`<button class="actbtn" onclick="Q.sigMenu(this,'stamp')">Manage <span class="car">▾</span></button>`:''}</div>
+          <div class="sighd"><b>Company stamp</b>${!L&&canAdmin()?`<button class="actbtn" onclick="Q.sigMenu(this,'stamp')">Manage <span class="car"><i data-g3="chevD" data-s="11"></i></span></button>`:''}</div>
           <div class="sigimg" style="height:96px">${d.signer.stamp?`<img src="${d.signer.stamp}" style="max-width:110px;max-height:88px">`:'<span class="hint">None yet</span>'}</div>
           <label class="tgl"><input type="checkbox" ${d.signer.show_stamp!==false?'checked':''} ${dis} onchange="Q.editing.doc.signer.show_stamp=this.checked;Q.markDirty()"><span class="tsw"></span>Show on print</label>
         </div>
@@ -1408,10 +1511,10 @@ Q.renderEditor=function(){
   <div class="stick"><div class="stickin">
     <div class="sticktot" id="sticktot"></div>
     <div class="stickbtn">
-      <button class="sb sb-ghost" onclick="Q.list()" title="Back to list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Back</button>
+      <button class="sb sb-ghost" onclick="Q.list()" title="Back to list"><i data-g3="back" data-s="16"></i>Back</button>
       ${!L&&E.row?.rev?`<button class="sb sb-ghost sb-danger" onclick="Q.remove('${E.row.id}')">Cancel Revision</button>`:''}
-      <button class="sb sb-line" onclick="Q.previewDoc()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
-      ${L?'':`<button class="sb sb-pri" id="btn-save" onclick="Q.save()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>Save Draft</button>`}
+      <button class="sb sb-line" onclick="Q.previewDoc()"><i data-g3="eye" data-s="16"></i>Preview</button>
+      ${L?'':`<button class="sb sb-pri" id="btn-save" onclick="Q.save()"><i data-g3="save" data-s="16"></i>Save Draft</button>`}
     </div>
   </div></div>`;
   Q.updateTotals();
@@ -1426,11 +1529,11 @@ Q.secHtml=function(s,si,L){
   return`<div class="sec">
   <div class="sec-h"><span class="rom">${ROMAN[si]||''}</span>
     <input class="inp" placeholder="Section title, e.g. PRELIMINARY / MATERIAL & INSTALLATION COST" value="${esc(s.title)}" ${dis} oninput="Q.editing.doc.sections[${si}].title=this.value">
-    ${L?'':`<button class="ib" title="Move up" onclick="Q.mvSec(${si},-1)">↑</button><button class="ib" title="Move down" onclick="Q.mvSec(${si},1)">↓</button><button class="ib" title="Delete section" onclick="Q.delSec(${si})">✕</button>`}</div>
+    ${L?'':`<button class="ib" title="Move up" onclick="Q.mvSec(${si},-1)"><i data-g3="up" data-s="13"></i></button><button class="ib" title="Move down" onclick="Q.mvSec(${si},1)"><i data-g3="down" data-s="13"></i></button><button class="ib" title="Delete section" onclick="Q.delSec(${si})"><i data-g3="close" data-s="14"></i></button>`}</div>
   <div class="row head"><div>No</div><div>Type</div><div>Description / Specification</div><div>P/N</div><div>Brand</div><div>Qty</div><div>Unit</div><div>Material Price</div><div>Labour Price</div><div style="text-align:right">Material Amt</div><div style="text-align:right">Labour Amt</div><div></div></div>
   ${s.rows.map((r,ri)=>{
     const P=`sections.${si}.rows.${ri}`,R=`Q.editing.doc.sections[${si}].rows[${ri}]`;
-    const ctl=L?'<div></div>':`<div class="ctl"><button class="ib" title="Move up" onclick="Q.mvRow(${si},${ri},-1)">↑</button><button class="ib" title="Move down" onclick="Q.mvRow(${si},${ri},1)">↓</button><button class="ib" title="Delete row" onclick="Q.delRow(${si},${ri})">✕</button></div>`;
+    const ctl=L?'<div></div>':`<div class="ctl"><button class="ib" title="Move up" onclick="Q.mvRow(${si},${ri},-1)"><i data-g3="up" data-s="13"></i></button><button class="ib" title="Move down" onclick="Q.mvRow(${si},${ri},1)"><i data-g3="down" data-s="13"></i></button><button class="ib" title="Delete row" onclick="Q.delRow(${si},${ri})"><i data-g3="close" data-s="14"></i></button></div>`;
     if(r.type==='heading')return`<div class="row heading"><div class="no">—</div>${kindSel(r,ri)}<div class="c-htext">${lab('Sub-heading')}<input class="inp" style="font-weight:700" placeholder="Sub-heading, e.g. Water Mist Equipment" value="${esc(r.text)}" ${dis} oninput="Q.set('${P}.text',this.value)"></div>${ctl}</div>`;
     const inl=cov.has(ri),lot=r.kind==='lot';
     const money=`<div>${lab('Qty')}${num(P+'.qty',r.qty,dis)}</div>
@@ -1456,9 +1559,9 @@ Q.secHtml=function(s,si,L){
           <input class="inp ptxt" value="${esc(pt.text||'')}" placeholder="Detail point" ${dis} oninput="Q.setPt(${si},${ri},${k},'text',this.value)">
           ${pp?`<span class="ptp">${pin(k,'qty',pt.qty,'Qty')}${pin(k,'unit',pt.unit,'Unit')}${pin(k,'up_mat',pt.up_mat,'Material')}${pin(k,'up_lab',pt.up_lab,'Labour')}
               <span class="ptj" id="pj-${si}-${ri}-${k}">${fmt(ptQty(pt)*(n0(pt.up_mat)+n0(pt.up_lab)))}</span></span>`
-            :(L?'':`<button class="dtog" onclick="Q.setPt(${si},${ri},${k},'priced',true,1)">＋ price</button>`)}
-          ${L?'':`<button class="ib" title="Delete point" onclick="Q.delPt(${si},${ri},${k})">✕</button>`}</div>`;}).join('')}
-        <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})">＋ add point</button>`}
+            :(L?'':`<button class="dtog" onclick="Q.setPt(${si},${ri},${k},'priced',true,1)"><i data-g3="add"></i> price</button>`)}
+          ${L?'':`<button class="ib" title="Delete point" onclick="Q.delPt(${si},${ri},${k})"><i data-g3="close" data-s="14"></i></button>`}</div>`;}).join('')}
+        <div class="lotfoot">${L?'':`<button class="btn btn-sm" onclick="Q.addPoint(${si},${ri})"><i data-g3="add"></i> add point</button>`}
           <label class="hint">Print: <select class="inp" style="width:auto;display:inline-block;padding:4px 6px;font-size:12px" ${dis} onchange="Q.set('${P}.lot_print',this.value);Q.renderEditor()">
             <option value="total" ${r.lot_print!=='detail'?'selected':''}>Total only (lump sum)</option><option value="detail" ${r.lot_print==='detail'?'selected':''}>Itemised per point</option></select></label>
 </div>
@@ -1475,14 +1578,14 @@ Q.secHtml=function(s,si,L){
       <div>${lab('Brand')}${inp(P+'.brand',r.brand,dis)}</div>
       ${money}${ctl}
       ${showDisc||r.lump?`<div class="itemopts">
-        ${showDisc?(dOpen?`<div class="discbox"><button class="dtog" onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=false;Q.renderEditor()" ${hasDisc?'disabled title="Clear the discount first to close"':''}>▾ Discount</button>
+        ${showDisc?(dOpen?`<div class="discbox"><button class="dtog" onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=false;Q.renderEditor()" ${hasDisc?'disabled title="Clear the discount first to close"':''}><i data-g3="chevD" data-s="12"></i> Discount</button>
           <label>Material <input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_mat)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_mat',this.value===''?0:Number(this.value))"> %</label>
           <label>Labour <input class="inp" type="number" step="any" min="0" max="100" value="${n0(r.disc_lab)||''}" ${dis} placeholder="0" oninput="Q.set('${P}.disc_lab',this.value===''?0:Number(this.value))"> %</label></div>`
-          :`<button class="dtog" ${dis} onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=true;Q.renderEditor()">▸ Discount</button>`):''}
+          :`<button class="dtog" ${dis} onclick="(Q.editing.dopen=Q.editing.dopen||{})['${dk}']=true;Q.renderEditor()"><i data-g3="chevR" data-s="12"></i> Discount</button>`):''}
         ${r.lump?Q.lumpBox(s,si,ri,r,P,dis):''}</div>`:''}
     </div>`;}).join('')}
   <div class="sec-f">
-    ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')">＋ New row</button>`}
+    ${L?'':`<button class="btn btn-sm" onclick="Q.addRow(${si},'item')"><i data-g3="add"></i> New row</button>`}
     <span class="tot" id="sectot-${si}"></span>
   </div></div>`;
 };
@@ -1654,7 +1757,7 @@ Q.openPrint=function(d,number,cust,status,id){
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(number)}</b>
     ${canSend?`<button class="btn btn-sm btn-share" id="ps" title="Share internally (review / report / approval)">${WA_IC} Share</button>`:''}
-    <button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+    <button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);
   const f=m.querySelector('iframe');f.srcdoc=html;
   m.querySelector('#pc').onclick=()=>m.remove();
@@ -1664,7 +1767,7 @@ Q.openPrint=function(d,number,cust,status,id){
 };
 // ---------- Share PDF ke WhatsApp (seperti Share MoM di WorkBoard) ----------
 // Tidak mengubah status quotation. Untuk menandai TERKIRIM ke klien tetap lewat Aksi ▾ → Kirim / Share ke klien.
-const WA_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.03c-.25.69-1.44 1.32-1.98 1.36-.51.05-.98.24-3.3-.69-2.79-1.1-4.55-3.95-4.69-4.13-.14-.18-1.12-1.49-1.12-2.85 0-1.35.71-2.02.96-2.3.25-.27.55-.34.73-.34l.53.01c.17 0 .4-.06.62.48.25.6.84 2.06.91 2.21.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.36 1.46.29.15.46.12.63-.07.18-.2.73-.85.92-1.14.19-.3.38-.25.65-.15.27.1 1.7.8 2 .95.29.15.49.22.56.34.07.13.07.71-.18 1.4Z"/></svg>';
+const WA_IC='<i data-g3="chat" data-s="16"></i>';
 Q.waShare=async function(id,btn){
   if(Q.editing?.id===id&&Q.editing.dirty)return toast('Save the draft before sharing.',1);
   const r=Q.byId(id);if(!r)return;
@@ -1712,7 +1815,7 @@ Q.sendStart=async function(id,modal){
   if(r.status==='Draft'||!modal){modal?.remove();Q.openPrint(r2.data,r2.number,r2.customer,r2.status,id);}
   Q.sharePdf(r2);
 };
-const SHARE_IC='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg>';
+const SHARE_IC='<i data-g3="share" data-s="16"></i>';
 // Muat library PDF sekali saja (dipakai hanya saat Share)
 Q.loadPdfLibs=()=>Q._libs||(Q._libs=Promise.all([
   ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas],
@@ -1797,16 +1900,16 @@ Q.sendPanel=function(r,downloaded){
   const p=document.createElement('div');p.className='modal';p.style.zIndex=70;
   p.innerHTML=`<div class="box sendbox"><div class="mh"><b>Share ${esc(r.number)}</b><button class="btn btn-sm" id="sx">Close</button></div>
    <div class="sendbody">
-    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">${downloaded?'✅ PDF downloaded':'Save the PDF first'}</div>
+    <div class="sstep"><div class="dpn">1</div><div style="flex:1"><div class="dpt">${downloaded?'<i data-g3="check"></i> PDF downloaded':'Save the PDF first'}</div>
       <div class="hint">${downloaded?'Check your <b>Downloads</b> folder. If it is not there, click Save PDF.':''} File name: <b>${esc(Q.fileName(r.number,d.to,d.attn))}.pdf</b> — in the print window choose <b>Save as PDF</b>.</div>
-      <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px">⬇ Save PDF</button></div></div>
+      <button class="btn btn-sm btn-pri" id="spdf" style="margin-top:8px"><i data-g3="download" data-s="14"></i> Save PDF</button></div></div>
     <div class="sstep"><div class="dpn">2</div><div style="flex:1"><div class="dpt">Tujuan</div>
       <div class="g2" style="margin-top:6px"><div><label class="hint">Client email</label><input class="inp" id="sem" type="email" placeholder="name@company.com" value="${esc(saved.email||'')}"></div>
       <div><label class="hint">Client WhatsApp</label><input class="inp" id="swa" inputmode="tel" placeholder="0812…" value="${esc(saved.wa||'')}"></div></div>
       <label class="hint" style="display:block;margin-top:8px">Message (editable)</label><textarea class="inp" id="smsg" rows="9">${esc(msg)}</textarea></div></div>
     <div class="sstep"><div class="dpn">3</div><div style="flex:1"><div class="dpt">Send via</div>
-      <div class="sbtns"><button class="btn" id="sgm">✉️ Gmail</button><button class="btn" id="sml">📧 Email app</button><button class="btn" id="swb" style="background:#25D366;color:#fff;border-color:#25D366">💬 WhatsApp</button></div>
-      <div class="hint" style="margin-top:8px">⚠️ Attach the PDF from step 1 (usually in <b>Downloads</b>) before sending — the browser cannot attach files automatically.</div></div></div>
+      <div class="sbtns"><button class="btn" id="sgm"><i data-g3="mail"></i> Gmail</button><button class="btn" id="sml"><i data-g3="mail"></i> Email app</button><button class="btn" id="swb" style="background:#25D366;color:#fff;border-color:#25D366"><i data-g3="chat"></i> WhatsApp</button></div>
+      <div class="hint" style="margin-top:8px"><i data-g3="warn" data-s="14"></i> Attach the PDF from step 1 (usually in <b>Downloads</b>) before sending — the browser cannot attach files automatically.</div></div></div>
    </div></div>`;
   document.body.appendChild(p);
   const $p=q=>p.querySelector(q);
@@ -2015,20 +2118,20 @@ K.render=function(){
   const cnt=t=>t==='Semua'?rows.length:rows.filter(r=>(r.types||[]).includes(t)).length;
     const list=rows.filter(r=>K.tab==='Semua'||(r.types||[]).includes(K.tab))
     .filter(r=>!f||[r.name,r.npwp,r.address,r.notes,...(r.pics||[]).flatMap(p=>[p.name,p.phone,p.email])].join(' ').toLowerCase().includes(f));
-  const IC_EYE='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-  const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
-  const IC_COPY='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const IC_EYE='<i data-g3="eye" data-s="16"></i>';
+  const IC_DOTS='<i data-g3="more" data-s="18"></i>';
+  const IC_COPY='<i data-g3="copy" data-s="14"></i>';
   c.innerHTML=`
   <div class="toolbar">
-    <input class="inp" id="k-q" placeholder="🔍 Search name, PIC, phone, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <input class="inp" id="k-q" placeholder="Search name, PIC, phone, NPWP…" value="${esc(K.q)}" oninput="K.q=this.value;K.render();const e=$('#k-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <div style="flex:1"></div>
-    <button class="btn btn-pri" onclick="K.edit()">＋ New Contact</button>
+    <button class="btn btn-pri" onclick="K.edit()"><i data-g3="add"></i> New Contact</button>
   </div>
   <div class="ksum">
     ${['Semua',...CT_TYPES].map(t=>`<button class="ks${K.tab===t?' on':''} ks-${t}" onclick="K.setTab('${t}')"><i class="kd kd-${t}"></i><b>${cnt(t)}</b><span>${t==='Semua'?'All':t}</span></button>`).join('')}
   </div>
   <div class="card kcard">
-  ${list.length?`<table class="list klist"><thead><tr><th>Name</th><th class="kth-type"><label class="ktsel${K.tab!=='Semua'?' on':''}">${K.tab==='Semua'?'Type':K.tab}<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg><select onchange="K.setTab(this.value)" aria-label="Filter type">${['Semua',...CT_TYPES].map(t=>`<option value="${t}"${K.tab===t?' selected':''}>${t==='Semua'?'All':t}</option>`).join('')}</select></label></th><th>PIC</th><th>Phone / Email</th><th>Tax Status</th><th></th></tr></thead><tbody>
+  ${list.length?`<table class="list klist"><thead><tr><th>Name</th><th class="kth-type"><label class="ktsel${K.tab!=='Semua'?' on':''}">${K.tab==='Semua'?'Type':K.tab}<i data-g3="chevD" data-s="11"></i><select onchange="K.setTab(this.value)" aria-label="Filter type">${['Semua',...CT_TYPES].map(t=>`<option value="${t}"${K.tab===t?' selected':''}>${t==='Semua'?'All':t}</option>`).join('')}</select></label></th><th>PIC</th><th>Phone / Email</th><th>Tax Status</th><th></th></tr></thead><tbody>
   ${list.map(r=>{const p=(r.pics||[]).filter(x=>x.name||x.phone||x.email);const p0=p[0]||{};const t0=(r.types||[])[0]||'Customer';
     const ph=K.phones(p0.phone);
     return`<tr>
@@ -2039,7 +2142,7 @@ K.render=function(){
       <div class="kem">${p0.email?`<a href="mailto:${esc(p0.email)}" title="${esc(p0.email)}">${esc(p0.email)}</a>`:KNE}</div></td>
     <td data-l="Tax status">${r.tax_status?`<span class="badge ${TAX_CLS[r.tax_status]||'tx-non'}">${esc(r.tax_status)}</span>`:KNE}</td>
     <td class="actc"><div class="kacts"><button class="kib2" title="View" onclick="K.view('${r.id}')">${IC_EYE}</button><button class="kib2" title="Actions" onclick="K.menu(this,'${r.id}')">${IC_DOTS}</button></div></td></tr>`;}).join('')}
-  </tbody></table>`:`<div class="empty">${rows.length?'No matching contacts.':'No contacts yet. Click <b>＋ New Contact</b>.'}</div>`}
+  </tbody></table>`:`<div class="empty">${rows.length?'No matching contacts.':'No contacts yet. Click <b><i data-g3="add"></i> New Contact</b>.'}</div>`}
   </div>`;
 };
 K.menu=function(btn,id){
@@ -2056,7 +2159,7 @@ K.menu=function(btn,id){
 K.modal=function(title,body,foot){
   document.getElementById('kmodal')?.remove();
   const ov=document.createElement('div');ov.className='modal';ov.id='kmodal';
-  ov.innerHTML=`<div class="box kbox"><div class="mh"><b>${title}</b><button class="btn btn-sm" onclick="K.close()">✕</button></div><div class="kbody">${body}</div>${foot?`<div class="kfoot">${foot}</div>`:''}</div>`;
+  ov.innerHTML=`<div class="box kbox"><div class="mh"><b>${title}</b><button class="btn btn-sm" onclick="K.close()"><i data-g3="close" data-s="14"></i></button></div><div class="kbody">${body}</div>${foot?`<div class="kfoot">${foot}</div>`:''}</div>`;
   document.body.appendChild(ov);return ov;
 };
 K.close=()=>document.getElementById('kmodal')?.remove();
@@ -2105,8 +2208,8 @@ K.formHtml=function(){
       <input class="inp" placeholder="Title" value="${esc(p.title)}" oninput="K.f.pics[${pi}].title=this.value">
       <input class="inp" placeholder="Phone" value="${esc(p.phone)}" oninput="K.f.pics[${pi}].phone=this.value">
       <input class="inp" placeholder="Email" value="${esc(p.email)}" oninput="K.f.pics[${pi}].email=this.value">
-      <button class="ib" title="Remove PIC" onclick="K.f.pics.splice(${pi},1);if(!K.f.pics.length)K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">✕</button></div>`).join('')}
-    <button class="dtog" onclick="K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()">＋ PIC</button></div>
+      <button class="ib" title="Remove PIC" onclick="K.f.pics.splice(${pi},1);if(!K.f.pics.length)K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()"><i data-g3="close" data-s="14"></i></button></div>`).join('')}
+    <button class="dtog" onclick="K.f.pics.push({name:'',title:'',phone:'',email:''});K.redraw()"><i data-g3="add"></i> PIC</button></div>
   ${sup?`<div class="ksup"><div class="hint" style="font-weight:700;margin-bottom:8px">Supplier / Subcon details</div>
     <div class="grid g2">
       <div class="kf"><label class="hint">Bank</label><select class="inp" onchange="if(this.value==='_o'){K.f._bankOther=1;K.f.bank_name='';}else{K.f._bankOther=0;K.f.bank_name=this.value;}K.redraw()">
@@ -2181,8 +2284,8 @@ A.render=function(){
   const cnt=k=>{const gg=AGROUP.find(x=>x[0]===k);return gg[2]?rows.filter(a=>gg[2].includes(+a.class)).length:rows.length;};
   const list=rows.filter(a=>!g[2]||g[2].includes(+a.class)).filter(a=>!f||(a.code+' '+a.name).toLowerCase().includes(f));
   const ed=A.canEdit();
-  const IC_EDIT='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-  const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  const IC_EDIT='<i data-g3="edit" data-s="16"></i>';
+  const IC_DOTS='<i data-g3="more" data-s="18"></i>';
   let lastCls=null;
   const body=list.map(a=>{
     const sec=(!f&&a.class!==lastCls)?`<tr class="acls"><td colspan="6">${a.class} · ${ACLS[a.class]||''}</td></tr>`:'';lastCls=a.class;
@@ -2196,9 +2299,9 @@ A.render=function(){
       <td class="actc">${ed?`<div class="kacts"><button class="kib2" title="Edit" onclick="A.edit('${a.code}')">${IC_EDIT}</button><button class="kib2" title="Actions" onclick="A.menu(this,'${a.code}')">${IC_DOTS}</button></div>`:''}</td></tr>`;}).join('');
   c.innerHTML=`
   <div class="toolbar">
-    <input class="inp" id="a-q" placeholder="🔍 Search code or account name…" value="${esc(A.q)}" oninput="A.q=this.value;A.render();const e=$('#a-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <input class="inp" id="a-q" placeholder="Search code or account name…" value="${esc(A.q)}" oninput="A.q=this.value;A.render();const e=$('#a-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <div style="flex:1"></div>
-    ${ed?'<button class="btn btn-pri" onclick="A.edit()">＋ New Account</button>':''}
+    ${ed?'<button class="btn btn-pri" onclick="A.edit()"><i data-g3="add"></i> New Account</button>':''}
   </div>
   <div class="ksum asum">${AGROUP.map(([k,l])=>`<button class="ks${A.cls===k?' on':''}" onclick="A.setCls('${k}')"><i class="kd ad-${k}"></i><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
   <div class="card kcard">${list.length?`<table class="list klist alist"><thead><tr><th>Code</th><th>Account Name</th><th>Type</th><th>Normal Balance</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table>`
@@ -2300,7 +2403,7 @@ Q.toInput=async function(el){
   const q=el.value.trim().toLowerCase();
   const cs=K.rows.filter(c=>(c.types||[]).includes('Customer')&&(!q||c.name.toLowerCase().includes(q)||(c.pics||[]).some(p=>(p.name||'').toLowerCase().includes(q)))).slice(0,8);
   box.innerHTML=cs.map(c=>`<div class="cd-it" onmousedown="event.preventDefault();Q.pickCustomer('${c.id}')"><b>${esc(c.name)}</b><span class="hint">${esc([(c.pics||[])[0]?.name,c.address].filter(Boolean).join(' · '))}</span></div>`).join('')
-    +`<div class="cd-it cd-new" onmousedown="event.preventDefault();Q.newCustomer()">＋ New customer${q?` "<b>${esc(el.value.trim())}</b>"`:''}</div>`;
+    +`<div class="cd-it cd-new" onmousedown="event.preventDefault();Q.newCustomer()"><i data-g3="add"></i> New customer${q?` "<b>${esc(el.value.trim())}</b>"`:''}</div>`;
   box.classList.add('open');
 };
 Q.toClose=()=>$('#to-drop')?.classList.remove('open');
@@ -2422,8 +2525,8 @@ D.render=function(){
   else if(D.st!=='all')heads=heads.filter(r=>r.status===D.st);
   if(f)heads=heads.filter(r=>D.search(r).includes(f));
   heads.sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
-  const IC_EYE='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
-  const IC_DOTS='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  const IC_EYE='<i data-g3="eye" data-s="16"></i>';
+  const IC_DOTS='<i data-g3="more" data-s="18"></i>';
   const row=(r,sub)=>{
     const d=r.data||{},cur=r.currency||'IDR';
     let c2='',c3='',c5='';
@@ -2442,7 +2545,7 @@ D.render=function(){
     }
     const key=r.id,subs=D.subsOf(r),canX=subs.length>0,isOpen=canX&&D.open[key];
     return `<tr class="${r.status==='Cancelled'?'dcan':''}${isOpen?' dopen':''}">
-      <td data-l="No."><div class="dnum"><button class="dexp${canX?'':' off'}" ${canX?`onclick="D.open['${key}']=!D.open['${key}'];D.render()" title="Show related documents"`:`disabled title="${t==='PR'?'No PO yet':t==='PO'?'No DO yet':'No PO linked'}"`}>${isOpen?'▾':'▸'}</button><div><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${r.rev?` · <span class="drev">${D.chain(r).length-1} earlier version${D.chain(r).length>2?'s':''}</span>`:''}</div></div></div></td>
+      <td data-l="No."><div class="dnum"><button class="dexp${canX?'':' off'}" ${canX?`onclick="D.open['${key}']=!D.open['${key}'];D.render()" title="Show related documents"`:`disabled title="${t==='PR'?'No PO yet':t==='PO'?'No DO yet':'No PO linked'}"`}>${isOpen?'<i data-g3="chevD" data-s="12"></i>':'<i data-g3="chevR" data-s="12"></i>'}</button><div><div class="num">${esc(r.number)}</div><div class="hint dsm">${r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">No date</span>'}${r.rev?` · <span class="drev">${D.chain(r).length-1} earlier version${D.chain(r).length>2?'s':''}</span>`:''}</div></div></div></td>
       <td class="cust" data-l="${DT[t].party}">${c2}</td>
       <td class="amt" data-l="${t==='DO'?'Items':'Total'}">${c3}</td>
       <td data-l="Status">${D.stBadge(r)}<div class="hint dsm">${r.status==='Draft'?'':(r.signed_date?(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(r.signed_date)):`<span class="ne">${t==='PR'?'Approved Date':'Signed date'} empty</span>`)}</div></td>
@@ -2453,10 +2556,10 @@ D.render=function(){
   const sums=[['all','All',all.filter(D.live).length,tot.all],...months.map(m=>[m,ymLabel(m),cnt[m]||0,tot[m]])];
   c.innerHTML=`
   <div class="toolbar">
-    <input class="inp" id="d-q" placeholder="🔍 Search number, ${DT[t].party.toLowerCase()}, item…" value="${esc(D.q)}" oninput="D.q=this.value;D.render();const e=$('#d-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <input class="inp" id="d-q" placeholder="Search number, ${DT[t].party.toLowerCase()}, item…" value="${esc(D.q)}" oninput="D.q=this.value;D.render();const e=$('#d-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <select class="inp dsel" onchange="D.st=this.value;D.render()">${[['active','Active (not cancelled)'],['all','All'],['Draft',t==='PR'?'Waiting Approval':'Draft'],['Signed','Signed'],['Cancelled','Cancelled']].map(([k,l])=>`<option value="${k}" ${D.st===k?'selected':''}>${l}</option>`).join('')}</select>
     <div style="flex:1"></div>
-    <button class="btn btn-pri" onclick="D.newDoc('${t}')">＋ New ${t}${t==='PO'?' from PR':''}</button>
+    <button class="btn btn-pri" onclick="D.newDoc('${t}')"><i data-g3="add"></i> New ${t}${t==='PO'?' from PR':''}</button>
   </div>
   <div class="ksum dsum">${sums.map(([k,l,n,tt])=>`<button class="ks${D.ym===k?' on':''}" onclick="D.ym='${k}';D.render()"><b>${n}</b><span>${l}${t!=='DO'&&tt!=null?`<em>IDR ${dfmt(tt)}${fxm[k]?.est?' <small class="dest" title="Uses an estimated exchange rate">est.</small>':''}</em>${fxNote(k)}`:''}</span></button>`).join('')}</div>
   <div class="card kcard">${heads.length?`<table class="list dlist"><thead><tr><th>No.</th><th>${DT[t].party}${t==='PR'?' / Description':''}</th><th>${t==='DO'?'Items':'Total'}</th><th>Status</th><th>${t==='PO'?'Delivery':'PO'}</th><th></th></tr></thead><tbody>${heads.map(r=>row(r)).join('')}</tbody></table>`
@@ -2539,7 +2642,7 @@ D.view=function(id){
   const links=t==='PO'?D.deliveries(r).map(x=>esc(x.label)).join('<br>')+(D.prOfPO(r)?`${D.deliveries(r).length?'<br>':''}From ${esc(D.prOfPO(r).number)}`:'')
     :t==='PR'?D.posOfPR(r).map(p=>`<a href="#" onclick="K.close();D.view('${p.id}');return false">${esc(p.number)}</a> · ${esc(p.party)} · ${esc(D.stLabel(p))}`).join('<br>'):'';
   const hist=D.chain(r).filter(x=>x.id!==r.id);
-  const histHtml=hist.length?`<div class="dh" style="margin-top:16px">Revision History</div><div class="dhist">${hist.map(h=>`<div class="dhrow"><div><b>${esc(h.number)}</b><div class="hint">${h.doc_date?esc(fmtDate(h.doc_date)):''}${h.signed_date?' · '+(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(h.signed_date)):''} · ${t!=='DO'?esc(dmoney(h.total,h.currency||'IDR')):''}</div></div><div>${D.stBadge(h)} <button class="btn btn-sm" onclick="K.close();D.view('${h.id}')">View</button> <button class="btn btn-sm" onclick="K.close();D.print('${h.id}')">🖨 Print</button></div></div>`).join('')}</div>`:'';
+  const histHtml=hist.length?`<div class="dh" style="margin-top:16px">Revision History</div><div class="dhist">${hist.map(h=>`<div class="dhrow"><div><b>${esc(h.number)}</b><div class="hint">${h.doc_date?esc(fmtDate(h.doc_date)):''}${h.signed_date?' · '+(t==='PR'?'Approved ':'Signed ')+esc(fmtDate(h.signed_date)):''} · ${t!=='DO'?esc(dmoney(h.total,h.currency||'IDR')):''}</div></div><div>${D.stBadge(h)} <button class="btn btn-sm" onclick="K.close();D.view('${h.id}')">View</button> <button class="btn btn-sm" onclick="K.close();D.print('${h.id}')"><i data-g3="print"></i> Print</button></div></div>`).join('')}</div>`:'';
   K.modal(esc(r.number),`
     <div style="margin-bottom:10px">${D.stBadge(r)} ${d.legacy?'<span class="badge dleg" title="Imported from the Excel workbook.">From Excel</span>':''}</div>
     ${ln('Date',r.doc_date?esc(fmtDate(r.doc_date)):'<span class="ne">—</span>')}${ln(DT[t].party,esc(r.party))}
@@ -2553,7 +2656,7 @@ D.view=function(id){
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
     <div style="margin-top:12px">${items}</div>${histHtml}`,
-    `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}${t==='PO'&&r.status==='Signed'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newPRF('${id}')">Receive Invoice</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')">🖨 View / Print</button>`);
+    `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}${t==='PO'&&r.status==='Signed'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newPRF('${id}')">Receive Invoice</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')"><i data-g3="print"></i> View / Print</button>`);
 };
 
 // ---------- Print ----------
@@ -2569,7 +2672,7 @@ D.print=async function(id){
   else html=D.printHtml(r);
   const isCI=r.doc_type==='CI';let mode=r.data?.print_mode==='itemized'?'itemized':'lumpsum';
   const m=document.createElement('div');m.className='modal';
-  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b>${isCI?`<div class="dmode"><button class="btn btn-sm" data-m="lumpsum">Lumpsum</button><button class="btn btn-sm" data-m="itemized">Itemized</button></div>`:''}<button class="btn btn-pri btn-sm" id="pp">🖨 Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
+  m.innerHTML=`<div class="box"><div class="mh"><b>${esc(r.number)}</b>${isCI?`<div class="dmode"><button class="btn btn-sm" data-m="lumpsum">Lumpsum</button><button class="btn btn-sm" data-m="itemized">Itemized</button></div>`:''}<button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button><button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
   document.body.appendChild(m);const f=m.querySelector('iframe');
   const show=()=>{if(isCI){html=D.printHtml(r,mode);m.querySelectorAll('.dmode button').forEach(b=>b.classList.toggle('btn-pri',b.dataset.m===mode));}f.srcdoc=html;};
   m.querySelectorAll('.dmode button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;show();});show();
@@ -2954,7 +3057,7 @@ D.openForm=async function(){
   if(f.t==='PR'&&!Q.rows){try{Q.rows=await api.list()||[];}catch(e){Q.rows=null;}}
   if(f.t==='PR'){try{await I.ensure();}catch(e){}}
   K.modal(`${f.id?'Edit':'New'} ${DT[f.t].t} · <span class="hint">${esc(f.number)}</span>`,D.formHtml(),
-    `<button class="btn" onclick="D.preview()">👁 Preview</button><div style="flex:1"></div><button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-save" onclick="D.save()">Save Draft</button>`);
+    `<button class="btn" onclick="D.preview()"><i data-g3="eye"></i> Preview</button><div style="flex:1"></div><button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="d-save" onclick="D.save()">Save Draft</button>`);
   document.querySelector('#kmodal .kbox')?.classList.add('dbox');
 };
 D.redraw=function(){const b=document.querySelector('#kmodal .kbody');if(b){const st=b.scrollTop,foc=document.activeElement?.id;b.innerHTML=D.formHtml();b.scrollTop=st;if(foc){const e=document.getElementById(foc);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length);}catch(_){}}}}};
@@ -2985,8 +3088,8 @@ D.itemsTable=function(cols,items,path){
   ${items.map((it,k)=>`<tr><td class="c">${k+1}</td>${cols.map(c=>`<td>${c.custom?c.custom(it,k):c.ro?`<div class="dro">${c.ro(it)}</div>`:c.ta?`<textarea class="inp" rows="1" id="di-${path}-${k}-${c.k}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">${esc(it[c.k]??'')}</textarea>`
     :c.sel?`<select class="inp" onchange="${c.sel.on(k)}">${c.sel.opts(it)}</select>`
     :`<input class="inp${c.num?' r':''}" id="di-${path}-${k}-${c.k}" ${c.list?`list="${c.list}"`:''} value="${esc(it[c.k]??'')}" oninput="D.f.doc.${path}[${k}].${c.k}=this.value;D.refreshTotals()">`}</td>`).join('')}
-  <td><button class="kib2" title="Remove" onclick="D.f.doc.${path}.splice(${k},1);D.redraw()">✕</button></td></tr>`).join('')}</tbody></table>
-  <button class="btn btn-sm" style="margin-top:6px" onclick="D.f.doc.${path}.push(D.blankItem(D.f.t));D.redraw()">＋ Add item</button></div>`;
+  <td><button class="kib2" title="Remove" onclick="D.f.doc.${path}.splice(${k},1);D.redraw()"><i data-g3="close" data-s="14"></i></button></td></tr>`).join('')}</tbody></table>
+  <button class="btn btn-sm" style="margin-top:6px" onclick="D.f.doc.${path}.push(D.blankItem(D.f.t));D.redraw()"><i data-g3="add"></i> Add item</button></div>`;
 };
 D.supList=()=>`<datalist id="d-sup">${D.suppliers().map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>`;
 D.prForm=function(d){
@@ -2999,8 +3102,8 @@ D.prForm=function(d){
     +D.fl('Sales Reference * (SO or Quotation no.)',D.inp('sales_ref',d.sales_ref,'e.g. SO-AMS-202611-1001')):'<div class="hint" style="align-self:center">Internal Use: AMS\'s own use (e.g. PPE, office supplies). No selling value needed.</div>'}</div>
   ${d.purpose==='sale'?`<div class="grid g3">${D.fl('Selling Value * (to customer, excl. VAT)',`<input class="inp r" id="df-selling_value" value="${esc(d.selling_value??'')}" oninput="D.set('selling_value',this.value)">`)}</div>`:''}
   <div class="dh">Items</div>${D.supList()}
-  ${I.datalist()}<div class="dnote" style="margin-top:0">Pick each item from the <b>Item List</b> (type to search by code or name). New item? Click <b>＋ New</b> on the row — the code is given automatically.</div>
-  ${D.itemsTable([{k:'code',l:'Code (Item List)',w:'210px',custom:(it,k)=>`<div class="dipick"><input class="inp${it.code&&it.code!=='-'&&!I.byCode(it.code)?' bad':''}" list="d-itemlist" value="${esc(it.code==='-'?'- — no code (discount / adjustment line)':(I.byCode(it.code)?I.label(I.byCode(it.code)):(it.code||'')))}" placeholder="Search item…" onchange="I.pickRow(${k},this.value)"><button class="btn btn-sm" title="Add a new item to the Item List" onclick="I.newForRow(${k})">＋ New</button></div>`},{k:'desc',l:'Description',ta:1,w:'220px'},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'last_stock',l:'Last Stock',w:'64px',num:1},{k:'price',l:'Price',w:'100px',num:1},{k:'unit',l:'Unit',w:'58px'},
+  ${I.datalist()}<div class="dnote" style="margin-top:0">Pick each item from the <b>Item List</b> (type to search by code or name). New item? Click <b><i data-g3="add"></i> New</b> on the row — the code is given automatically.</div>
+  ${D.itemsTable([{k:'code',l:'Code (Item List)',w:'210px',custom:(it,k)=>`<div class="dipick"><input class="inp${it.code&&it.code!=='-'&&!I.byCode(it.code)?' bad':''}" list="d-itemlist" value="${esc(it.code==='-'?'- — no code (discount / adjustment line)':(I.byCode(it.code)?I.label(I.byCode(it.code)):(it.code||'')))}" placeholder="Search item…" onchange="I.pickRow(${k},this.value)"><button class="btn btn-sm" title="Add a new item to the Item List" onclick="I.newForRow(${k})"><i data-g3="add"></i> New</button></div>`},{k:'desc',l:'Description',ta:1,w:'220px'},{k:'qty',l:'PR Qty',w:'64px',num:1},{k:'last_stock',l:'Last Stock',w:'64px',num:1},{k:'price',l:'Price',w:'100px',num:1},{k:'unit',l:'Unit',w:'58px'},
     {k:'_t',l:'Total Price',w:'104px',ro:it=>dfmt(dn(it.qty)*dn(it.price),cur==='IDR'?0:2)},{k:'project',l:'Project',w:'100px'},{k:'supplier',l:'Supplier (Remarks)',w:'150px',list:'d-sup'},{k:'note',l:'Remarks',ta:1,w:'150px'}],d.items,'items')}
   <div id="d-tot" class="dtot">${D.totHtml()}</div>
   ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
@@ -3098,7 +3201,7 @@ D.doForm=function(d){
   <div class="grid g3">${D.fl('Forwarder',D.inp('ship.forwarder',sh.forwarder))}${D.fl('Route',D.inp('ship.route',sh.route))}${D.fl('Container No.',D.inp('ship.container_no',sh.container_no))}</div>
   <div class="grid g3">${D.fl('Pick-up vehicle plate no.',D.inp('ship.plate_no',sh.plate_no))}${D.fl('Pick-up driver name',D.inp('ship.driver',sh.driver))}${D.fl('Total packages',D.inp('ship.total_packages',sh.total_packages))}</div>
   <div class="dh">Items</div>${secs}
-  <button class="btn btn-sm" onclick="D.f.doc.sections.push({title:'',items:[]});D.redraw()">＋ Add section</button>
+  <button class="btn btn-sm" onclick="D.f.doc.sections.push({title:'',items:[]});D.redraw()"><i data-g3="add"></i> Add section</button>
   ${D.fl('Notes (one per line)',`<textarea class="inp" rows="3" oninput="D.f.doc.notes=this.value.split('\\n')">${esc((d.notes||[]).join('\n'))}</textarea>`,'dmt')}
   <div class="dh">Signatures</div>
   <div class="grid g4">${D.fl('Sent by',D.inp('sign.sent_by',sg.sent_by))}${D.fl('Company',D.inp('sign.sent_co',sg.sent_co))}${D.fl('Acknowledged by',D.inp('sign.ack_by',sg.ack_by))}${D.fl('Company',D.inp('sign.ack_co',sg.ack_co))}</div>
@@ -3125,7 +3228,7 @@ D.save=async function(){
   if(f.t==='PO'&&!d.pr_id)return toast('Choose the PR first. A PO is always made from a PR.',1);
   if(f.t==='PO'&&!String(d.supplier?.name||'').trim())return toast('Supplier name is required.',1);
   if(f.t!=='DO'&&f.t!=='CI'&&!d.items.length)return toast('Add at least one item.',1);
-  if(f.t==='PR'){const bad=d.items.find(i=>String(i.code||'').trim()!=='-'&&!I.byCode(i.code));if(bad)return toast(`Item "${String(bad.desc||'').slice(0,40)}": pick it from the Item List (or add it with ＋ New).`,1);
+  if(f.t==='PR'){const bad=d.items.find(i=>String(i.code||'').trim()!=='-'&&!I.byCode(i.code));if(bad)return toast(`Item "${String(bad.desc||'').slice(0,40)}": pick it from the Item List (or add it with <i data-g3="add"></i> New).`,1);
     if(d.purpose!=='sale'){delete d.selling_value;delete d.sales_ref;delete d.sales_ref_qid;}const pe=D.prPurposeError(d);if(pe)return toast(pe,1);}
   if(f.t==='DO'&&!String(d.deliver_to?.name||'').trim())return toast('"Deliver to" name is required.',1);
   const b=$('#d-save');if(b){b.disabled=true;b.textContent='Saving…';}
@@ -3162,10 +3265,10 @@ I.render=function(){
   const adm=D.canAdmin();
   c.innerHTML=`
   <div class="toolbar">
-    <input class="inp" id="i-q" placeholder="🔍 Search code, item name, category…" value="${esc(I.q)}" oninput="I.q=this.value;I.render();const e=$('#i-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+    <input class="inp" id="i-q" placeholder="Search code, item name, category…" value="${esc(I.q)}" oninput="I.q=this.value;I.render();const e=$('#i-q');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
     <div style="flex:1"></div>
-    <button class="btn" onclick="I.editCat()">＋ Category</button>
-    <button class="btn btn-pri" onclick="I.newItem()">＋ New Item</button>
+    <button class="btn" onclick="I.editCat()"><i data-g3="add"></i> Category</button>
+    <button class="btn btn-pri" onclick="I.newItem()"><i data-g3="add"></i> New Item</button>
   </div>
   <div class="ksum isum"><button class="ks${I.cat==='all'?' on':''}" onclick="I.cat='all';I.render()"><b>${rows.length}</b><span>All items</span></button>
     ${I.cats.map(k=>`<button class="ks${I.cat===k.code?' on':''}" title="${esc(k.name)}" onclick="I.cat='${k.code}';I.render()"><b>${rows.filter(r=>r.category===k.code).length}</b><span><i class="icode">${esc(k.code)}</i>${esc(k.name)}</span></button>`).join('')}</div>
@@ -3183,7 +3286,7 @@ I.nextCode=cat=>{if(!cat)return'';const n=Math.max(0,...(I.rows||[]).filter(r=>r
 I.newItem=function(onDone,preset){
   I._done=onDone||null;
   K.modal('New Item',`<div class="kf"><label class="hint">Category *</label><select class="inp" id="i-cat" onchange="$('#i-next').textContent=I.nextCode(this.value)||'—'"><option value="">— choose —</option>${I.catOpts('')}</select></div>
-    <div class="hint" style="margin:-4px 0 10px">Code: <b id="i-next">—</b> (automatic) · <a href="#" onclick="I.editCat(null,true);return false">＋ new category</a></div>
+    <div class="hint" style="margin:-4px 0 10px">Code: <b id="i-next">—</b> (automatic) · <a href="#" onclick="I.editCat(null,true);return false"><i data-g3="add"></i> new category</a></div>
     <div class="kf"><label class="hint">Item name *</label><input class="inp" id="i-name" value="${esc(preset?.name||'')}" placeholder="e.g. Ball Valve 1/2&quot; SS316"></div>
     <div class="kf"><label class="hint">Unit</label><input class="inp" id="i-unit" value="${esc(preset?.unit||'')}" placeholder="Pcs, Set, m, Btg…"></div>`,
     `<button class="btn" onclick="K.close();I._back&&I._back()">Cancel</button><button class="btn btn-pri" id="i-ok">Save item</button>`);
