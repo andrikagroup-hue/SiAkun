@@ -567,6 +567,7 @@ function pc_ensure(): void {
   pc_fix_v4();
   pc_fix_v5();
   pc_post_tr1();
+  pc_fix_v6();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
@@ -641,6 +642,55 @@ function pc_post_tr1(): void {
     }
     setting_put('pc_post_tr1', jenc(['status_before' => $r['status'], 'at' => now6()]));
   });
+}
+// Sekali jalan (24 Des 2026, permintaan Ratu): kartu Flazz dipisah sejak 31 Okt 2026 sesuai CR PT. AMS.
+// Voucher/baris Flazz pindah ke Cash Account 1-11400; baris yang tergabung dengan kas tunai dipisah jadi voucher sendiri (nomor berikutnya di bulan itu).
+// Transfer pembukaan TR.12.0001 dihapus supaya tidak dobel (salinan lengkapnya disimpan di setting) dan nomornya boleh dipakai lagi.
+// Semua atau tidak sama sekali: total kas per bulan dicek sama sebelum dan sesudah.
+const PC_FLAZZ_V6 = [['2026-10-31', 'in', 'DB.100005', '2-21100'], ['2026-11-04', 'out', 'CR.10003', '6-12400'], ['2026-11-29', 'out', 'CR.10016', '6-12400']];
+function pc_month_totals(): array {
+  $t = [];
+  foreach (q("SELECT ym,total,data FROM siakun_docs WHERE doc_type='PCV' AND status='Posted'")->fetchAll() as $r) { $dir = jdec($r['data'])['dir']; $t[$r['ym']] = round(($t[$r['ym']] ?? 0) + ($dir === 'in' ? 1 : ($dir === 'out' ? -1 : 0)) * (float)$r['total'], 2); }
+  ksort($t); return array_filter($t, fn($v) => $v != 0);
+}
+function pc_fix_v6(): void {
+  if (setting_get('pc_fix_v6') !== null || db()->inTransaction()) return;
+  try {
+    tx(function () {
+      $before = pc_month_totals(); $res = [];
+      foreach (PC_FLAZZ_V6 as [$date, $dir, $ref, $acc]) {
+        $hit = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND status='Posted' AND doc_date=? FOR UPDATE", [$date])->fetchAll(), function ($r) use ($dir, $ref, $acc) {
+          $d = jdec($r['data']); return $d['dir'] === $dir && ($d['legacy_ref'] ?? '') === $ref && count(array_filter($d['lines'], fn($l) => $l['account'] === $acc)) === 1; }));
+        if (count($hit) !== 1) throw new Exception("$date $ref: voucher not found uniquely (" . count($hit) . ')');
+        $r = $hit[0]; $d = jdec($r['data']);
+        $mv = array_values(array_filter($d['lines'], fn($l) => $l['account'] === $acc)); $rest = array_values(array_filter($d['lines'], fn($l) => $l['account'] !== $acc));
+        if (!$rest) {
+          $d['cash_account'] = ACC_FLAZZ; $d['journal'] = pc_journal($d);
+          q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), 'system', now6(), $r['id']]);
+          $res[] = $r['number'] . ': cash account Flazz'; continue;
+        }
+        $y = (int)$r['year']; $m = (int)substr($date, 5, 2); $n = pc_next($dir, $y, $m, true); $num = pc_number($dir, $m, $n);
+        q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, 'PC' . pc_code($dir) . sprintf('%02d', $m), $y]);
+        $nd = $d; $nd['lines'] = $mv; $nd['cash_account'] = ACC_FLAZZ; $nd['bsi_withdrawal'] = false; $nd['bsi_ref'] = ''; $nd['files'] = []; unset($nd['split_from']); $nd['split_voucher'] = $r['number']; $nd['journal'] = pc_journal($nd);
+        $d['lines'] = $rest; $d['split_voucher'] = $num; $d['journal'] = pc_journal($d);
+        q('UPDATE siakun_docs SET total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [(float)array_sum(array_column($rest, 'amount')), jenc($d), 'system', now6(), $r['id']]);
+        q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,?,?,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
+          [uuid4(), $y, pc_base($dir, $m, $n), $r['ym'], $num, $date, $r['party'], $r['contact_id'], (float)array_sum(array_column($mv, 'amount')), jenc($nd), $r['created_by'], now6(), 'system', now6()]);
+        $res[] = $r['number'] . ' split: Flazz line now ' . $num;
+      }
+      $tr = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no=? FOR UPDATE", [pc_base('tr', 12, 1)]);
+      if ($tr && $tr['doc_date'] === '2026-12-01' && (jdec($tr['data'])['to_account'] ?? '') === ACC_FLAZZ) {
+        setting_put('pc_deleted_' . $tr['number'], jenc($tr));
+        q('DELETE FROM siakun_files WHERE doc_id=?', [$tr['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$tr['id']]);
+        $lo = pc_base('tr', 12, 0); $mx = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no BETWEEN ? AND ?", [$lo, $lo + 9999]) ?? $lo) - $lo;
+        q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='PCTR12' AND year=2026", [$mx]);
+        $res[] = $tr['number'] . ' deleted';
+      } else $res[] = 'TR.12.0001 not found';
+      if (pc_month_totals() != $before) throw new Exception('monthly totals would change');
+      setting_put('pc_fix_v6', jenc(['result' => $res, 'at' => now6()]));
+      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Flazz separated from 31 Oct 2026', implode('; ', $res), now6()]);
+    });
+  } catch (Throwable $e) { error_log('siakun pc_fix_v6: ' . $e->getMessage()); setting_put('pc_fix_v6', jenc(['error' => $e->getMessage(), 'at' => now6()])); }
 }
 // arah: out = Cash Out (CR), in = Cash In (DB), tr = Cash Transfer antar akun kas (TR)
 function pc_code(string $dir): string { return ['in' => 'DB', 'tr' => 'TR'][$dir] ?? 'CR'; }
