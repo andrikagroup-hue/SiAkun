@@ -568,6 +568,7 @@ function pc_ensure(): void {
   pc_fix_v5();
   pc_post_tr1();
   pc_fix_v6();
+  pc_fix_v7();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
@@ -692,6 +693,52 @@ function pc_fix_v6(): void {
     });
   } catch (Throwable $e) { error_log('siakun pc_fix_v6: ' . $e->getMessage()); setting_put('pc_fix_v6', jenc(['error' => $e->getMessage(), 'at' => now6()])); }
 }
+// Sekali jalan (24 Des 2026, permintaan Ratu). Semua atau tidak sama sekali; total kas per bulan dicek tetap sama.
+// (1) batas aset Rp1.000.000/unit: nama Standard Transactions + 4 baris lama pindah ke 6-12500; (2) tiga pengeluaran Nov 2026 dibayar Flazz;
+// (3) Standard Transaction "Project Materials" + baris U-Bolt di CR.12.0007 pindah ke 5-12100.
+function pc_fix_v7(): void {
+  if (setting_get('pc_fix_v7') !== null || db()->inTransaction()) return;
+  pc_std_schema();
+  try {
+    tx(function () {
+      $before = pc_month_totals(); $res = [];
+      $save = function (array $r, array $d): void { $d['journal'] = pc_journal($d); q('UPDATE siakun_docs SET total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [(float)array_sum(array_column($d['lines'], 'amount')), jenc($d), 'system', now6(), $r['id']]); };
+      foreach ([['Small Office Equipment (below Rp300,000/unit)', 'Small Office Equipment (below Rp1,000,000/unit)'], ['Office Equipment (Asset)', 'Office Equipment (Asset, Rp1,000,000/unit and above)'], ['Furniture & Fixtures (Asset)', 'Furniture & Fixtures (Asset, Rp1,000,000/unit and above)']] as [$old, $new])
+        $res[] = $new . ': ' . (q('UPDATE siakun_pc_std SET name=?, updated_by=?, updated_at=? WHERE name=?', [$new, 'system', now6(), $old])->rowCount() ? 'renamed' : 'not found');
+      $so = acct('6-12500');
+      foreach ([['CR.20010', '1-21400'], ['CR.20015', '1-21100'], ['CR.40002', '1-21400'], ['CR.70012', '1-21400']] as [$ref, $acc]) {
+        $hit = []; foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND status='Posted' FOR UPDATE")->fetchAll() as $r) { $d = jdec($r['data']); if (($d['legacy_ref'] ?? '') !== $ref) continue; foreach ($d['lines'] as $i => $l) if ($l['account'] === $acc && $l['amount'] < 1000000) $hit[] = [$r, $d, $i]; }
+        if (count($hit) !== 1) throw new Exception($ref . ': asset line not found uniquely (' . count($hit) . ')');
+        [$r, $d, $i] = $hit[0]; $l = $d['lines'][$i];
+        $l['moved_from'] = $acc; $l['account'] = $so['code']; $l['account_name'] = $so['name']; $l['note'] = trim(($l['note'] ?? '') . ' · Moved from ' . $acc . ': asset threshold is now IDR 1,000,000 (24 Dec 2026)', ' ·');
+        $d['lines'][$i] = $l; $save($r, $d); $res[] = $r['number'] . ': ' . $acc . ' -> 6-12500';
+      }
+      foreach ([['2026-11-03', 'CR.10002', 'Duplikat Kunci'], ['2026-11-05', 'CR.10004', 'Isi pulsa'], ['2026-11-09', 'CR.10006', 'Air Mineral']] as [$date, $ref, $desc]) {
+        $is = fn($l) => stripos($l['desc'], $desc) === 0;
+        $hit = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND status='Posted' AND doc_date=? FOR UPDATE", [$date])->fetchAll(), function ($r) use ($ref, $is) { $d = jdec($r['data']); return $d['dir'] === 'out' && ($d['legacy_ref'] ?? '') === $ref && pc_cash($d) === ACC_PETTY && count(array_filter($d['lines'], $is)) === 1; }));
+        if (count($hit) !== 1) throw new Exception("$date $ref: voucher not found uniquely (" . count($hit) . ')');
+        $r = $hit[0]; $d = jdec($r['data']); $mv = array_values(array_filter($d['lines'], $is)); $rest = array_values(array_filter($d['lines'], fn($l) => !$is($l)));
+        if (!$rest) { $d['cash_account'] = ACC_FLAZZ; $save($r, $d); $res[] = $r['number'] . ': cash account Flazz'; continue; }
+        $n = pc_next('out', 2026, 11, true); $num = pc_number('out', 11, $n); q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='PCCR11' AND year=2026", [$n]);
+        $nd = $d; $nd['lines'] = $mv; $nd['cash_account'] = ACC_FLAZZ; $nd['files'] = []; unset($nd['split_from']); $nd['split_voucher'] = $r['number']; $nd['journal'] = pc_journal($nd);
+        $d['lines'] = $rest; $d['split_voucher'] = $num; $save($r, $d);
+        q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',2026,?,0,?,?,?,?,?,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
+          [uuid4(), pc_base('out', 11, $n), $r['ym'], $num, $date, $r['party'], $r['contact_id'], (float)array_sum(array_column($mv, 'amount')), jenc($nd), $r['created_by'], now6(), 'system', now6()]);
+        $res[] = $r['number'] . ' split: Flazz line now ' . $num;
+      }
+      $pm = acct('5-12100'); $std = one("SELECT * FROM siakun_pc_std WHERE name='Project Materials'");
+      if (!$std) { q('INSERT INTO siakun_pc_std VALUES(?,?,?,?,1,?,?,?,?)', [uuid4(), 'Project Materials', $pm['code'], 'out', 'system', now6(), 'system', now6()]); $std = one("SELECT * FROM siakun_pc_std WHERE name='Project Materials'"); $res[] = 'Project Materials added'; }
+      $r = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND number='CR.12.0007' AND status IN ('Draft','Posted') FOR UPDATE"); $d = $r ? jdec($r['data']) : ['lines' => []];
+      $ix = array_keys(array_filter($d['lines'], fn($l) => $l['account'] === '5-12500' && preg_match('/u[\s-]*bolt/i', ($l['note'] ?? '') . ' ' . $l['desc'])));
+      if (count($ix) === 1) { $l = $d['lines'][$ix[0]]; $l['std_id'] = $std['id']; $l['desc'] = $std['name']; $l['account'] = $pm['code']; $l['account_name'] = $pm['name']; $d['lines'][$ix[0]] = $l; $save($r, $d); $res[] = 'CR.12.0007 U-Bolt: 5-12500 -> 5-12100'; }
+      else $res[] = 'CR.12.0007 U-Bolt line not found (' . count($ix) . ')';
+      if (pc_month_totals() != $before) throw new Exception('monthly totals would change');
+      setting_put('coa_asset_policy', COA_ASSET_POLICY);
+      setting_put('pc_fix_v7', jenc(['result' => $res, 'at' => now6()]));
+      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Asset threshold, Flazz Nov 2026, Project Materials', implode('; ', $res), now6()]);
+    });
+  } catch (Throwable $e) { error_log('siakun pc_fix_v7: ' . $e->getMessage()); setting_put('pc_fix_v7', jenc(['error' => $e->getMessage(), 'at' => now6()])); }
+}
 // arah: out = Cash Out (CR), in = Cash In (DB), tr = Cash Transfer antar akun kas (TR)
 function pc_code(string $dir): string { return ['in' => 'DB', 'tr' => 'TR'][$dir] ?? 'CR'; }
 function pc_number(string $dir, int $m, int $n): string { return pc_code($dir) . '.' . sprintf('%02d', $m) . '.' . sprintf('%04d', $n); }
@@ -789,7 +836,7 @@ const PC_STD_SEED = [
   ['out', 'Staff Meals', '6-12300'],
   ['out', 'Meeting & Guest Refreshments', '6-13200'],
   ['out', 'Cleaning & Household Supplies', '6-12400'],
-  ['out', 'Small Office Equipment (below Rp300,000/unit)', '6-12500'],
+  ['out', 'Small Office Equipment (below Rp1,000,000/unit)', '6-12500'],
   ['out', 'Building Service Charge (IPL)', '6-12600'],
   ['out', 'Security Fee', '6-12600'],
   ['out', 'Community Dues & Donations', '6-19100'],
@@ -807,8 +854,8 @@ const PC_STD_SEED = [
   ['out', 'Professional Fees (Notary, Consultant)', '6-15000'],
   ['out', 'Licenses & Permits', '6-15100'],
   ['out', 'Miscellaneous Expenses', '6-19900'],
-  ['out', 'Office Equipment (Asset)', '1-21100'],
-  ['out', 'Furniture & Fixtures (Asset)', '1-21400'],
+  ['out', 'Office Equipment (Asset, Rp1,000,000/unit and above)', '1-21100'],
+  ['out', 'Furniture & Fixtures (Asset, Rp1,000,000/unit and above)', '1-21400'],
   ['out', 'Office Renovation', '1-21500']];
 // Perbaikan rincian baris voucher hasil import (24 Des 2026, permintaan Ratu). Sekali jalan.
 // Cari voucher per tanggal + Ref lama; baris lama (jumlah = total rincian) diganti baris rincian. Total voucher tidak berubah.
@@ -1354,7 +1401,7 @@ const COA_ADD_20261224 = [
 ];
 const COA_NOTES_20261224 = ['1-21500' => 'Renovation & installation of the rented shophouse: interior, kitchen set, curtains, PABX, electrical installation, PLN power upgrade, glass, WPC.',
   '6-12300' => 'Coffee, gallon water, staff meals.', '6-12500' => 'Small items below the asset threshold: cables, sockets, padlocks, kettle.', '6-12600' => 'Shophouse service charge (IPL), security dues.', '6-19100' => 'Neighbourhood (RT/RW) social dues.'];
-const COA_ASSET_POLICY = 'Fixed asset policy: an item used for more than 1 year with a price of at least IDR 300,000 per unit is recorded as a fixed asset; below that it is expensed.';
+const COA_ASSET_POLICY = 'Fixed asset policy: an item used for more than 1 year with a price of at least IDR 1,000,000 per unit is recorded as a fixed asset (items bought as one system, e.g. CCTV, count as one unit); below that it is expensed to 6-12500 and kept on the physical inventory list.';
 const COA_JOURNAL_MAP = [['1-10001', '1-11100', ''], ['1-10002', '1-11200', ''], ['1-16001', '1-24100', ''], ['1-17001', '1-21100', 'printer, phone, CCTV, laptop, electronics'], ['1-17001', '1-21400', 'desk, chair, cabinet, whiteboard'],
   ['1-17002', '1-21500', ''], ['1-17091', '1-22100', 'per asset (office equipment)'], ['1-17091', '1-22400', 'per asset (furniture)'], ['2-20001', '2-21100', ''], ['6-60001', '6-11000', ''], ['6-60002', '6-12100', ''], ['6-60003', '6-12100', ''],
   ['6-60004', '6-18100', ''], ['6-60005', '6-12300', ''], ['6-60006', '6-12200', ''], ['6-60007', '6-12400', ''], ['6-60008', '6-12500', ''], ['6-60009', '6-14000', ''], ['6-60010', '6-12600', ''], ['6-60011', '6-16000', ''],
@@ -1404,7 +1451,7 @@ function coa_migrate_cash(): void {
 }
 $FN['siakun_coa_info'] = function (array $a) {
   require_session($a['p_session_token'] ?? null); coa_migrate();
-  return ['policy' => setting_get('coa_asset_policy') ?? COA_ASSET_POLICY, 'map' => jdec(setting_get('coa_journal_map') ?? 'null') ?? COA_JOURNAL_MAP, 'migration' => jdec(setting_get('coa_mig_20261224') ?? 'null')];
+  return ['policy' => COA_ASSET_POLICY, 'map' => jdec(setting_get('coa_journal_map') ?? 'null') ?? COA_JOURNAL_MAP, 'migration' => jdec(setting_get('coa_mig_20261224') ?? 'null')];
 };
 
 // ----- menu User (Admin/Director): buat & atur user, tanpa self-register -----
