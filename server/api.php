@@ -1240,6 +1240,63 @@ $FN['siakun_bk_party'] = function (array $a) {
     audit($u, 'doc', 'Bank transaction name filled in', $r['number'] . ' — ' . $name); return bk_row($r['id']);
   });
 };
+// Samakan nama pihak dengan Contacts: semua dokumen Posted bernama sama yang belum terhubung ke kontak.
+// Hanya nama (dan memo baris bank); nama lama disimpan di party_old. Akun, jumlah, tanggal, nomor tidak tersentuh
+$FN['siakun_bk_match'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $from = trim(s($a['p_from'] ?? '')); if ($from === '') throw new ApiError('Name is required');
+    $c = one('SELECT id,name FROM siakun_contacts WHERE id=?', [s($a['p_contact_id'] ?? '')]); if (!$c) throw new ApiError('Choose a name from Contacts');
+    $name = trim((string)$c['name']); $nums = [];
+    foreach (q("SELECT * FROM siakun_docs WHERE doc_type='BKV' AND status='Posted' AND party=? AND contact_id IS NULL ORDER BY number FOR UPDATE", [$from])->fetchAll() as $r) {
+      $d = dget($r); if ($name !== $from) $d['party_old'] = $from; $d['party'] = $name; $d['contact_id'] = $c['id'];
+      foreach ($d['journal'] ?? [] as $i => $j) if ($j['account'] === $d['bank']) $d['journal'][$i]['memo'] = ($d['dir'] === 'in' ? 'Received from ' : 'Paid to ') . $name;
+      q('UPDATE siakun_docs SET party=?, contact_id=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$name, $c['id'], jenc($d), $u['username'], now6(), $r['id']]);
+      audit($u, 'doc', 'Bank transaction name matched to Contacts', $r['number'] . ' — ' . $from . ' → ' . $name); $nums[] = $r['number'];
+    }
+    if (!$nums) throw new ApiError('No unlinked Posted document with this name');
+    return ['numbers' => $nums, 'name' => $name];
+  });
+};
+// Pisahkan PPN Masukan dari pembayaran supplier yang sudah Posted: dokumen lama di-Void, dibuat ulang (Posted) dengan tanggal dan total sama.
+// Baris: [nomor BPV, total, PPN, nomor faktur pajak, tanggal faktur, invoice supplier]
+const BK_VAT_IN = '1-15100';
+$FN['siakun_bk_vat'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); $rows = $a['p_rows'] ?? null; if (!is_array($rows) || !$rows) throw new ApiError('No data');
+  $run = function () use ($rows, $u, $a) {
+    $b0 = bk_balances(); $out = []; $sum = 0.0;
+    foreach ($rows as $i => $x) {
+      $x = array_map(fn($v) => trim(s($v)), array_pad(array_values((array)$x), 6, '')); [$num, $tot, $vat, $fp, $fd, $inv] = $x; $k = 'Line ' . ($i + 1) . ' (' . $num . '): ';
+      $r = one("SELECT * FROM siakun_docs WHERE doc_type='BKV' AND number=? FOR UPDATE", [$num]); if (!$r) throw new ApiError($k . 'document not found');
+      $d = dget($r); if ($r['status'] !== 'Posted' || $d['dir'] !== 'out') throw new ApiError($k . 'only a Posted BPV');
+      if (!preg_match('/^\d{17}$/', $fp)) throw new ApiError($k . 'the tax invoice number must be 17 digits');
+      if (!($fdate = datev($fd))) throw new ApiError($k . 'tax invoice date is required'); if ($inv === '') throw new ApiError($k . 'supplier invoice is required');
+      $dup = one("SELECT number FROM siakun_docs WHERE status IN ('Posted','Draft') AND doc_type IN ('BKV','PCV','BPV') AND data LIKE ?", ['%' . $fp . '%']); if ($dup) throw new ApiError($k . 'this tax invoice is already used in ' . $dup['number']);
+      $vat = round((float)numv($vat), 2); $t = bk_total($d['lines']);
+      if (abs($t - (float)numv($tot)) > 0.004) throw new ApiError($k . 'the total is ' . number_format($t, 2, '.', ',') . ', not as given');
+      if (count($d['lines']) !== 1 || $d['lines'][0]['account'] === BK_VAT_IN) throw new ApiError($k . 'only for a document with one line and no input VAT yet');
+      if (!empty($d['files'])) throw new ApiError($k . 'has an uploaded proof; correct it by hand');
+      $net = round($t - $vat, 2); if ($vat <= 0 || abs($net * 0.11 - $vat) > 1) throw new ApiError($k . 'the VAT is not 11% of the amount before VAT');
+      $fpt = 'Tax Invoice No. ' . $fp . ', ' . date('j M Y', strtotime($fdate));
+      $n = $d; foreach (['party_filled', 'void', 'reversal'] as $z) unset($n[$z]);
+      $l = $d['lines'][0]; $l['amount'] = $net; if (!empty($d['party_old'])) $l['desc'] = str_replace($d['party_old'], $d['party'], $l['desc']); $l['note'] = 'Supplier invoice ' . $inv;
+      $n['lines'] = bk_lines([$l, ['account' => BK_VAT_IN, 'desc' => 'Input VAT - ' . $inv, 'amount' => $vat, 'note' => $fpt]], $d['bank']);
+      if (empty($n['contact_id'])) { $c = one('SELECT id FROM siakun_contacts WHERE LOWER(TRIM(name))=LOWER(?)', [$n['party']]); $n['contact_id'] = $c['id'] ?? null; }
+      $n['note'] = $fpt . ' (' . $inv . ')'; $n['replaces'] = $num; $n['posted_at'] = now6(); $n['posted_by'] = $u['username']; $n['journal'] = bk_journal($n);
+      if (abs(bk_total($n['lines']) - $t) > 0.004) throw new ApiError($k . 'total changed');
+      $new = bk_row(bk_insert($u, $n, 'Posted'));
+      $GLOBALS['FN']['siakun_bk_void'](['p_session_token' => $a['p_session_token'] ?? null, 'p_id' => $r['id'], 'p_reason' => 'Input VAT split, replaced by ' . $new['number']]);
+      audit($u, 'doc', 'Bank transaction replaced (input VAT split)', $num . ' → ' . $new['number']);
+      $sum += $vat; $out[] = ['old' => $num, 'new' => $new['number'], 'party' => $n['party'], 'date' => $d['date'], 'total' => $t, 'net' => $net, 'vat' => $vat];
+    }
+    $b1 = bk_balances(); if ($b1 != $b0) throw new ApiError('Stopped: the bank balance would change');
+    $v = 0.0; $by = [];
+    foreach (q("SELECT number,data FROM siakun_docs WHERE status='Posted' AND doc_type IN ('BKV','PCV','BPV') ORDER BY doc_date,number")->fetchAll() as $r) { $s = 0.0; foreach (jdec($r['data'])['journal'] ?? [] as $j) if ($j['account'] === BK_VAT_IN) $s += (float)$j['debit'] - (float)$j['credit']; if ($s) { $by[] = [$r['number'], round($s, 2)]; $v += $s; } }
+    return ['rows' => $out, 'vat' => round($sum, 2), 'balances' => $b1, 'vat_balance' => round($v, 2), 'vat_docs' => $by];
+  };
+  if (!empty($a['p_dry'])) { db()->beginTransaction(); try { return $run(); } finally { db()->rollBack(); } } // cek saja: tidak ada yang tersimpan
+  return tx($run);
+};
 // Hapus hanya Draft; nomornya tidak dipakai ulang (penghitung tidak mundur)
 $FN['siakun_bk_delete'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
