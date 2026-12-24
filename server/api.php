@@ -126,7 +126,7 @@ function user_menus(array $u): ?array {
 }
 function can_menu(array $u, string $menu): bool { $m = user_menus($u); return $m === null || in_array($menu, $m, true); }
 function need_menu(array $u, string $menu): void { if (!can_menu($u, $menu)) throw new ApiError('You do not have access to this menu', 403); }
-function doc_menu(string $t): string { return $t === 'CI' ? 'do' : (in_array($t, ['PRF', 'BPV', 'PCV'], true) ? 'kas' : strtolower($t)); }
+function doc_menu(string $t): string { return $t === 'CI' ? 'do' : (in_array($t, ['PRF', 'BPV', 'PCV', 'BKV'], true) ? 'kas' : strtolower($t)); }
 
 // ---------- nomor quotation ----------
 function roman(int $m): ?string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][$m - 1] ?? null; }
@@ -237,7 +237,7 @@ $FN['siakun_google_link'] = function (array $a) {
 // =====================================================================
 const ACC_AP = '2-11100';   // Accounts Payable – Trade (Hutang Usaha)
 const ACC_ADV = '1-14100';  // Advances to Suppliers (Uang Muka Pembelian)
-const CB_TYPES = ['PRF', 'BPV', 'PCV'];
+const CB_TYPES = ['PRF', 'BPV', 'PCV', 'BKV'];
 const FX_CURS = ['EUR', 'USD', 'SGD'];
 const PRF_DOCS = ['invoice' => 'Invoice', 'tax2' => 'Tax Invoice (2 copies)', 'do' => 'Delivery Order', 'btb' => 'BTB (Goods Receipt)', 'po_copy' => 'PO copy'];
 function ensure_cb_schema(): void {
@@ -529,7 +529,7 @@ $FN['siakun_file_put'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
   return tx(function () use ($a, $u) {
     $r = doc_get_lock(s($a['p_doc_id'] ?? ''));
-    if (!in_array($r['doc_type'], ['BPV', 'PCV'], true) || in_array($r['status'], ['Reversed', 'Void'], true)) throw new ApiError('Upload is only for an active payment voucher');
+    if (!in_array($r['doc_type'], ['BPV', 'PCV', 'BKV'], true) || in_array($r['status'], ['Reversed', 'Void'], true)) throw new ApiError('Upload is only for an active payment voucher');
     $name = trim(basename(s($a['p_name'] ?? 'file'))) ?: 'file'; $mime = s($a['p_mime'] ?? '');
     if (!preg_match('#^(image/(png|jpeg|webp)|application/pdf)$#', $mime)) throw new ApiError('Only PDF, JPG, PNG or WEBP files');
     $bin = base64_decode(s($a['p_data'] ?? ''), true); if ($bin === false || $bin === '') throw new ApiError('Empty file');
@@ -1135,6 +1135,133 @@ $FN['siakun_pc_report_sign'] = function (array $a) {
   $x = setting_get('pc_sign_' . $ym);
   if ($x === null) { $x = jenc(['prepared' => sign_user($u['username'])] + signatories() + ['at' => now6()]); setting_put('pc_sign_' . $ym, $x); audit($u, 'doc', 'Petty Cash Report issued', $ym); }
   return jdec($x);
+};
+
+// =====================================================================
+//  BANK TRANSACTIONS (25 Des 2026) — satu baris rekening koran = satu dokumen.
+//  Uang masuk = Payment Receipt Form (PRF-BSI-YYYYMM-NNNN), uang keluar = Bank Payment Voucher (BPV-BSI-YYYYMM-NNNN).
+//  Nomor urut ulang tiap bulan per bank per arah, dikunci UNIQUE(doc_type,year,base_no,rev), tidak dipakai ulang, tidak masuk Document Register.
+//  Disimpan di siakun_docs doc_type 'BKV'. base_no = bank*10.000.000 + (masuk 1.000.000) + bulan*10.000 + urut.
+//  PRF tagihan supplier dan BPV pembayaran supplier (doc_type PRF/BPV) tidak disentuh.
+// =====================================================================
+const BK_BANKS = ['1-11200' => ['BSI', 1], '1-11300' => ['MDR', 2]];
+function bk_base(string $bank, string $dir, int $m, int $n): int { return BK_BANKS[$bank][1] * 10000000 + ($dir === 'in' ? 1000000 : 0) + $m * 10000 + $n; }
+function bk_number(string $bank, string $dir, int $y, int $m, int $n): string { return ($dir === 'in' ? 'PRF' : 'BPV') . '-' . BK_BANKS[$bank][0] . '-' . $y . sprintf('%02d', $m) . '-' . sprintf('%04d', $n); }
+function bk_counter(string $bank, string $dir, int $m): string { return 'B' . BK_BANKS[$bank][1] . ($dir === 'in' ? 'I' : 'O') . sprintf('%02d', $m); }
+function bk_take(string $bank, string $dir, int $y, int $m): int {
+  $cn = bk_counter($bank, $dir, $m); q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,0)', [$cn, $y]);
+  $last = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$cn, $y]);
+  $lo = bk_base($bank, $dir, $m, 0); $mx = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='BKV' AND year=? AND base_no BETWEEN ? AND ?", [$y, $lo, $lo + 9999]) ?? $lo) - $lo;
+  $n = max($last, $mx) + 1; if ($n > 9999) throw new ApiError('Number limit for this month reached');
+  q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, $cn, $y]); return $n;
+}
+function bk_lines(array $lines, string $bank): array {
+  $out = [];
+  foreach ($lines as $i => $l) {
+    $code = s($l['account'] ?? ''); $amt = round((float)numv(s($l['amount'] ?? '0')), 2); $desc = trim(s($l['desc'] ?? '')); $note = trim(s($l['note'] ?? ''));
+    if ($code === '' && $amt == 0 && $desc === '' && $note === '') continue;
+    $k = 'Line ' . ($i + 1) . ': '; $ac = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]);
+    if (!$ac || $ac['kind'] !== 'Detail' || !(int)$ac['active']) throw new ApiError($k . 'choose an active detail account' . ($code !== '' ? ' (' . $code . ')' : ''));
+    if ($code === $bank) throw new ApiError($k . 'the account cannot be the same bank');
+    if (isset(PC_CASH[$code])) throw new ApiError($k . 'money between the bank and ' . PC_CASH[$code] . ' is recorded in Petty Cash (Cash In / Cash Out), not here');
+    if ($desc === '') throw new ApiError($k . 'description is required');
+    if ($amt <= 0) throw new ApiError($k . 'amount must be more than 0');
+    $o = ['account' => $code, 'account_name' => $ac['name'], 'desc' => $desc, 'amount' => $amt]; if ($note !== '') $o['note'] = $note; $out[] = $o;
+  }
+  if (!$out) throw new ApiError('Add at least one line');
+  return $out;
+}
+function bk_total(array $lines): float { return round((float)array_sum(array_column($lines, 'amount')), 2); }
+function bk_journal(array $d): array {
+  $b = acct($d['bank']); $in = $d['dir'] === 'in'; $t = bk_total($d['lines']);
+  $bk = ['date' => $d['date'], 'account' => $b['code'], 'account_name' => $b['name'], 'memo' => $d['party'] !== '' ? ($in ? 'Received from ' : 'Paid to ') . $d['party'] : ($in ? 'Bank receipt' : 'Bank payment'), 'debit' => $in ? $t : 0, 'credit' => $in ? 0 : $t];
+  $ls = array_map(fn($l) => ['date' => $d['date'], 'account' => $l['account'], 'account_name' => $l['account_name'], 'memo' => $l['desc'], 'debit' => $in ? 0 : $l['amount'], 'credit' => $in ? $l['amount'] : 0], $d['lines']);
+  return $in ? array_merge([$bk], $ls) : array_merge($ls, [$bk]);
+}
+function bk_insert(array $u, array $doc, string $status): string {
+  $y = (int)substr($doc['date'], 0, 4); $m = (int)substr($doc['date'], 5, 2); $n = bk_take($doc['bank'], $doc['dir'], $y, $m); $id = uuid4(); $num = bk_number($doc['bank'], $doc['dir'], $y, $m, $n);
+  q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'BKV\',?,?,0,?,?,?,?,?,?,\'IDR\',?,NULL,?,NULL,?,?,?,?)',
+    [$id, $y, bk_base($doc['bank'], $doc['dir'], $m, $n), $y . sprintf('%02d', $m), $num, $doc['date'], $doc['party'], $doc['contact_id'] ?? null, $status, bk_total($doc['lines']), jenc($doc), $u['username'], now6(), $u['username'], now6()]);
+  return $id;
+}
+function bk_sign(string $username): array { return ['prepared' => sign_user($username), 'approved' => signatories()['approved']]; }
+function bk_row(string $id): array { return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$id])); }
+function bk_lock(array $a): array { $r = doc_get_lock(s($a['p_id'] ?? '')); if ($r['doc_type'] !== 'BKV') throw new ApiError('Not a bank transaction'); return $r; }
+$FN['siakun_bk_save'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); $p = $a['p_bk'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $id = s($p['id'] ?? ''); $old = $id !== '' ? bk_lock(['p_id' => $id]) : null; $od = $old ? dget($old) : [];
+    if ($old && $old['status'] !== 'Draft') throw new ApiError('Only a Draft can be edited');
+    $dir = $old ? $od['dir'] : (s($p['dir'] ?? '') === 'in' ? 'in' : 'out'); $bank = $old ? $od['bank'] : s($p['bank'] ?? '');
+    if (!isset(BK_BANKS[$bank])) throw new ApiError('Choose the bank account');
+    $d = datev(s($p['date'] ?? '')); if (!$d) throw new ApiError('Date is required');
+    if ($old && substr($d, 0, 7) !== substr((string)$old['doc_date'], 0, 7)) throw new ApiError('The month cannot be changed after the number is issued (' . $old['number'] . ')');
+    $party = trim(s($p['party'] ?? '')); if ($party === '') throw new ApiError(($dir === 'in' ? 'Received From' : 'Paid To') . ' is required');
+    $doc = array_merge($od, ['dir' => $dir, 'bank' => $bank, 'date' => $d, 'party' => $party, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'ref' => trim(s($p['ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')),
+      'lines' => bk_lines(is_array($p['lines'] ?? null) ? $p['lines'] : [], $bank), 'files' => $od['files'] ?? []]);
+    unset($doc['review']); $doc['sign'] = bk_sign($old ? (string)$old['created_by'] : $u['username']); $doc['journal'] = bk_journal($doc);
+    if ($old) { $nid = $old['id']; q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$d, $party, $doc['contact_id'], bk_total($doc['lines']), jenc($doc), $u['username'], now6(), $nid]); }
+    else $nid = bk_insert($u, $doc, 'Draft');
+    $r = bk_row($nid); audit($u, 'doc', 'Bank transaction ' . ($old ? 'updated' : 'created'), $r['number']); return $r;
+  });
+};
+$FN['siakun_bk_post'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = bk_lock($a); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be posted');
+    $d = dget($r); if (!empty($d['review'])) throw new ApiError('This draft is marked for review. Edit and save it first.');
+    $d['lines'] = bk_lines($d['lines'], $d['bank']); $d['journal'] = bk_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
+    q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Bank transaction posted', $r['number'] . ' IDR ' . number_format((float)$r['total'], 2, '.', ',')); return bk_row($r['id']);
+  });
+};
+$FN['siakun_bk_void'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = bk_lock($a); if ($r['status'] !== 'Posted') throw new ApiError('Only a Posted document can be voided. A Draft can be deleted.');
+    $why = trim(s($a['p_reason'] ?? '')); if ($why === '') throw new ApiError('Reason is required');
+    $d = dget($r); $rd = wib_today(); $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $why];
+    $d['reversal'] = $d['void'] + ['journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Void of ' . $r['number'] . ' — ' . $why, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
+    q("UPDATE siakun_docs SET status='Void', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Bank transaction void', $r['number'] . ' — ' . $why); return bk_row($r['id']);
+  });
+};
+// Hapus hanya Draft; nomornya tidak dipakai ulang (penghitung tidak mundur)
+$FN['siakun_bk_delete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null);
+  return tx(function () use ($a, $u) {
+    $r = bk_lock($a); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be deleted. A Posted document can only be voided.');
+    if (!is_admin_role($u) && $r['created_by'] !== $u['username']) throw new ApiError('Only the person who made this draft, Admin or Director can delete it', 403);
+    q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]);
+    audit($u, 'doc', 'Bank transaction draft deleted (number not reused)', $r['number']); return true;
+  });
+};
+// Saldo buku per bank = semua jurnal dokumen Posted yang menyentuh akun bank (bank, petty cash, pembayaran supplier)
+function bk_balances(): array {
+  $b = array_map(fn() => 0.0, BK_BANKS);
+  foreach (q("SELECT data FROM siakun_docs WHERE status='Posted' AND doc_type IN ('BKV','PCV','BPV')")->fetchAll() as $r) foreach (jdec($r['data'])['journal'] ?? [] as $j) if (isset($b[$j['account']])) $b[$j['account']] += (float)$j['debit'] - (float)$j['credit'];
+  return array_map(fn($x) => round($x, 2), $b);
+}
+// Import riwayat rekening koran (sekali, Admin). Data dikirim dari luar repo (tidak ada data bisnis di GitHub).
+// Baris: [no,tanggal,bank,arah,pihak,ref,teks rekening koran,[[akun,jumlah,keterangan,catatan],…],alasan-ditinjau ('' = Posted)]
+$FN['siakun_bk_import'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin']); $rows = $a['p_rows'] ?? null; if (!is_array($rows) || !$rows) throw new ApiError('No data');
+  if ((int)val("SELECT COUNT(*) FROM siakun_docs WHERE doc_type='BKV' AND data LIKE '%\"imported\":true%'") > 0) throw new ApiError('Bank history has already been imported');
+  $run = function () use ($rows, $u) {
+    $sum = []; $sign = bk_sign($u['username']);
+    foreach ($rows as $x) {
+      [$no, $d, $bank, $dir, $party, $ref, $stmt, $ls, $rev] = $x; $k = 'Row ' . $no . ': ';
+      if (!isset(BK_BANKS[$bank]) || !in_array($dir, ['in', 'out'], true) || !($d = datev(s($d)))) throw new ApiError($k . 'invalid bank, direction or date');
+      try { $lines = bk_lines(array_map(fn($l) => ['account' => $l[0], 'amount' => $l[1], 'desc' => $l[2], 'note' => $l[3] ?? ''], $ls), $bank); } catch (ApiError $e) { throw new ApiError($k . $e->getMessage()); }
+      $doc = ['dir' => $dir, 'bank' => $bank, 'date' => $d, 'party' => trim(s($party)), 'contact_id' => null, 'ref' => trim(s($ref)), 'stmt' => trim(s($stmt)), 'note' => '', 'lines' => $lines, 'files' => [], 'imported' => true, 'src_row' => (int)$no, 'sign' => $sign];
+      if ($rev) $doc['review'] = s($rev); else { $doc['posted_at'] = now6(); $doc['posted_by'] = $u['username']; }
+      $doc['journal'] = bk_journal($doc); bk_insert($u, $doc, $rev ? 'Draft' : 'Posted');
+      $g = ($dir === 'in' ? 'PRF' : 'BPV') . ' ' . BK_BANKS[$bank][0] . ' ' . ($rev ? 'Draft' : 'Posted'); $sum[$g]['n'] = ($sum[$g]['n'] ?? 0) + 1; $sum[$g]['t'] = round(($sum[$g]['t'] ?? 0) + bk_total($lines), 2);
+    }
+    ksort($sum); return ['groups' => $sum, 'balances' => bk_balances()];
+  };
+  if (!empty($a['p_dry'])) { db()->beginTransaction(); try { return $run(); } finally { db()->rollBack(); } } // uji coba: tidak ada yang tersimpan
+  return tx(function () use ($run, $u, $rows) { $r = $run(); audit($u, 'doc', 'Bank history imported', count($rows) . ' documents'); return $r; });
 };
 
 // Import riwayat kas kecil (sekali, Admin). Data dikirim dari luar repo (tidak ada data bisnis di GitHub).
@@ -2166,7 +2293,7 @@ $FN['siakun_item_category_save'] = function (array $a) {
 function menu_gate(string $fn, array $a): void {
   static $fixed = ['siakun_contact_save' => 'kontak', 'siakun_contact_delete' => 'kontak', 'siakun_account_save' => 'coa', 'siakun_account_delete' => 'coa',
     'siakun_item_save' => 'items', 'siakun_item_category_save' => 'items'];
-  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : (preg_match('/^siakun_(prf|bpv|pc|file)_/', $fn) ? 'kas' : null));
+  $menu = $fixed[$fn] ?? (str_starts_with($fn, 'siakun_q_') ? 'quotation' : (preg_match('/^siakun_(prf|bpv|pc|bk|file)_/', $fn) ? 'kas' : null));
   $isDoc = in_array($fn, ['siakun_doc_save', 'siakun_doc_next_number', 'siakun_doc_revise', 'siakun_doc_delete', 'siakun_doc_set_status', 'siakun_doc_set_signed_date', 'siakun_doc_set_fx', 'siakun_ci_create'], true);
   if ($menu === null && !$isDoc) return;
   $tok = $a['p_session_token'] ?? null; if ($tok === null) return; // fungsi sendiri yang menolak
