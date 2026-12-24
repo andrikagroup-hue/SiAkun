@@ -98,7 +98,16 @@ table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;m
 i[data-g3]{display:inline-flex;align-items:center;justify-content:center;font-style:normal;vertical-align:-3px;line-height:0}
 svg.g3{display:inline-block;overflow:visible;flex:none}
 .stat{position:relative}.stat .sti{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
-.nav-i .ic svg.g3,.bnav .bi .ic svg.g3,.btn-pri svg.g3{filter:drop-shadow(0 0 1.2px rgba(255,255,255,.5))}
+/* ikon menu samping: kotak krem terang di atas navy */
+.nav-i{padding:6px 10px;gap:11px}
+.nav-i .ic{width:40px!important;height:40px;min-width:40px;flex:none;border-radius:11px;background:linear-gradient(160deg,#fffdf6,#f3ead2);box-shadow:0 2px 5px rgba(0,0,0,.35),inset 0 1px 0 #fff;border:1px solid rgba(214,180,90,.35);display:inline-flex;align-items:center;justify-content:center}
+.nav-i .ic svg.g3{width:32px!important;height:32px!important}
+.nav-i:hover .ic{background:linear-gradient(160deg,#fffef9,#f7f0dc)}
+.nav-i.active .ic{background:linear-gradient(160deg,#fffef8,#fbf3dc);border:1.5px solid #d9a92c;box-shadow:0 0 0 2px rgba(217,169,44,.25),0 2px 6px rgba(0,0,0,.4)}
+.nav-i.soon{opacity:1;color:#64748b}.nav-i.soon .tag{opacity:.8}.nav-i.soon .ic{opacity:.82;filter:saturate(.75)}
+.nav{overflow-y:auto}
+/* tombol utama (latar teal): ikon di kotak krem kecil */
+.btn-pri i[data-g3]{background:linear-gradient(160deg,#fffdf6,#f3ead2);border-radius:6px;padding:2px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
 @media (max-width:900px){.stat .sti svg.g3{width:32px;height:32px}}
 .nav-i .ic{width:24px;display:inline-flex;align-items:center;justify-content:center}
 #page-ic{display:inline-flex;margin-right:10px;line-height:0}#page-ic:empty{display:none}
