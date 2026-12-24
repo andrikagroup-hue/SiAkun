@@ -824,7 +824,7 @@ P.html=function(){const ym=P.ym||today().slice(0,7),op=P.opening(ym),adm=isAdmDi
   const rs=P.rows(ym);let din=0,dout=0;rs.forEach(r=>r.data.dir==='in'?din+=dn(r.total):dout+=dn(r.total));
   const mName=m=>new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   return`<div class="toolbar"><select class="inp" style="max-width:190px" onchange="P.ym=this.value;C.render()">${P.months().map(m=>`<option value="${m}" ${m===ym?'selected':''}>${esc(mName(m))}</option>`).join('')}</select>
-    <div style="flex:1"></div>${adm?`<button class="btn" onclick="P.openingDlg()">Opening balance</button>`:''}<button class="btn" onclick="P.report('${ym}')"><i data-g3="reports"></i> Petty Cash Report</button>
+    <div style="flex:1"></div>${USER?.role==='Admin'&&!P.all().some(r=>r.data?.imported)?`<button class="btn" onclick="P.importDlg()"><i data-g3="upload"></i> Import history</button>`:''}${adm?`<button class="btn" onclick="P.openingDlg()">Opening balance</button>`:''}<button class="btn" onclick="P.report('${ym}')"><i data-g3="reports"></i> Petty Cash Report</button>
     <button class="btn" onclick="P.form(null,'in')"><i data-g3="add"></i> Cash In</button><button class="btn btn-pri" onclick="P.form(null,'out')"><i data-g3="add"></i> Cash Out</button></div>
   ${op.missing?`<div class="hint" style="color:#b45309;margin:-4px 0 8px"><i data-g3="warn" data-s="14"></i> Opening balance of petty cash has not been set yet${adm?' — click <b>Opening balance</b>':' (Admin)'}.</div>`:''}
   <div class="ksum dsum"><div class="ks"><b>${dfmt(op.amount)}</b><span>Opening balance<em>${esc(fmtDate(op.date||ym+'-01'))}</em></span></div>
@@ -839,6 +839,35 @@ P.openingDlg=function(){const o=P.set?.opening||{};
     <div class="grid g2">${D.fl('Date','<input class="inp" type="date" id="po-d" value="'+esc(o.date||today().slice(0,8)+'01')+'">')}${D.fl('Amount (IDR)','<input class="inp" id="po-a" value="'+esc(o.amount??'')+'">')}</div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" onclick="P.saveOpening()">Save</button>`);};
 P.saveOpening=async function(){try{P.set=await papi.settings({p_opening:{date:$('#po-d').value,amount:$('#po-a').value.replace(/,/g,'')}});K.close();toast('Saved');C.render();}catch(e){toast(e.message,1);}};
+// ---------- import riwayat kas kecil (sheet "Jurnal Kas", sekali, Admin) ----------
+P.importDlg=function(){K.modal('Import petty cash history',`<div class="hint" style="margin-bottom:10px">Choose <b>Jurnal Kas Kecil AMS 2026.xlsx</b>. Only the sheet <b>Jurnal Kas</b> is read. One Ref + date = one voucher; Ref kept as it is; the same Ref on different dates is kept separate and marked <b>Duplicate (legacy)</b>; rows without Ref get a new number. All vouchers are Posted and tagged Imported. Opening balance is reset to 0. This can be done once.</div><input type="file" id="pi-f" accept=".xlsx"><div id="pi-p" style="margin-top:10px"></div>`,
+  `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pi-ok" disabled onclick="P.impRun()">Import</button>`);
+  $('#pi-f').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#pi-p').textContent='Reading…';try{P.imp=await P.impParse(f);$('#pi-p').innerHTML=P.impSummary(P.imp,null);$('#pi-ok').disabled=false;}catch(err){$('#pi-p').textContent='Could not read the file: '+err.message;}};};
+P.impParse=async function(file){await R.loadXlsx();const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});const ws=wb.Sheets['Jurnal Kas'];if(!ws)throw new Error('sheet "Jurnal Kas" not found');
+  const A=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});const hi=A.findIndex(r=>r&&r[0]==='No'&&r[3]==='Ref');if(hi<0)throw new Error('header row not found');
+  const H=A[hi],c=n=>H.indexOf(n);const ci={d:c('Tanggal'),ref:c('Ref'),ka:c('Keterangan Asli'),k:c('Keterangan'),dr:c('Kode Debit'),cr:c('Kode Kredit'),amt:c('Jumlah'),note:c('Catatan'),no:c('No')};
+  const addr=(r,col)=>XLSX.utils.encode_cell({r,c:col});
+  const num=(r,col)=>{const cell=ws[addr(r,col)];if(!cell)return 0;if(typeof cell.v==='number')return cell.v;const f=String(cell.f||cell.v||'').replace(/^=/,'');if(/^[0-9+\-*/(). ]+$/.test(f))return Function('return ('+f+')')();throw new Error('amount not readable at row '+(r+1));};
+  const iso=v=>typeof v==='number'?new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10):String(v).slice(0,10);
+  const rows=[];for(let i=hi+1;i<A.length;i++){const r=A[i];if(!r||r[ci.no]==null||r[ci.d]==null)continue;
+    rows.push({row:r[ci.no],date:iso(r[ci.d]),ref:String(r[ci.ref]??'').trim(),ka:String(r[ci.ka]??''),desc:String(r[ci.k]??'').trim(),dr:String(r[ci.dr]??'').trim(),cr:String(r[ci.cr]??'').trim(),amount:Math.round(num(i,ci.amt)*100)/100,note:String(r[ci.note]??'').trim()});}
+  const bad=rows.filter(x=>(x.dr==='1-11100')===(x.cr==='1-11100'));if(bad.length)throw new Error('rows without exactly one Petty Cash (1-11100) side: '+bad.map(x=>x.row).join(', '));
+  const dates={};rows.forEach(x=>{(dates[x.ref]=dates[x.ref]||new Set()).add(x.date);});
+  const G=new Map();rows.forEach(x=>{const inn=x.dr==='1-11100',k=x.ref==='-'||x.ref===''?'-|'+x.date+'|'+x.ka:x.ref+'|'+x.date;
+    if(!G.has(k))G.set(k,{row:x.row,ref:x.ref===''?'-':x.ref,date:x.date,dir:inn?'in':'out',dup:x.ref!=='-'&&x.ref!==''&&dates[x.ref].size>1,lines:[]});
+    const g=G.get(k);if(g.dir!==(inn?'in':'out'))throw new Error('Ref '+x.ref+' on '+x.date+' mixes cash in and cash out');
+    g.lines.push({row:x.row,desc:x.desc,account:inn?x.cr:x.dr,amount:x.amount,note:x.note});});
+  return{rows,vouchers:[...G.values()]};};
+P.impSummary=function(d,res){const m={};let bal=0,neg=0;d.rows.forEach(x=>{const k=x.date.slice(0,7),o=m[k]=m[k]||{i:0,o:0,b:0};if(x.dr==='1-11100')o.i+=x.amount;else o.o+=x.amount;});
+  Object.keys(m).sort().forEach(k=>{bal+=m[k].i-m[k].o;m[k].b=bal;});let b2=0;d.rows.forEach(x=>{b2+=x.dr==='1-11100'?x.amount:-x.amount;if(b2<0)neg++;});
+  const dups=[...new Set(d.vouchers.filter(v=>v.dup).map(v=>v.ref))];
+  return`<div><b>${d.vouchers.length}</b> vouchers, <b>${d.rows.length}</b> lines · ${d.rows[0]?.date} – ${d.rows.at(-1)?.date}${neg?` · <b style="color:#b91c1c">balance goes below 0 on ${neg} rows</b>`:''}</div>
+   ${res?`<div style="margin-top:6px;color:#047857"><b>Imported.</b> Debit ${dfmt(res.debit)} = Credit ${dfmt(res.credit)}${res.new_numbers.length?' · new numbers: '+esc(res.new_numbers.join(', ')):''}</div>`:''}
+   <div class="hint" style="margin-top:6px">Duplicate (legacy): ${esc(dups.join(', ')||'none')}</div>
+   <table class="dmini" style="margin-top:8px"><thead><tr><th>Month</th><th class="r">Cash In</th><th class="r">Cash Out</th><th class="r">Closing (file)</th>${res?'<th class="r">Closing (SiAkun)</th>':''}</tr></thead><tbody>${(()=>{let sb=0;return Object.keys(m).sort().map(k=>{sb+=res?(+res.months[k]||0):0;return`<tr><td>${k}</td><td class="r">${dfmt(m[k].i)}</td><td class="r">${dfmt(m[k].o)}</td><td class="r"><b>${dfmt(m[k].b)}</b></td>${res?`<td class="r" style="color:${Math.abs(sb-m[k].b)<.01?'#047857':'#b91c1c'}"><b>${dfmt(sb)}</b></td>`:''}</tr>`;}).join('');})()}</tbody></table>`;};
+P.impRun=async function(){const b=$('#pi-ok');b.disabled=true;b.textContent='Importing…';
+  try{const res=await rpc('siakun_pc_import',{p_session_token:token(),p_vouchers:P.imp.vouchers});await D.load();P.set=await papi.settings();$('#pi-p').innerHTML=P.impSummary(P.imp,res);b.textContent='Done';toast('Imported '+res.vouchers+' vouchers');if(PAGE==='kas')C.render();}
+  catch(e){toast(e.message,1);$('#pi-p').insertAdjacentHTML('afterbegin',`<div style="color:#b91c1c;margin-bottom:6px"><b>${esc(e.message)}</b></div>`);b.textContent='Import';b.disabled=false;}};
 // ---------- form ----------
 P.form=async function(id,dir){try{await C.load();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
   P.pf={id:r?.id||'',dir:r?d.dir:dir,date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{desc:'',account:'',amount:''}]).map(l=>({...l}))};
