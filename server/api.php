@@ -530,12 +530,15 @@ $FN['siakun_file_get'] = function (array $a) {
 // =====================================================================
 const ACC_PETTY = '1-11100';
 const ACC_BSI = '1-11200';
-const PC_KINDS = [['CR', 'Petty Cash Out', 'CR.{MM}.{N4}', 1, 'Per bulan', 'Petty cash voucher (Cash Out), issued by SiAkun', 0, 0, 1],
-                  ['DB', 'Petty Cash In', 'DB.{MM}.{N4}', 1, 'Per bulan', 'Petty cash voucher (Cash In), issued by SiAkun', 0, 0, 1]];
+// Petty Cash TIDAK masuk Document Register (24 Des 2026). Sekali jalan: entri & jenis CR/DB dikeluarkan dari register.
+// Voucher, jurnal dan saldo tidak disentuh. Nomor voucher dikunci di siakun_docs: UNIQUE(doc_type, year, base_no, rev),
+// base_no = arah (Cash In 1.000.000) + bulan*10.000 + urut → unik per jenis + tahun + bulan + nomor.
 function pc_ensure(): void {
   static $done = false; if ($done) return; $done = true;
-  foreach (PC_KINDS as $k) if (!one('SELECT code FROM siakun_reg_kinds WHERE code=?', [$k[0]]))
-    q('INSERT IGNORE INTO siakun_reg_kinds VALUES(?,?,?,?,?,?,?,?,?,?)', [$k[0], $k[1], $k[2], $k[3], $k[4], $k[5], $k[6], $k[7], $k[8], (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_kinds')]);
+  if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
+  $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
+  q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
+  setting_put('pc_unreg_v1', jenc(['removed' => $n, 'at' => now6()]));
 }
 function pc_code(string $dir): string { return $dir === 'in' ? 'DB' : 'CR'; }
 function pc_number(string $dir, int $m, int $n): string { return pc_code($dir) . '.' . sprintf('%02d', $m) . '.' . sprintf('%04d', $n); }
@@ -545,7 +548,7 @@ function pc_next(string $dir, int $y, int $m, bool $lock = false): int {
   $cn = 'PC' . pc_code($dir) . sprintf('%02d', $m);
   if ($lock) { q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,0)', [$cn, $y]); }
   $last = (int)(val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=?' . ($lock ? ' FOR UPDATE' : ''), [$cn, $y]) ?? 0);
-  $lo = $m * 10000; $rmax = (int)(val('SELECT MAX(seq) FROM siakun_doc_register WHERE kind=? AND year=? AND seq BETWEEN ? AND ?', [pc_code($dir), $y, $lo, $lo + 9999]) ?? $lo) - $lo;
+  $lo = pc_base($dir, $m, 0); $rmax = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=? AND base_no BETWEEN ? AND ?", [$y, $lo, $lo + 9999]) ?? $lo) - $lo;
   return max($last, $rmax, 0) + 1;
 }
 function pc_lines(array $lines, string $dir): array {
@@ -594,7 +597,6 @@ $FN['siakun_pc_save'] = function (array $a) {
       $num = pc_number($dir, $m, $n); $nid = uuid4();
       q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,?,?,\'Draft\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
         [$nid, $y, pc_base($dir, $m, $n), $y . sprintf('%02d', $m), $num, $d, $party, $doc['contact_id'], $tot, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
-      reg_issue(pc_code($dir), $y, $m * 10000 + $n, $num, $d, $party, implode('; ', array_column($lines, 'desc')), 'docs', $nid, $u['username']);
       audit($u, 'doc', 'Petty cash voucher created', $num);
     } else {
       $nid = $old['id'];
@@ -629,14 +631,13 @@ $FN['siakun_pc_void'] = function (array $a) {
       $st = 'Reversed';
     } else { $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $reason]; $st = 'Void'; }
     q('UPDATE siakun_docs SET status=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$st, jenc($d), $u['username'], now6(), $r['id']]);
-    q("UPDATE siakun_doc_register SET status='Batal', note=TRIM(CONCAT(note, IF(note='', '', ' | '), ?)), updated_at=? WHERE ref_id=?", [($st === 'Void' ? 'VOID' : 'Reversed') . ': ' . $reason, now6(), $r['id']]);
     audit($u, 'doc', 'Petty cash voucher ' . strtolower($st), $r['number'] . ' — ' . $reason);
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
 // Saldo awal kas kecil (diisi Admin) + catatan per bulan
 $FN['siakun_pc_settings'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null);
+  $u = require_session($a['p_session_token'] ?? null); pc_ensure();
   if (isset($a['p_opening']) || isset($a['p_notes'])) {
     if (!in_array($u['role'], ['Admin', 'Director'], true)) throw new ApiError('Only Admin or Director can change this', 403);
     if (isset($a['p_opening'])) { $o = $a['p_opening']; $d = datev(s($o['date'] ?? '')); if (!$d) throw new ApiError('Opening date is required');
@@ -654,7 +655,7 @@ $FN['siakun_pc_settings'] = function (array $a) {
 // CATATAN untuk import Jurnal Bank nanti: baris Jurnal Bank yang DEBIT 1-11100 dan sudah ada sebagai Cash In bertanda
 // bsi_withdrawal di Petty Cash harus DILEWATI (jangan dicatat dua kali).
 $FN['siakun_pc_import'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null, ['Admin']); pc_ensure(); ensure_reg_schema();
+  $u = require_session($a['p_session_token'] ?? null, ['Admin']); pc_ensure();
   $vs = $a['p_vouchers'] ?? null; if (!is_array($vs) || !$vs) throw new ApiError('No data');
   $dry = !empty($a['p_dry']);
   if ((int)val("SELECT COUNT(*) FROM siakun_docs WHERE doc_type='PCV' AND data LIKE '%\"imported\":true%'") > 0) throw new ApiError('Petty cash history has already been imported');
@@ -696,11 +697,6 @@ function pc_imp_one(array $v, array $u, array $sum): array {
   $id = uuid4();
   q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,\'\',NULL,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
     [$id, $y, $base, $y . sprintf('%02d', $m), $v['ref'], $d, $tot, jenc($doc), 'import', now6(), 'import', now6()]);
-  $seq = $m * 10000 + $n; $k = reg_key($code, $y, $seq); $taken = (bool)one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k]);
-  if ($taken && !$v['dup']) $sum['shared_seq'][] = $v['ref'] . ' (' . $d . ')';
-  $note = 'Imported' . ($v['dup'] ? ' | Duplicate (legacy)' : '');
-  q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,dup_legacy,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,\'\',NULL,?,?,?,\'\',\'\',\'Selesai\',\'\',?,\'siakun\',\'docs\',?,?,?,?,?,?,?)',
-    [uuid4(), $code, $y, $seq, $m, $d, $v['ref'], reg_file($v['ref'], '', ''), mb_substr(implode('; ', array_column($v['lines'], 'desc')), 0, 2000), $note, $id, $v['dup'] ? 1 : 0, ($taken || $v['dup']) ? null : $k, 'import', now6(), 'import', now6()]);
   $cn = 'PC' . $code . sprintf('%02d', $m);
   q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_no=GREATEST(last_no,VALUES(last_no))', [$cn, $y, $n]);
   $sum['vouchers']++; $sum['lines'] += count($v['lines']);
@@ -767,7 +763,7 @@ function reg_issue(string $kind, int $y, int $seq, string $no, ?string $date, st
     [uuid4(), $kind, $y, $seq, $date ? (int)substr($date, 5, 2) : null, $date, $code, $no, reg_file($no, $party, ''), $subject, $party, $refTable, $refId, $k, $by, now6(), $by, now6()]);
 }
 function reg_backfill(): void {
-  foreach (q('SELECT d.* FROM siakun_docs d WHERE d.rev=(SELECT MIN(x.rev) FROM siakun_docs x WHERE x.doc_type=d.doc_type AND x.year=d.year AND x.base_no=d.base_no)')->fetchAll() as $r) {
+  foreach (q('SELECT d.* FROM siakun_docs d WHERE d.doc_type<>\'PCV\' AND d.rev=(SELECT MIN(x.rev) FROM siakun_docs x WHERE x.doc_type=d.doc_type AND x.year=d.year AND x.base_no=d.base_no)')->fetchAll() as $r) {
     $k = reg_key($r['doc_type'], (int)$r['year'], (int)$r['base_no']); if (one('SELECT id FROM siakun_doc_register WHERE uniq_key=?', [$k])) continue;
     $dd = $r['doc_date'] ?: substr($r['created_at'], 0, 10);
     q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,ref_table,ref_id,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,\'\',NULL,?,?,\'\',?,\'\',\'\',\'\',\'\',\'siakun\',\'docs\',?,?,?,?,?,?)',
@@ -820,10 +816,6 @@ $FN['siakun_reg_list'] = function (array $a) {
   $sum = [];
   foreach ($kinds as $k) {
     $last = one('SELECT doc_no FROM siakun_doc_register WHERE kind=? AND year=? ORDER BY seq DESC, legacy_row DESC LIMIT 1', [$k['code'], $y]);
-    if (in_array($k['code'], ['CR', 'DB'], true)) { $mm = (int)substr(wib_today(), 5, 2); $nn = pc_next($k['code'] === 'DB' ? 'in' : 'out', $y, $mm);
-      $sum[] = ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'start_no' => (int)$k['start_no'], 'reset' => $k['reset_rule'], 'note' => $k['note'], 'uses_code' => false, 'needs_mpo' => false, 'native' => true,
-        'count' => (int)val('SELECT COUNT(*) FROM siakun_doc_register WHERE kind=? AND year=?', [$k['code'], $y]), 'last_no' => $last['doc_no'] ?? null, 'next_seq' => $mm * 10000 + $nn, 'next_no' => pc_number($k['code'] === 'DB' ? 'in' : 'out', $mm, $nn)];
-      continue; }
     $n = reg_next($k, $y);
     $sum[] = ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'start_no' => (int)$k['start_no'], 'reset' => $k['reset_rule'], 'note' => $k['note'], 'uses_code' => (bool)$k['uses_code'], 'needs_mpo' => (bool)$k['needs_mpo'], 'native' => (bool)$k['native'],
       'count' => (int)val('SELECT COUNT(*) FROM siakun_doc_register WHERE kind=? AND year=?', [$k['code'], $y]), 'last_no' => $last['doc_no'] ?? null, 'next_seq' => $n,
