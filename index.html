@@ -98,14 +98,7 @@ table.list .cust .c2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;m
 i[data-g3]{display:inline-flex;align-items:center;justify-content:center;font-style:normal;vertical-align:-3px;line-height:0}
 svg.g3{display:inline-block;overflow:visible;flex:none}
 .stat{position:relative}.stat .sti{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
-/* ikon menu samping: kotak krem terang di atas navy */
-.nav-i{padding:6px 10px;gap:11px}
-.nav-i .ic{width:40px!important;height:40px;min-width:40px;flex:none;border-radius:11px;background:linear-gradient(160deg,#fffdf6,#f3ead2);box-shadow:0 2px 5px rgba(0,0,0,.35),inset 0 1px 0 #fff;border:1px solid rgba(214,180,90,.35);display:inline-flex;align-items:center;justify-content:center}
-.nav-i .ic svg.g3{width:32px!important;height:32px!important}
-.nav-i:hover .ic{background:linear-gradient(160deg,#fffef9,#f7f0dc)}
-.nav-i.active .ic{background:linear-gradient(160deg,#fffef8,#fbf3dc);border:1.5px solid #d9a92c;box-shadow:0 0 0 2px rgba(217,169,44,.25),0 2px 6px rgba(0,0,0,.4)}
-.nav-i.soon{opacity:1;color:#64748b}.nav-i.soon .tag{opacity:.8}.nav-i.soon .ic{opacity:.82;filter:saturate(.75)}
-.nav{overflow-y:auto}
+.nav-i .ic svg.g3,.bnav .bi .ic svg.g3{filter:drop-shadow(0 0 1.2px rgba(255,255,255,.5))}
 /* tombol utama (latar teal): ikon di kotak krem kecil */
 .btn-pri i[data-g3]{background:linear-gradient(160deg,#fffdf6,#f3ead2);border-radius:6px;padding:2px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
 @media (max-width:900px){.stat .sti svg.g3{width:32px;height:32px}}
@@ -413,6 +406,19 @@ table.list td,.dmini td{font:var(--t-md)}
 /* angka sama lebar supaya kolom angka lurus */
 table.list td,.dmini td,.amt,.num,.stat .v,.ks b,.ks em,.kv,.badge{font-variant-numeric:tabular-nums}
 @media (max-width:900px){.top h1{font:var(--t-h3)}.stat .v{font:700 24px/32px var(--font)}}
+
+/* =================== SIDEBAR CREAM (latar terang, teks gelap) =================== */
+.side{background:#faf6ea;color:#1e293b;border-right:1px solid #e8dfc8}
+.side .sb-brand{border-bottom:1px solid #e8dfc8}
+.side .sb-brand .logo .si{color:#0d9488;font-weight:500}.side .sb-brand .logo{color:#0f172a}.side .sb-brand .logo .ak{color:#0f172a}.side .sb-brand .logo .bar{background:#cdbf9c}
+.side .sb-brand .co{color:#6b6252}
+.nav-h{color:#8a7a57}
+.nav-i{color:#1e293b}
+.nav-i:hover{background:#f0e6cc}
+.nav-i.active{background:#e7d9b2;color:#0b4d33;box-shadow:inset 3px 0 0 #c9971f}
+.nav-i.soon{opacity:.5}.nav-i.soon:hover{background:none}
+.nav-i .tag{background:#ece2c8;color:#6b6252}
+.nav-i .ic svg.g3{filter:none}
 </style>
 </head>
 <body>
