@@ -1567,7 +1567,7 @@ PF.run=async()=>{const out=[],mark=()=>PF.log.length,seg=(n,ms,i)=>{const L=PF.l
  C.tab='pc';go('kas');await PF.idle();if(!P.std)P.std=await papi.stdList();const s=P.std.find(x=>x.name==='Parking');for(const k of[1,2]){const i=mark(),t0=performance.now();await rpc('siakun_perf_save',{p_session_token:token(),p_pc:{dir:'out',date:'2026-12-24',party:'Speed test',lines:[{std_id:s.id,account:s.account,amount:'1000'}]}});if(P.saved)P.saved({...D.of('PCV')[0]});else await D.load();C.render();seg('Save Draft '+k,performance.now()-t0,i);}
  out.push('DB '+JSON.stringify(await rpc('siakun_perf_db',{p_session_token:token()})));
  const h=PF.hash?await PF.hash():'';out.push('CHECK '+P.months().map(m=>m+':'+['1-11100','1-11400','all'].map(c=>P.sum(m,c).close).join('/')).join(' '));
- const p=document.createElement('pre');p.style.cssText='font-size:11px;white-space:pre-wrap';p.textContent='PERF DONE\n'+out.join('\n');$('#content').innerHTML='';$('#content').append(p);};
+ PAGE='perf';const p=document.createElement('pre');p.style.cssText='font-size:11px;white-space:pre-wrap';p.textContent='PERF DONE\n'+out.join('\n');$('#content').innerHTML='';$('#content').append(p);};
 }
 /*PERF-END*/
 async function boot(){
