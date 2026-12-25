@@ -414,7 +414,7 @@ $FN['siakun_prf_save'] = function (array $a) {
     $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
       'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
       'checklist' => $chk, 'complete' => $complete, 'top_days' => $top, 'due_date' => $due, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $pd['top'] ?? '', 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
-    if ($old && isset(dget($old)['attn'])) $doc['attn'] = dget($old)['attn'];
+    foreach (['attn', 'attn_from'] as $k) { $doc[$k] = preg_replace('/\s+/u', ' ', trim(s($p[$k] ?? ($old ? dget($old)[$k] ?? '' : '')))); if (ulen($doc[$k]) > 100) throw new ApiError('Attn. is too long'); }
     $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
     if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
     else {
@@ -688,6 +688,21 @@ function prf_attn_v1(): void {
     if (one("SELECT value FROM siakun_settings WHERE `key`='prf_attn_v1' FOR UPDATE")) return; $n = 0;
     foreach (q("SELECT id,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) { $d = dget($r); $d['attn'] = 'Ratu'; q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++; }
     setting_put('prf_attn_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: printed Attn. name stored in existing documents', $n . ' documents');
+  });
+}
+// Sekali jalan: Attn. di kotak Receipt From & Receipt By jadi isian form. PRF yang sudah ada menyimpan nama yang sekarang tercetak (kontak supplier dari Contacts).
+function prf_attn_v2(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('prf_attn_v2') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_attn_v2' FOR UPDATE")) return; $n = 0;
+    foreach (q("SELECT id,party,contact_id,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) {
+      $d = dget($r); if (isset($d['attn_from'])) continue; $cid = s($r['contact_id'] ?? '') ?: s($d['contact_id'] ?? '');
+      $c = $cid !== '' ? one('SELECT pics FROM siakun_contacts WHERE id=?', [$cid]) : null; $c = $c ?: one('SELECT pics FROM siakun_contacts WHERE LOWER(name)=LOWER(?) LIMIT 1', [(string)$r['party']]);
+      $nm = ''; foreach (jdec($c['pics'] ?? '[]') ?: [] as $p) if (s($p['name'] ?? '') !== '' || s($p['phone'] ?? '') !== '') { $nm = s($p['name'] ?? ''); break; }
+      $d['attn_from'] = $nm; $d['attn'] = s($d['attn'] ?? '') !== '' ? $d['attn'] : s($d['sign']['received']['name'] ?? '');
+      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++;
+    }
+    setting_put('prf_attn_v2', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: printed Attn. names stored in existing documents (both boxes)', $n . ' documents');
   });
 }
 // PR & PO: kolom pembuat dikunci. PO "Applied By" = user pembuat; PR "User" = isian User di PR. Kolom lain diisi manual.
@@ -2236,7 +2251,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
