@@ -1529,14 +1529,14 @@ FP.sgOf=(r)=>FP.sgL(r.doc_type,r.data?.dir).map(([k,l])=>[l,r.data?.sign?.[k]||{
 FP.taxDate=d=>{if(d.tax_invoice_date)return d.tax_invoice_date;if(!d.tax_invoice_no)return'';const v=d.paid_by&&D.byId(d.paid_by.id),b=v&&v.data?.bank_doc?LK.bank(v.data):null,re=/tax invoice(?: No\. \d+,| dated)? (\d{1,2} [A-Z][a-z]{2} \d{4})/i;
   const m=re.exec(d.note||'')||(b&&String(b.data?.note||'').includes(d.tax_invoice_no)?re.exec(b.data.note):null);if(!m)return'';const x=new Date(m[1]+' 00:00:00');return isNaN(x)?'':x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
 FP.sign=l=>`<table class="g" style="margin-top:26pt;font-size:8pt" data-k="end"><tr>${l.map(([t])=>`<td style="width:25%">${t}</td>`).join('')}</tr><tr>${l.map(()=>`<td style="height:46pt;vertical-align:bottom"><div style="border-bottom:.6pt solid #000;width:72%"></div></td>`).join('')}</tr><tr>${l.map(([,s])=>`<td style="vertical-align:top;padding:2pt 8pt 0 1.5pt">${esc(s.name||'')||'&nbsp;'}${s.title?`<br>${esc(s.title)}`:''}</td>`).join('')}</tr></table>`;
-FP.prf=function(r){const sg=r.data?.sign||{},anyT=['prepared','received','checked'].some(k=>sg[k]?.title);const d=r.data||{},cur=D.cur(r.currency),dec=cur==='IDR'?0:2,m=v=>dfmt(v,dec),c=FP.con(r),p=FP.pic(c),po=D.byId(d.po_id),T=FP.top,lk=d.no_journal,ck=k=>lk?'':d.checklist?.[k]?'Received':'Not received';
+FP.prf=function(r){const sg=r.data?.sign||{},attn=sg.received?.name||r.data?.attn||'',anyT=['prepared','received','checked'].some(k=>sg[k]?.title);const d=r.data||{},cur=D.cur(r.currency),dec=cur==='IDR'?0:2,m=v=>dfmt(v,dec),c=FP.con(r),p=FP.pic(c),po=D.byId(d.po_id),T=FP.top,lk=d.no_journal,ck=k=>lk?'':d.checklist?.[k]?'Received':'Not received';
   const row=(i,n,no,dt,a)=>`<tr data-i><td class="bl c" style="padding:2pt 4pt">${i}</td><td class="bl" style="padding:2pt 4pt">${n}</td><td class="bl c">${esc(no||'')||'-'}</td><td class="bl c">${dt?esc(fmtDate(dt)):'-'}</td><td class="bl c">${esc(cur)}</td><td class="bl r" style="border-right:.6pt solid #000;padding-right:4pt">${a==null?'-':m(a)}</td></tr>`;
   const sum=(l,v,b)=>`<tr><td class="bx${b?' b':''}" colspan="5" style="padding:2pt 6pt">${l}</td><td class="bx r${b?' b':''}" style="padding:2pt 4pt">${v}</td></tr>`;
   const desc=[d.stage,d.po_number?'Purchase Order '+d.po_number:'',d.note].filter(Boolean).map(esc).join('<br>');
   return`<table class="g"><tr><td class="b" style="font-size:13pt;vertical-align:middle">PT ANDRIKA MITRA SOLUSI</td><td style="width:36%"><table class="g" style="font-size:8pt"><tr><td class="bx" style="width:36%;padding:2pt 4pt">Form No.</td><td class="bx" style="padding:2pt 4pt">${esc(r.number)}</td></tr><tr><td class="bx" style="padding:2pt 4pt">Invoice Date</td><td class="bx" style="padding:2pt 4pt">${d.invoice_date?esc(fmtDate(d.invoice_date)):'&nbsp;'}</td></tr></table></td></tr></table>
   <table class="g" style="margin-top:8pt;font-size:8pt"><tr><td class="bx c b" colspan="2" style="font-size:12pt;padding:4pt">PAYMENT RECEIPT FORM</td></tr>
   <tr><td class="bx" style="width:50%;height:74pt;${T}"><b>Receipt From:</b> ${esc(r.party)}<br>${FP.addr(c)}<br><br><b>Attn.:</b> ${esc(p.name||'')}<br><b>Ph.:</b> ${esc(p.phone||'')}</td>
-  <td class="bx" style="${T}"><b>Receipt By:</b> PT ANDRIKA MITRA SOLUSI (FIN &amp; ACC DEPT)<br>${esc(AMS_ADDR)}<br><br><b>Attn.:</b> Ratu<br><b>Ph.:</b> +62 21352 97697 / +62 812999 97697</td></tr>
+  <td class="bx" style="${T}"><b>Receipt By:</b> PT ANDRIKA MITRA SOLUSI (FIN &amp; ACC DEPT)<br>${esc(AMS_ADDR)}<br><br>${attn?`<b>Attn.:</b> ${esc(attn)}<br>`:''}<b>Ph.:</b> +62 21352 97697 / +62 812999 97697</td></tr>
   <tr><td class="bx" colspan="2" style="${T}"><table class="g"><tr><td class="b" style="width:14%">DESCRIPTION:</td><td>${desc}</td></tr></table></td></tr></table>
   <table class="g" style="font-size:8pt"><colgroup><col style="width:5%"><col style="width:25%"><col style="width:26%"><col style="width:14%"><col style="width:12%"><col style="width:18%"></colgroup>
   <tr class="c b" data-h><td class="bx">No.</td><td class="bx">DOCUMENT</td><td class="bx">NO.</td><td class="bx">DATE</td><td class="bx">CURRENCY</td><td class="bx">AMOUNT</td></tr>
@@ -1883,7 +1883,7 @@ function autoNumber(sec){let k=0;sec.rows.forEach(r=>{if(r.type==='heading')k=0;
 // =====================================================================
 //  QUOTATION — halaman daftar
 // =====================================================================
-const Q={rows:[],filter:'',open:{},editing:null};
+const Q={rows:null, /* null = belum dimuat; jangan [] supaya daftar kosong tidak tampil sebelum data datang */filter:'',open:{},editing:null};
 Q.list=async function(force){
   if(!force&&Q.editing?.dirty&&!confirm('You have unsaved changes. Leave without saving?\n(Your work is kept temporarily and can be resumed from the list.)'))return;
   Q.editing=null;
@@ -1891,6 +1891,7 @@ Q.list=async function(force){
   await navList({page:'quotation',need:['q_list'],have:()=>!!Q.rows,wait:'Loading quotations…',load:async()=>{Q.rows=await api.list()||[];},draw:()=>Q.renderList()});
 };
 Q.renderList=function(){
+  if(!Q.rows)return Q.list();
   const c=$('#content');const f=Q.filter.toLowerCase();
   const groups={};Q.rows.forEach(r=>{const k=r.year+'-'+r.base_no;(groups[k]=groups[k]||[]).push(r);});
   const list=Object.values(groups).map(g=>g.sort((a,b)=>b.rev-a.rev)).sort((a,b)=>b[0].year-a[0].year||b[0].base_no-a[0].base_no)
@@ -1985,7 +1986,7 @@ Q.rowHtml=function(r,sub){
     <td class="stc"><span class="badge st-${esc(r.status)}">${esc(stLabel(r.status))}</span></td>
     <td class="actc"><div class="acts">${icBtn('eye','View / Print',`Q.preview('${id}')`)}${has?`<button class="actbtn" onclick="Q.menu(this,'${id}',${sub?'true':'false'})">Actions <span class="car"><i data-g3="chevD" data-s="11"></i></span></button>`:'<span class="actbtn" style="visibility:hidden">Actions <span class="car"><i data-g3="chevD" data-s="11"></i></span></span>'}</div></td></tr>`;
 };
-Q.byId=id=>Q.rows.find(r=>r.id===id);
+Q.byId=id=>(Q.rows||[]).find(r=>r.id===id);
 Q.restoreDraft=function(){
   const dr=Draft.get();if(!dr)return;if(dr.doc){dr.doc.vat_method='dpp';syncVatTerm(dr.doc);}
   if(dr.id){const r=Q.byId(dr.id);if(!r||r.status!=='Draft'){toast('That quotation is no longer a Draft, so the work cannot be resumed.',1);return;}Q.edit(dr.id);Q.editing.doc=dr.doc;}
