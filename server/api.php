@@ -363,6 +363,20 @@ function num_fina_v1(): void {
     setting_put('num_fina_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'register', 'PRF and BPV renumbered to the FINA pattern', count($map) . ' documents');
   });
 }
+// Sekali jalan: kode pos kantor AMS 15220 -> 15324 di dokumen Draft, Contacts, dan Settings. Dokumen yang sudah ditandatangani/terkirim tidak disentuh.
+function zip_fix(string $x): string { return preg_replace('/(Graha Raya(?:(?!Graha Raya).){0,160}?)\b15220\b/su', '${1}15324', $x) ?? $x; }
+function zip_ams_v1(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('zip_ams_v1') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='zip_ams_v1' FOR UPDATE")) return;
+    $n = [];
+    foreach ([['siakun_docs', 'id', 'data', " AND status='Draft'"], ['siakun_quotations', 'id', 'data', " AND status='Draft'"], ['siakun_contacts', 'id', 'address', ''], ['siakun_settings', 'key', 'value', '']] as [$t, $k, $c, $w]) {
+      $n[$t] = 0;
+      foreach (q("SELECT `$k` k, `$c` c FROM $t WHERE `$c` LIKE '%15220%'$w FOR UPDATE")->fetchAll() as $r) { $x = zip_fix((string)$r['c']); if ($x !== $r['c']) { q("UPDATE $t SET `$c`=? WHERE `$k`=?", [$x, $r['k']]); $n[$t]++; } }
+    }
+    setting_put('zip_ams_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'settings', 'AMS postal code 15220 changed to 15324', jenc($n));
+  });
+}
 function cb_undo_counter(array $r): void { q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]); }
 function dget(array $r): array { $d = jdec($r['data']); return is_array($d) ? $d : []; }
 function cur_norm(string $c): string { $c = strtoupper(trim($c)); return $c === 'EURO' ? 'EUR' : ($c === '' ? 'IDR' : $c); }
@@ -2148,7 +2162,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
@@ -2282,7 +2296,7 @@ $FN['siakun_doc_revise'] = function (array $a) {
     if ($o['status'] === 'Draft') throw new ApiError('Still a Draft — edit it directly, no revision needed');
     if ($o['status'] !== 'Signed') throw new ApiError('Only a Signed document can be revised');
     $nr = (int)val('SELECT MAX(rev)+1 FROM siakun_docs WHERE doc_type=? AND year=? AND base_no=?', [$o['doc_type'], $o['year'], $o['base_no']]);
-    $data = jdec($o['data']); if (!is_array($data)) $data = [];
+    $data = jdec(zip_fix((string)$o['data'])); if (!is_array($data)) $data = [];
     $wasLegacy = !empty($data['legacy']);
     unset($data['legacy'], $data['source_tab'], $data['reg']);
     $data['revised_from'] = $o['number']; $data['_prev_status'] = $o['status'];
