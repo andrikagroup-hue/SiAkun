@@ -78,7 +78,7 @@ function row_a(array $r): array { return ['code' => $r['code'], 'name' => $r['na
 function row_s(array $r): array { return ['code' => $r['code'], 'name' => $r['name'], 'title' => $r['title'], 'phone' => $r['phone'], 'signature' => $r['signature'], 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])]; }
 
 // Pemeriksaan struktur tabel & migrasi umum cukup sekali per versi. Kalau menambah tabel/kolom/migrasi di sini, naikkan SCHEMA_V.
-const SCHEMA_V = '20261225a';
+const SCHEMA_V = '20261225b';
 function schema_ready(): bool { static $ok = null; if ($ok !== true) $ok = setting_get('schema_ready') === SCHEMA_V; return $ok; }
 function ensure_indexes(): void {
   try {
@@ -108,15 +108,19 @@ function require_session($token, ?array $roles = null): array {
 function audit(array $u, string $prefix, string $action, string $detail): void {
   q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', [$prefix . '_' . rand_hex(12), now6(), $u['username'], $u['name'], $u['role'], $action, $detail, now6()]);
 }
-function user_obj(array $u): array { return ['id' => $u['user_id'], 'username' => $u['username'], 'role' => $u['role'], 'name' => $u['name'], 'job_title' => $u['job_title'] ?? '', 'email' => $u['email'] ?? null, 'menu_access' => user_menus($u), 'must_change_password' => (bool)$u['must_change_password']]; }
+function user_obj(array $u): array { return ['id' => $u['user_id'], 'username' => $u['username'], 'role' => $u['role'], 'name' => $u['name'], 'job_title' => $u['job_title'] ?? '', 'email' => $u['email'] ?? null, 'menu_access' => user_menus($u), 'must_change_password' => (bool)$u['must_change_password'], 'is_finance' => is_finance($u)]; }
 // ---------- hak akses per menu (seperti FINA: user dibuat Admin/Director, akses dipilih per menu) ----------
 const MENU_IDS = ['quotation', 'pr', 'po', 'do', 'kas', 'coa', 'kontak', 'items'];
-const ROLES = ['Admin', 'Director', 'Staff'];
+const ROLES = ['Admin', 'Director', 'Finance', 'Staff'];
 function ensure_user_schema(): void {
   static $done = false; if ($done) return; $done = true;
   if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'menu_access'")) q('ALTER TABLE siakun_app_users ADD COLUMN menu_access TEXT NULL');
   if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'job_title'")) q("ALTER TABLE siakun_app_users ADD COLUMN job_title VARCHAR(150) NOT NULL DEFAULT ''");
+  if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'finance_role'")) { q('ALTER TABLE siakun_app_users ADD COLUMN finance_role TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE siakun_app_users SET finance_role=1 WHERE username='ratu'"); } // sekali, saat kolom dibuat (permintaan Ratu 25 Des 2026)
 }
+// Role Finance: role utama user, atau tambahan pada role lain (mis. Admin + Finance). Admin/Director saja TIDAK otomatis Finance.
+function is_finance(array $u): bool { return $u['role'] === 'Finance' || !empty($u['finance_role']); }
+function need_finance(array $u): void { if (!is_finance($u)) throw new ApiError('Only a user with the Finance role can do this', 403); }
 function is_admin_role(array $u): bool { return in_array($u['role'], ['Admin', 'Director'], true); }
 // null = semua menu (user lama & Admin/Director)
 function user_menus(array $u): ?array {
@@ -384,6 +388,7 @@ function cur_norm(string $c): string { $c = strtoupper(trim($c)); return $c === 
 // ---------- Jatuh tempo pembayaran supplier (arahan konsultan pajak AMS, 25 Des 2026) ----------
 // Due Date = tanggal berkas tagihan diterima AMS + ToP PO (hari kalender), BUKAN dari tanggal invoice supplier.
 // ToP PO: ada jumlah hari = dipakai; bayar sebelum/saat barang dikirim (CBD, COD, Cash) = 0 hari; lainnya atau kosong = 14 hari (syarat invoice di PO AMS).
+// Back to Back (b2b) = dibayar setelah customer membayar AMS: tidak ada hitungan otomatis, Due Date diisi manual oleh Finance.
 const TOP_DEFAULT = 14;
 function po_top_text(array $po): string {
   $t = trim(s(dget($po)['top'] ?? '')); if ($t !== '') return preg_replace('/\s+/u', ' ', $t);
@@ -395,12 +400,13 @@ function po_top_text(array $po): string {
 function po_top(array $po): array {
   $t = po_top_text($po);
   if ($t === '') return ['text' => '', 'days' => TOP_DEFAULT, 'src' => 'none'];
+  if (preg_match('/\bback\s*[- ]?\s*to\s*[- ]?\s*back\b/i', $t)) return ['text' => $t, 'days' => null, 'src' => 'b2b'];
   if (preg_match('/^\d{1,3}$/', $t)) return ['text' => $t, 'days' => (int)$t, 'src' => 'days'];
   if (preg_match('/(?<![\d.,])(\d{1,3})\s*(?:\([^)]*\)\s*)?(?:calendar\s+|kalender\s+|working\s+|business\s+)?(?:days?|hari)\b/iu', $t, $m) || preg_match('/\bnet\s*(\d{1,3})\b/i', $t, $m)) return ['text' => $t, 'days' => (int)$m[1], 'src' => 'days'];
   if (preg_match('/\b(?:cbd|cod)\b|cash\s+(?:before|on)\s+delivery|before\s+delivery|sebelum\s+(?:barang\s+)?(?:di)?kirim|^cash$/iu', $t)) return ['text' => $t, 'days' => 0, 'src' => 'cash'];
   return ['text' => $t, 'days' => TOP_DEFAULT, 'src' => 'nodays'];
 }
-function due_auto(string $received, int $days): string { return (new DateTimeImmutable($received))->modify('+' . $days . ' days')->format('Y-m-d'); }
+function due_auto(?string $received, ?int $days): ?string { return $received === null || $days === null ? null : (new DateTimeImmutable($received))->modify('+' . $days . ' days')->format('Y-m-d'); }
 // Sekali jalan: ToP semua PRF lama diambil dari PO-nya, Due Date dihitung ulang. PRF tanpa tanggal terima berkas: Due Date tetap kosong (tidak dikarang).
 function prf_due_v1(): void {
   static $done = false; if ($done) return; $done = true; if (setting_get('prf_due_v1') !== null || db()->inTransaction()) return;
@@ -408,11 +414,35 @@ function prf_due_v1(): void {
     if (one("SELECT value FROM siakun_settings WHERE `key`='prf_due_v1' FOR UPDATE")) return; $log = [];
     foreach (q("SELECT id,number,status,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) {
       $d = dget($r); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); $t = $po ? po_top($po) : ['text' => s($d['po_top'] ?? ''), 'days' => TOP_DEFAULT, 'src' => 'none'];
-      $old = $d['due_date'] ?? null; $rd = datev(s($d['received_date'] ?? '')); $new = $rd && $r['status'] !== 'Returned' ? due_auto($rd, $t['days']) : null;
+      $old = $d['due_date'] ?? null; $rd = datev(s($d['received_date'] ?? '')); $new = $rd && $t['days'] !== null && $r['status'] !== 'Returned' ? due_auto($rd, $t['days']) : null;
       $d['po_top'] = $t['text']; $d['top_days'] = $t['days']; $d['top_src'] = $t['src']; $d['due_date'] = $new; $d['due_manual'] = false;
       q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $log[] = ['prf' => $r['number'], 'days' => $t['days'], 'src' => $t['src'], 'old' => $old, 'new' => $new];
     }
     setting_put('prf_due_v1', jenc(['at' => now6(), 'rows' => $log])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF due dates recalculated: date received + PO term of payment', count($log) . ' PRF');
+  });
+}
+// Riwayat tanggal terima & Due Date di PRF (tampil di Revision History): siapa, kapan, lama → baru, alasan
+function prf_log(array &$d, array $u, ?string $rd0, ?string $due0, string $reason, ?string $at = null): void {
+  $rd1 = $d['received_date'] ?? null; $due1 = $d['due_date'] ?? null; if ($rd0 === $rd1 && $due0 === $due1) return;
+  $d['date_log'][] = ['at' => $at ?? now6(), 'by' => $u['username'], 'name' => $u['name'], 'received' => [$rd0, $rd1], 'due' => [$due0, $due1], 'manual' => !empty($d['due_manual']), 'reason' => $reason];
+}
+// Sekali jalan: (1) isian tanggal terima sebelum ada Revision History disalin dari audit log, (2) PRF ber-PO Back to Back: Due Date otomatis 14 hari dikosongkan
+function prf_due_v2(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('prf_due_v2') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_due_v2' FOR UPDATE")) return; $log = []; $h = [];
+    foreach (q("SELECT event_time,username,user_name,detail FROM siakun_audit_logs WHERE action='PRF date received and due date' ORDER BY event_time")->fetchAll() as $x)
+      if (preg_match('/^(\S+) · received (\d{4}-\d\d-\d\d) · due (\S+) > (\d{4}-\d\d-\d\d)( \(manual\))?$/u', (string)$x['detail'], $m)) $h[$m[1]][] = [$x, $m];
+    foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) {
+      $d = dget($r); $was = $d; $prev = null; $e = [];
+      foreach ($h[$r['number']] ?? [] as [$x, $m]) { $e[] = ['at' => (string)$x['event_time'], 'by' => $x['username'], 'name' => $x['user_name'], 'received' => [$prev, $m[2]], 'due' => [$m[3] === '-' ? null : $m[3], $m[4]], 'manual' => !empty($m[5]), 'reason' => 'No reason recorded (entered before reasons were required)']; $prev = $m[2]; }
+      if ($e) $d['date_log'] = $e;
+      $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); $t = $po ? po_top($po) : null;
+      if ($t && $t['src'] === 'b2b') { $due0 = $d['due_date'] ?? null; $d['top_days'] = null; $d['top_src'] = 'b2b'; $d['po_top'] = $t['text'];
+        if (empty($d['due_manual'])) { $d['due_date'] = null; prf_log($d, ['username' => 'system', 'name' => 'System'], $d['received_date'] ?? null, $due0, 'Back to Back: no automatic Due Date, Finance enters it'); } }
+      if ($d != $was) { q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $log[] = $r['number']; }
+    }
+    setting_put('prf_due_v2', jenc(['at' => now6(), 'prf' => $log])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: Back to Back due dates cleared, date history added', implode(', ', $log));
   });
 }
 $FN['siakun_po_top'] = function (array $a) { require_session($a['p_session_token'] ?? null); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($a['p_id'] ?? '')]); if (!$po) throw new ApiError('Choose a Purchase Order'); return po_top($po); };
@@ -432,7 +462,10 @@ $FN['siakun_prf_save'] = function (array $a) {
     $po = doc_get_lock(s($p['po_id'] ?? ($old ? dget($old)['po_id'] ?? '' : '')));
     if ($po['doc_type'] !== 'PO') throw new ApiError('Choose a Purchase Order');
     if (in_array($po['status'], ['Cancelled', 'Revised'], true)) throw new ApiError($po['number'] . ' is ' . $po['status']);
-    $rd = datev(s($p['received_date'] ?? '')); if (!$rd) throw new ApiError('Date received is required');
+    $fin = is_finance($u); $od = $old ? dget($old) : []; $rd = datev(s($p['received_date'] ?? ''));
+    if ($old) { $r0 = $od['received_date'] ?? null; if ($rd && $rd !== $r0) throw new ApiError('Change the date received with "Edit dates" (Finance only, with a reason)'); $rd = $r0; }
+    elseif ($fin && !$rd) throw new ApiError('Date received is required');
+    elseif (!$fin) $rd = null; // tanggal terima berkas hanya diisi Finance
     $sup = trim(s($p['supplier'] ?? '')); if ($sup === '') throw new ApiError('Supplier is required');
     $cid = s($p['contact_id'] ?? ''); $c = $cid !== '' ? one('SELECT * FROM siakun_contacts WHERE id=?', [$cid]) : null;
     $inv = trim(s($p['invoice_no'] ?? '')); if ($inv === '') throw new ApiError('Supplier invoice number is required');
@@ -441,21 +474,22 @@ $FN['siakun_prf_save'] = function (array $a) {
     if ($dup) throw new ApiError('Invoice ' . $inv . ' from this supplier is already recorded in ' . $dup['number']);
     $chk = []; foreach (array_keys(PRF_DOCS) as $k) $chk[$k] = !empty(($p['checklist'] ?? [])[$k]);
     $complete = !in_array(false, $chk, true);
-    $tp = po_top($po); $od = $old ? dget($old) : []; $due = null; $man = false;
-    if ($complete) { // otomatis; hanya Admin/Director yang boleh mengganti manual
-      $auto = due_auto($rd, $tp['days']); $in = datev(s($p['due_date'] ?? '')); $due = $auto;
-      if (in_array($u['role'], ['Admin', 'Director'], true)) { if (!empty($p['due_manual']) && $in && $in !== $auto) { $due = $in; $man = true; } }
-      elseif (!empty($od['due_manual']) && !empty($od['due_date']) && ($od['received_date'] ?? '') === $rd) { $due = $od['due_date']; $man = true; }
+    $tp = po_top($po); $due = null; $man = false;
+    if ($complete) { // otomatis; penggantian manual hanya Finance (setelah tersimpan: lewat siakun_prf_due dengan alasan)
+      $auto = due_auto($rd, $tp['days']); $due = $auto; $in = datev(s($p['due_date'] ?? ''));
+      if (!$old && $fin && !empty($p['due_manual']) && $in && $in !== $auto) { $due = $in; $man = true; }
+      elseif ($old && !empty($od['due_manual']) && !empty($od['due_date'])) { $due = $od['due_date']; $man = true; }
     }
     $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
       'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
       'checklist' => $chk, 'complete' => $complete, 'top_days' => $tp['days'], 'top_src' => $tp['src'], 'due_date' => $due, 'due_manual' => $man, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $tp['text'], 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
+    $doc['date_log'] = $od['date_log'] ?? []; prf_log($doc, $u, $od['received_date'] ?? null, $od['due_date'] ?? null, $old ? 'Recalculated: documents or PO on the PRF changed' : 'Entered when the PRF was made');
     foreach (['attn', 'attn_from'] as $k) { $doc[$k] = preg_replace('/\s+/u', ' ', trim(s($p[$k] ?? ($old ? dget($old)[$k] ?? '' : '')))); if (ulen($doc[$k]) > 100) throw new ApiError('Attn. is too long'); }
     $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
-    if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
+    if (!$old) { $nid = cb_insert($u, 'PRF', $rd ?? wib_today(), $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
     else {
       $nid = $old['id'];
-      q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, status=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$rd, $sup, $doc['contact_id'], $st, $cur, $amt, jenc($doc), $u['username'], now6(), $nid]);
+      q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, status=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$old['doc_date'], $sup, $doc['contact_id'], $st, $cur, $amt, jenc($doc), $u['username'], now6(), $nid]);
       audit($u, 'doc', 'PRF updated', $old['number']);
     }
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
@@ -1600,15 +1634,22 @@ $FN['siakun_prf_taxdate'] = function (array $a) {
     $d['tax_invoice_date'] = $dt; lk_put($u, $r['id'], $d, $r['status']); audit($u, 'doc', 'PRF tax invoice date filled in', $r['number'] . ' · ' . $dt); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
-// Tanggal berkas tagihan diterima untuk PRF tertaut; Due Date otomatis = tanggal itu + ToP PO, atau diganti manual. Nominal, status, jurnal tidak disentuh.
+// Tanggal berkas diterima + Due Date (semua PRF): khusus role Finance, selama belum dibayar, wajib alasan, tercatat di Revision History. Nominal, status, jurnal tidak disentuh.
 $FN['siakun_prf_due'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  $u = require_session($a['p_session_token'] ?? null); need_menu($u, 'kas'); need_finance($u);
   return tx(function () use ($a, $u) {
-    $r = lk_prf(s($a['p_id'] ?? '')); $d = dget($r); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) throw new ApiError('Purchase Order not found');
-    $rd = datev(s($a['p_received'] ?? '')); if (!$rd) throw new ApiError('Date documents received is required'); if ($rd > wib_today()) throw new ApiError('Date documents received cannot be in the future');
-    $t = po_top($po); $auto = due_auto($rd, $t['days']); $in = datev(s($a['p_due'] ?? '')); $due = $in ?: $auto; $was = s($d['due_date'] ?? '');
-    $d['received_date'] = $rd; $d['po_top'] = $t['text']; $d['top_days'] = $t['days']; $d['top_src'] = $t['src']; $d['due_date'] = $due; $d['due_manual'] = $due !== $auto;
-    lk_put($u, $r['id'], $d, $r['status']); audit($u, 'doc', 'PRF date received and due date', $r['number'] . ' · received ' . $rd . ' · due ' . ($was ?: '-') . ' > ' . $due . ($due !== $auto ? ' (manual)' : '')); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+    $r = doc_get_lock(s($a['p_id'] ?? '')); if ($r['doc_type'] !== 'PRF') throw new ApiError('Not a PRF');
+    if (!in_array($r['status'], ['Received', 'Returned'], true)) throw new ApiError($r['number'] . ' is ' . $r['status'] . '. The dates can only be changed while the PRF is Unpaid');
+    $d = dget($r); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) throw new ApiError('Purchase Order not found');
+    $rd = datev(s($a['p_received'] ?? '')); if ($rd && $rd > wib_today()) throw new ApiError('Date documents received cannot be in the future');
+    $why = preg_replace('/\s+/u', ' ', trim(s($a['p_reason'] ?? ''))); if (ulen($why) < 3) throw new ApiError('Reason is required'); if (ulen($why) > 300) throw new ApiError('Reason is too long');
+    $t = po_top($po); $auto = due_auto($rd, $t['days']); $in = datev(s($a['p_due'] ?? '')); $rd0 = $d['received_date'] ?? null; $due0 = $d['due_date'] ?? null;
+    $due = $r['status'] === 'Returned' || (!$rd && $t['src'] !== 'b2b') ? null : ($in ?: $auto);
+    if ($rd === $rd0 && $due === $due0) throw new ApiError('Nothing has changed');
+    $d['received_date'] = $rd; $d['po_top'] = $t['text']; $d['top_days'] = $t['days']; $d['top_src'] = $t['src']; $d['due_date'] = $due; $d['due_manual'] = $due !== null && $due !== $auto; $d['date_log'] = $d['date_log'] ?? [];
+    prf_log($d, $u, $rd0, $due0, $why);
+    q('UPDATE siakun_docs SET doc_date=?, data=?, updated_by=?, updated_at=? WHERE id=?', [empty($d['no_journal']) && $rd ? $rd : $r['doc_date'], jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'PRF dates changed (Finance)', $r['number'] . ' · received ' . ($rd0 ?? '-') . ' > ' . ($rd ?? '-') . ' · due ' . ($due0 ?? '-') . ' > ' . ($due ?? '-') . ($d['due_manual'] ? ' (manual)' : '') . ' · ' . $why); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
 // Tautkan PRF yang belum dibayar ke pembayaran di Bank Transactions: membuat BPV tanpa jurnal
@@ -1972,7 +2013,7 @@ $FN['siakun_coa_info'] = function (array $a) {
 
 // ----- menu User (Admin/Director): buat & atur user, tanpa self-register -----
 function user_row_out(array $u): array {
-  return ['username' => $u['username'], 'name' => $u['name'], 'job_title' => $u['job_title'] ?? '', 'email' => $u['email'], 'role' => $u['role'], 'is_active' => (bool)$u['is_active'],
+  return ['username' => $u['username'], 'name' => $u['name'], 'job_title' => $u['job_title'] ?? '', 'email' => $u['email'], 'role' => $u['role'], 'is_finance' => is_finance($u), 'is_active' => (bool)$u['is_active'],
     'menu_access' => user_menus($u), 'google_email' => $u['google_email'], 'google_linked_at' => $u['google_linked_at'],
     'has_password' => !str_starts_with((string)$u['password_hash'], 'google-only:'), 'created_at' => $u['created_at']];
 }
@@ -2000,21 +2041,23 @@ $FN['siakun_user_save'] = function (array $a) {
     if ($me['role'] !== 'Admin' && ($role === 'Admin' || ($old && $old['role'] === 'Admin'))) throw new ApiError('Only an Admin can create or change Admin users');
     $active = !isset($d['is_active']) || !empty($d['is_active']);
     if ($old && $un === $me['username'] && (!$active || $role !== $me['role'])) throw new ApiError('You cannot deactivate yourself or change your own role');
+    $fin = $role !== 'Finance' && (array_key_exists('finance_role', $d) ? !empty($d['finance_role']) : !empty($old['finance_role'])) ? 1 : 0;
+    if ($old && $un === $me['username'] && ($fin === 1) !== !empty($old['finance_role'])) throw new ApiError('You cannot change your own Finance role');
     $menus = null;
-    if ($role === 'Staff') { $m = $d['menu_access'] ?? []; $menus = json_encode(array_values(array_intersect(MENU_IDS, is_array($m) ? $m : []))); }
+    if (in_array($role, ['Staff', 'Finance'], true)) { $m = $d['menu_access'] ?? []; $menus = json_encode(array_values(array_intersect(MENU_IDS, is_array($m) ? $m : []))); }
     $pw = (string)($d['password'] ?? '');
     if ($pw !== '' && strlen($pw) < 8) throw new ApiError('Password must be at least 8 characters');
     $hash = $pw !== '' ? password_hash($pw, PASSWORD_DEFAULT) : null;
     if ($isNew) {
-      q('INSERT INTO siakun_app_users(username,user_id,password_hash,role,name,is_active,must_change_password,email,menu_access,registration_method,created_at,updated_at,job_title) VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?)',
-        [$un, 'u_' . rand_hex(8), $hash ?? ('google-only:' . password_hash(rand_hex(32), PASSWORD_DEFAULT)), $role, $name, $active ? 1 : 0, $em, $menus, 'admin', now6(), now6(), $jt]);
-      audit($me, 'user', 'Create user', $un . ' (' . $role . ', ' . $em . ')');
+      q('INSERT INTO siakun_app_users(username,user_id,password_hash,role,name,is_active,must_change_password,email,menu_access,registration_method,created_at,updated_at,job_title,finance_role) VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?,?)',
+        [$un, 'u_' . rand_hex(8), $hash ?? ('google-only:' . password_hash(rand_hex(32), PASSWORD_DEFAULT)), $role, $name, $active ? 1 : 0, $em, $menus, 'admin', now6(), now6(), $jt, $fin]);
+      audit($me, 'user', 'Create user', $un . ' (' . $role . ($fin ? ' + Finance' : '') . ', ' . $em . ')');
     } else {
       $emChanged = strtolower((string)$old['email']) !== $em;
-      q('UPDATE siakun_app_users SET name=?, job_title=?, email=?, role=?, is_active=?, menu_access=?, updated_at=?' . ($emChanged ? ', google_email=NULL, google_linked_at=NULL' : '') . ($hash ? ', password_hash=?' : '') . ' WHERE username=?',
-        array_merge([$name, $jt, $em, $role, $active ? 1 : 0, $menus, now6()], $hash ? [$hash] : [], [$un]));
+      q('UPDATE siakun_app_users SET name=?, job_title=?, email=?, role=?, is_active=?, menu_access=?, finance_role=?, updated_at=?' . ($emChanged ? ', google_email=NULL, google_linked_at=NULL' : '') . ($hash ? ', password_hash=?' : '') . ' WHERE username=?',
+        array_merge([$name, $jt, $em, $role, $active ? 1 : 0, $menus, $fin, now6()], $hash ? [$hash] : [], [$un]));
       if (!$active) q('DELETE FROM siakun_sessions WHERE username=?', [$un]);
-      audit($me, 'user', 'Update user', $un . ' (' . $role . ', ' . ($active ? 'active' : 'inactive') . ($hash ? ', password reset' : '') . ')');
+      audit($me, 'user', 'Update user', $un . ' (' . $role . ($fin ? ' + Finance' : '') . ', ' . ($active ? 'active' : 'inactive') . ($hash ? ', password reset' : '') . ')');
     }
     return user_row_out(one('SELECT * FROM siakun_app_users WHERE username=?', [$un]));
   });
@@ -2308,7 +2351,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1(); prf_due_v2();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
