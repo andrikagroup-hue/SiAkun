@@ -329,9 +329,39 @@ function cb_insert(array $u, string $t, string $d, string $party, ?string $conta
   [$y, $ym, $n] = doc_alloc($t, $d); $id = uuid4(); $num = doc_number($t, $ym, $n, 0);
   q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
     [$id, $t, $y, $n, $ym, $num, $d, $party, $contact, $status, $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
-  reg_issue($t, $y, $n, $num, $d, $party, '', 'docs', $id, $u['username']);
+  reg_issue($t, $y, $n, $num, $d, $party, cb_subject($t, $doc), 'docs', $id, $u['username']);
   audit($u, 'doc', $t . ' created', $num);
   return $id;
+}
+// Isi kolom Subject di Document Register
+function cb_subject(string $t, array $d): string {
+  if ($t === 'PRF') return implode(' · ', array_filter([s($d['stage'] ?? ''), s($d['po_number'] ?? ''), s($d['invoice_no'] ?? '') !== '' ? 'Inv ' . $d['invoice_no'] : '']));
+  return implode(' · ', array_filter([s($d['note'] ?? ''), implode(', ', array_filter(array_column($d['lines'] ?? [], 'prf_number')))]));
+}
+// Sekali jalan: nomor PRF/BPV lama (PRF-AMS-YYYYMM-1001, BPV-AMS-…) diganti ke pola FINA mulai 0001, urutan tetap; nomor lama disimpan (old_number / legacy_no)
+function num_fina_v1(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('num_fina_v1') !== null || db()->inTransaction()) return;
+  ensure_reg_schema();
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='num_fina_v1' FOR UPDATE")) return;
+    $map = [];
+    foreach (['PRF', 'BPV'] as $t) {
+      $n = [];
+      foreach (q('SELECT * FROM siakun_docs WHERE doc_type=? ORDER BY year, base_no FOR UPDATE', [$t])->fetchAll() as $r) {
+        $y = (int)$r['year']; $i = $n[$y] = ($n[$y] ?? 0) + 1; $no = doc_number($t, $r['ym'], $i, 0); $map[$r['number']] = $no; $d = dget($r); $d['old_number'] = $r['number'];
+        q('UPDATE siakun_docs SET base_no=?, number=?, data=? WHERE id=?', [$i, $no, jenc($d), $r['id']]);
+        q('UPDATE siakun_doc_register SET seq=?, doc_no=?, file_name=?, legacy_no=?, uniq_key=? WHERE ref_id=?', [$i, $no, reg_file($no, (string)$r['party'], ''), $r['number'], reg_key($t, $y, $i), $r['id']]);
+      }
+      q('DELETE FROM siakun_doc_counters WHERE doc_type=?', [$t]); foreach ($n as $y => $i) q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, $i]);
+    }
+    foreach (q("SELECT * FROM siakun_docs WHERE doc_type IN ('PRF','BPV')")->fetchAll() as $r) {
+      $d = dget($r); foreach ($d['lines'] ?? [] as $i => $l) if (isset($l['prf_number'], $map[$l['prf_number']])) $d['lines'][$i]['prf_number'] = $map[$l['prf_number']];
+      if (isset($d['paid_by']['number'], $map[$d['paid_by']['number']])) $d['paid_by']['number'] = $map[$d['paid_by']['number']];
+      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); q('UPDATE siakun_doc_register SET subject=? WHERE ref_id=?', [cb_subject($r['doc_type'], $d), $r['id']]);
+    }
+    foreach (REG_KINDS as $k) if (in_array($k[0], ['PRF', 'BPV'], true)) q('UPDATE siakun_reg_kinds SET pattern=?, start_no=? WHERE code=?', [$k[2], $k[3], $k[0]]);
+    setting_put('num_fina_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'register', 'PRF and BPV renumbered to the FINA pattern', count($map) . ' documents');
+  });
 }
 function cb_undo_counter(array $r): void { q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]); }
 function dget(array $r): array { $d = jdec($r['data']); return is_array($d) ? $d : []; }
@@ -1412,6 +1442,15 @@ $FN['siakun_prf_complete'] = function (array $a) {
     lk_put($u, $r['id'], $d, $v ? 'Paid' : 'Received'); audit($u, 'doc', 'PRF completed', $r['number'] . ' · ' . $inv); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
+// Isi tanggal faktur pajak yang masih kosong (hanya tanggal itu)
+$FN['siakun_prf_taxdate'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = lk_prf(s($a['p_id'] ?? '')); $d = dget($r); if (s($d['tax_invoice_no'] ?? '') === '') throw new ApiError('This PRF has no tax invoice'); if (!empty($d['tax_invoice_date'])) throw new ApiError('The tax invoice date is already filled in');
+    $dt = datev(s($a['p_date'] ?? '')); if (!$dt) throw new ApiError('Date is required');
+    $d['tax_invoice_date'] = $dt; lk_put($u, $r['id'], $d, $r['status']); audit($u, 'doc', 'PRF tax invoice date filled in', $r['number'] . ' · ' . $dt); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
 // Tautkan PRF yang belum dibayar ke pembayaran di Bank Transactions: membuat BPV tanpa jurnal
 $FN['siakun_prf_link'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_cb_schema(); ensure_reg_schema();
@@ -1498,8 +1537,8 @@ const REG_KINDS = [
   ['SU', 'Surat Umum', '{N3}/{S}/AMS/{R}/{Y}', 1, 'Per tahun (cek)', 'Surat kuasa, pernyataan, perjanjian EM, surat ke bank, dll. SATU counter untuk semua surat; Kode = jenis surat (tabel Kode Surat)', 1, 0, 0],
   ['PKWT', 'PKWT', '{N3}/PKWT/AMS/{R}/{Y}', 1, 'Per tahun (cek)', 'Kontrak karyawan, counter sendiri', 0, 0, 0],
   ['CI', 'Commercial Invoice', 'CI-AMS-{YM}-{N}', 1000, 'Per tahun', 'Dibuat dari Delivery Order di SiAkun (nomor ikut DO)', 0, 0, 1],
-  ['PRF', 'Payment Receipt Form', 'PRF-AMS-{YM}-{N}', 1000, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
-  ['BPV', 'Bank Payment Voucher', 'BPV-AMS-{YM}-{N}', 1000, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
+  ['PRF', 'Payment Receipt Form', '{YM}-AMS{N4}', 1, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
+  ['BPV', 'Bank Payment Voucher', 'BKAMS{YY}/{MM}/{N4}', 1, 'Per tahun', 'Cash & Bank SiAkun', 0, 0, 1],
 ];
 const REG_CODES = [['SK', 'Surat Kuasa'], ['ADM', 'Surat administrasi (referensi, pernyataan)'], ['SPPKP', 'Surat Pernyataan Pengukuhan PKP'], ['SPP', 'Surat Pernyataan Belum Ada Pemasukan'],
   ['LKN', 'Laporan Keuangan Nihil'], ['SPUP', 'Surat Pernyataan Tidak Ada Utang Pajak'], ['BD', 'Surat dari Business Development'], ['DIR', 'Surat dari Direktur'],
@@ -1524,7 +1563,7 @@ function roman_m(int $m): string { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'V
 // Sama dengan rumus Excel kolom NOMOR DOKUMEN
 function reg_format(string $pat, int $n, string $code, string $date, ?int $mpo): string {
   $y = (int)substr($date, 0, 4); $m = (int)substr($date, 5, 2);
-  return strtr($pat, ['{N3}' => str_pad((string)$n, 3, '0', STR_PAD_LEFT), '{N}' => (string)$n, '{S}' => $code, '{R}' => roman_m($m), '{YM}' => $y . sprintf('%02d', $m), '{YYMM}' => substr((string)$y, 2) . sprintf('%02d', $m), '{Y}' => (string)$y, '{MM}' => sprintf('%02d', $m), '{N4}' => str_pad((string)$n, 4, '0', STR_PAD_LEFT), '{MPO}' => $mpo === null ? '{MPO}' : sprintf('%02d', (int)$mpo)]);
+  return strtr($pat, ['{N3}' => str_pad((string)$n, 3, '0', STR_PAD_LEFT), '{N}' => (string)$n, '{S}' => $code, '{R}' => roman_m($m), '{YM}' => $y . sprintf('%02d', $m), '{YYMM}' => substr((string)$y, 2) . sprintf('%02d', $m), '{Y}' => (string)$y, '{YY}' => substr((string)$y, 2), '{MM}' => sprintf('%02d', $m), '{N4}' => str_pad((string)$n, 4, '0', STR_PAD_LEFT), '{MPO}' => $mpo === null ? '{MPO}' : sprintf('%02d', (int)$mpo)]);
 }
 // Sama dengan rumus Excel kolom NAMA FILE
 function reg_file(string $no, string $party, string $pic): string { return str_replace('/', '-', $no) . ($party !== '' ? '_' . $party : '') . ($pic !== '' ? ' (' . $pic . ')' : ''); }
@@ -1584,7 +1623,7 @@ function reg_row_out(array $r): array {
     'dup_legacy' => (bool)$r['dup_legacy'], 'created_by' => $r['created_by'], 'created_at' => iso($r['created_at']), 'updated_by' => $r['updated_by'], 'updated_at' => iso($r['updated_at'])];
 }
 $FN['siakun_reg_list'] = function (array $a) {
-  require_session($a['p_session_token'] ?? null); ensure_reg_schema(); pc_ensure();
+  require_session($a['p_session_token'] ?? null); ensure_reg_schema(); pc_ensure(); num_fina_v1();
   $kinds = q('SELECT * FROM siakun_reg_kinds ORDER BY sort, name')->fetchAll(); $y = (int)substr(wib_today(), 0, 4);
   $sum = [];
   foreach ($kinds as $k) {
@@ -2065,8 +2104,13 @@ $FN['siakun_account_delete'] = function (array $a) {
 
 // ----- PR / PO / DO (Data Entry) -----
 const DOC_TYPES = ['PR', 'PO', 'DO', 'CI', 'PRF', 'BPV', 'PCV'];
-const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000, 'PRF' => 1000, 'BPV' => 1000, 'PCV' => 0];
-function doc_number(string $t, string $ym, int $base, int $rev): string { return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : ''); }
+const DOC_START = ['PR' => 10000, 'PO' => 1000, 'DO' => 1000, 'CI' => 1000, 'PRF' => 0, 'BPV' => 0, 'PCV' => 0];
+// PRF & BPV memakai pola FINA: 202612-AMS0001 dan BKAMS26/12/0001 (urut per tahun)
+function doc_number(string $t, string $ym, int $base, int $rev): string {
+  if ($t === 'PRF') return $ym . '-AMS' . sprintf('%04d', $base);
+  if ($t === 'BPV') return 'BKAMS' . substr($ym, 2, 2) . '/' . substr($ym, 4, 2) . '/' . sprintf('%04d', $base);
+  return $t . '-AMS-' . $ym . '-' . $base . ($rev > 0 ? ' Rev.' . $rev : '');
+}
 function row_d(array $r, bool $withSnap = false): array {
   $o = ['id' => $r['id'], 'doc_type' => $r['doc_type'], 'year' => (int)$r['year'], 'base_no' => (int)$r['base_no'], 'rev' => (int)$r['rev'], 'ym' => $r['ym'],
     'number' => $r['number'], 'doc_date' => $r['doc_date'], 'party' => $r['party'], 'contact_id' => $r['contact_id'], 'status' => $r['status'],
@@ -2104,7 +2148,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null);
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
