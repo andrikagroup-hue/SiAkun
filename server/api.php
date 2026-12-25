@@ -705,30 +705,14 @@ function prf_attn_v2(): void {
     setting_put('prf_attn_v2', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: printed Attn. names stored in existing documents (both boxes)', $n . ' documents');
   });
 }
-// Standar AMS: nama penanda tangan satu kata (nama panggilan). Gelar/sapaan dilewati.
-function sign_nick(string $x): string {
-  $x = trim(preg_replace('/\s+/u', ' ', $x)); if (!str_contains($x, ' ')) return $x;
-  $m = ['elsanty mulyasmi' => 'Elsa']; if (isset($m[strtolower($x)])) return $m[strtolower($x)];
-  $w = explode(' ', $x); while (count($w) > 1 && preg_match('/^(bapak|ibu|pak|bu|mr|mrs|ms|mba|mbak|mas|ka|kak|sdr|sdri|h|hj|dr|drs|ir)\.?$/i', $w[0])) array_shift($w);
-  $n = rtrim($w[0], ',.'); return ulen($n) > 1 ? $n : $x;
-}
-// Sekali jalan: samakan nama penanda tangan di dokumen lama jadi satu kata (PO yang sudah tidak Draft tidak disentuh). Nama sebelumnya disimpan di sign_before.
-function sign_nick_v1(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('sign_nick_v1') !== null || db()->inTransaction()) return;
+// Sekali jalan: hapus jejak nama penanda tangan lama (sign_before / before). Nama yang sekarang tidak berubah; dokumen baru: nama diisi bebas.
+function sign_trace_off(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('sign_trace_off') !== null || db()->inTransaction()) return;
   tx(function () {
-    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_nick_v1' FOR UPDATE")) return;
-    $n = []; $fix = function (array &$g) { $was = []; foreach ($g as $k => $v) {
-        if (is_array($v)) { $o = s($v['name'] ?? ''); $x = sign_nick($o); if ($x !== $o) { $g[$k]['name'] = $x; $was[$k] = $o; } }
-        elseif (is_string($v) && !preg_match('/(_title|_co|^at)$/', (string)$k)) { $x = sign_nick($v); if ($x !== $v) { $g[$k] = $x; $was[$k] = $v; } } } return $was; };
-    foreach (q("SELECT id,doc_type,number,data FROM siakun_docs WHERE doc_type IN ('PRF','BPV','BKV','PCV','PR','DO','CI') OR (doc_type='PO' AND status='Draft') FOR UPDATE")->fetchAll() as $r) {
-      $d = dget($r); $was = is_array($d['sign'] ?? null) ? $fix($d['sign']) : [];
-      if ($r['doc_type'] === 'CI') { $o = s($d['authorized_by'] ?? ''); $x = sign_nick($o); if ($x !== $o) { $d['authorized_by'] = $x; $was['authorized'] = $o; } }
-      if (!$was) continue;
-      $d['sign_before'] = $was; q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n[$r['doc_type']] = ($n[$r['doc_type']] ?? 0) + 1;
-    }
-    foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_sign\\_%'")->fetchAll() as $r) { $x = jdec($r['value']); if (!is_array($x)) continue; unset($x['before']); $was = $fix($x); if ($was) { $x['before'] = $was; setting_put($r['key'], jenc($x)); $n['report'] = ($n['report'] ?? 0) + 1; } }
-    foreach (q('SELECT username,name FROM siakun_app_users')->fetchAll() as $r) { $x = sign_nick((string)$r['name']); if ($x !== (string)$r['name']) { q('UPDATE siakun_app_users SET name=? WHERE username=?', [$x, $r['username']]); $n['user'] = ($n['user'] ?? 0) + 1; } }
-    setting_put('sign_nick_v1', jenc($n + ['at' => now6()])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Signer names shortened to one word', jenc($n));
+    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_trace_off' FOR UPDATE")) return; $n = ['docs' => 0, 'report' => 0];
+    foreach (q("SELECT id,data FROM siakun_docs WHERE data LIKE '%\"sign_before\"%' FOR UPDATE")->fetchAll() as $r) { $d = dget($r); if (!array_key_exists('sign_before', $d)) continue; unset($d['sign_before']); q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n['docs']++; }
+    foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_sign\\_%'")->fetchAll() as $r) { $x = jdec($r['value']); if (!is_array($x) || !array_key_exists('before', $x)) continue; unset($x['before']); setting_put($r['key'], jenc($x)); $n['report']++; }
+    setting_put('sign_trace_off', jenc($n + ['at' => now6()])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Previous signer names removed', jenc($n));
   });
 }
 // PR & PO: kolom pembuat dikunci. PO "Applied By" = user pembuat; PR "User" = isian User di PR. Kolom lain diisi manual.
@@ -2277,7 +2261,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_nick_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()

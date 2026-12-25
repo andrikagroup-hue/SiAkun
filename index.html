@@ -865,7 +865,7 @@ U.edit=function(i){
   const r=i==null?null:U.rows[i];const f=r?{...r,menu_access:Array.isArray(r.menu_access)?r.menu_access:UMENUS.map(x=>x[0])}:{username:'',name:'',email:'',role:'Staff',is_active:true,menu_access:[]};
   const roles=['Staff','Director','Admin'].filter(x=>x!=='Admin'||USER.role==='Admin'||f.role==='Admin');
   K.modal(r?'Edit User · '+esc(r.username):'New User',`
-    <div class="grid g2"><div class="kf"><label class="hint">Name (one word, printed as Prepared By) <b class="req">*</b></label><input class="inp" id="um-nm" value="${esc(f.name)}"></div>
+    <div class="grid g2"><div class="kf"><label class="hint">Name (printed as Prepared By) <b class="req">*</b></label><input class="inp" id="um-nm" value="${esc(f.name)}"></div>
     <div class="kf"><label class="hint">Job Title (English, printed under the signature)</label><input class="inp" id="um-jt" maxlength="150" value="${esc(f.job_title||'')}" placeholder="Leave blank to print the name only"></div></div>
     <div class="grid g2"><div class="kf"><label class="hint">Username <b class="req">*</b></label><input class="inp" id="um-un" value="${esc(f.username)}" ${r?'readonly':''} placeholder="e.g. faldi" style="text-transform:lowercase"></div>
     <div class="kf"><label class="hint">Role</label><select class="inp" id="um-role" onchange="U.roleChg()">${roles.map(x=>`<option ${x===f.role?'selected':''}>${x}</option>`).join('')}</select></div></div>
@@ -1518,10 +1518,8 @@ FP.me=()=>({name:USER?.name||USER?.username||'',title:USER?.job_title||''});
 FP.sgL=(t,dir)=>FP.SGN[t]||FP.SGN.V;
 FP.sgNew=s=>{const f=x=>({name:x?.name||'',title:x?.title||''}),o=Object.fromEntries(['prepared','checked','reviewed','approved','received'].map(k=>[k,f(s?.[k])]));if(!s)o.prepared=FP.me();return o;};
 FP.sgLock=(x,h)=>`<div class="inp aro" title="${h||'The user who made this document (Users menu). It cannot be changed here.'}">${esc(x?.name||'')||'<span class="ne">—</span>'}${x?.title?`<div class="hint">${esc(x.title)}</div>`:''}</div>`;
-FP.sgTip='<div class="hint" style="margin:2px 0 6px">Use the same name format for all signers (e.g. Ratu, Dedi, Andri)</div>';
-FP.sgWas=d=>{const v=[...new Set(Object.values(d?.sign_before||{}))];return v.length?`<div class="hint">Previous signer names: ${esc(v.join(', '))}</div>`:'';};
-FP.sgForm=(list,s,ref)=>`<div class="dh" style="margin-top:12px">Signatures</div>${FP.sgTip}<div class="grid g${list.length}">${list.map(([k,l])=>D.fl(l,k==='prepared'?FP.sgLock(s.prepared):['name','title'].map(p=>`<input class="inp" maxlength="100"${p==='title'?' style="margin-top:4px"':''} aria-label="${l} ${p}" placeholder="${p==='name'?'Name':'Job title (optional)'}" value="${esc(s[k][p])}" oninput="${ref}.${k}.${p}=this.value">`).join(''))).join('')}</div>`;
-FP.sgRow=(r,no)=>{const s=r.data?.sign||{},t=r.doc_type;return LK.ln('Signatures',FP.sgL(t,r.data?.dir).filter(([k])=>s[k]?.name||s[k]?.title).map(([k,l])=>`${l}: ${esc(s[k].name)}${s[k].title?` <span class="hint">(${esc(s[k].title)})</span>`:''}`).join('<br>')+(isAdmDir()&&!no?` <button class="btn btn-sm" style="margin-left:6px" onclick="FP.sgDlg('${r.id}')">Edit signatures</button>`:'')+FP.sgWas(r.data));};
+FP.sgForm=(list,s,ref)=>`<div class="dh" style="margin-top:12px">Signatures</div><div class="grid g${list.length}">${list.map(([k,l])=>D.fl(l,k==='prepared'?FP.sgLock(s.prepared):['name','title'].map(p=>`<input class="inp" maxlength="100"${p==='title'?' style="margin-top:4px"':''} aria-label="${l} ${p}" placeholder="${p==='name'?'Name':'Job title (optional)'}" value="${esc(s[k][p])}" oninput="${ref}.${k}.${p}=this.value">`).join(''))).join('')}</div>`;
+FP.sgRow=(r,no)=>{const s=r.data?.sign||{},t=r.doc_type;return LK.ln('Signatures',FP.sgL(t,r.data?.dir).filter(([k])=>s[k]?.name||s[k]?.title).map(([k,l])=>`${l}: ${esc(s[k].name)}${s[k].title?` <span class="hint">(${esc(s[k].title)})</span>`:''}`).join('<br>')+(isAdmDir()&&!no?` <button class="btn btn-sm" style="margin-left:6px" onclick="FP.sgDlg('${r.id}')">Edit signatures</button>`:''));};
 FP.sgBox=function(title,list,s,hint,save){const b=document.createElement('div');FP.ed=FP.sgNew(s);b.className='modal';b.style.zIndex=1000;
   b.innerHTML=`<div class="box" style="max-width:760px;height:auto"><div class="mh"><b>${esc(title)}</b></div><div style="padding:14px">${FP.sgForm(list,FP.ed,'FP.ed')}<div class="hint">${hint}</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-pri" data-y>Save signatures</button></div></div></div>`;
   document.body.appendChild(b);b.querySelector('[data-n]').onclick=()=>b.remove();
@@ -3329,7 +3327,7 @@ D.view=function(id){
     ${t==='CI'?'':ln(t==='PO'?'Links':'PO',links)}
     ${reg.remark?ln('Register note',esc(reg.remark)):''}
     ${(reg.sent_date||reg.invoice_date||reg.paid_date)?ln('Register dates',[reg.sent_date&&'Sent '+fmtDate(reg.sent_date),reg.invoice_date&&'Invoice '+fmtDate(reg.invoice_date),reg.paid_date&&'Paid '+fmtDate(reg.paid_date)].filter(Boolean).map(esc).join(' · ')):''}
-    ${FP.sgWas(d)}<div style="margin-top:12px">${items}</div>${histHtml}`,
+    <div style="margin-top:12px">${items}</div>${histHtml}`,
     `${t==='CI'&&r.status==='Draft'?`<button class="btn btn-danger" onclick="K.close();D.remove('${id}')">Delete CI</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'?`<button class="btn" onclick="K.close();D.edit('${id}')">Edit</button>`:''}${t==='PR'&&r.has_snapshot?`<button class="btn" title="Original print copied from the Excel tab (for the record)" onclick="K.close();D.excelOrig=true;D.print('${id}')">Original Excel tab</button>`:''}${t==='DO'&&r.status!=='Cancelled'&&r.status!=='Revised'?(D.ciOf(r)?`<button class="btn" onclick="K.close();D.view('${D.ciOf(r).id}')">Open CI</button>`:`<button class="btn" onclick="K.close();D.createCI('${id}')">Create CI</button>`):''}${t==='PO'&&r.status==='Signed'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newPRF('${id}')">Receive Invoice</button>`:''}<button class="btn btn-pri" onclick="K.close();D.print('${id}')"><i data-g3="print"></i> View / Print</button>`);
 };
 
@@ -3657,7 +3655,7 @@ D.ciForm=function(d){
       <td class="r"><div class="dro" id="ci-a-${si}-${k}">${a===null?'—':esc(dfmt(a,0))}</div></td>
       <td><input class="inp" value="${esc(it.remarks||'')}" oninput="D.f.doc.sections[${si}].items[${k}].remarks=this.value"></td></tr>`;}).join('')}</tbody></table></div></div>`).join('');
   return`<div class="hint" style="margin-bottom:8px">Commercial Invoice for customs only (no sale). Not a billing invoice — no receivable, journal or tax. Items, qty and unit come from ${esc(d.do_number||'the DO')}. Unit Value = supplier PO unit price, excl. VAT.</div>
-  <div class="grid g3">${D.fl('CI date (may be empty)',D.inp('date',d.date,'','date'))}${D.fl('Default print',`<select class="inp" onchange="D.f.doc.print_mode=this.value"><option value="lumpsum" ${d.print_mode!=='itemized'?'selected':''}>Lumpsum (total only)</option><option value="itemized" ${d.print_mode==='itemized'?'selected':''}>Itemized (unit value & amount)</option></select>`)}${D.fl('Authorized by (may be empty)',D.inp('authorized_by',d.authorized_by,'Name')+`<div style="margin-top:4px">${D.inp('authorized_title',d.authorized_title,'Job title (optional)')}</div>${FP.sgTip}`)}</div>
+  <div class="grid g3">${D.fl('CI date (may be empty)',D.inp('date',d.date,'','date'))}${D.fl('Default print',`<select class="inp" onchange="D.f.doc.print_mode=this.value"><option value="lumpsum" ${d.print_mode!=='itemized'?'selected':''}>Lumpsum (total only)</option><option value="itemized" ${d.print_mode==='itemized'?'selected':''}>Itemized (unit value & amount)</option></select>`)}${D.fl('Authorized by (may be empty)',D.inp('authorized_by',d.authorized_by,'Name')+`<div style="margin-top:4px">${D.inp('authorized_title',d.authorized_title,'Job title (optional)')}</div>`)}</div>
   <div class="dh">Shipper</div>
   <div class="grid g2">${D.fl('Company',D.inp('shipper.company',sp.company))}${D.fl('NPWP',D.inp('shipper.npwp',sp.npwp))}</div>${D.fl('Address',D.ta('shipper.address',sp.address,2))}
   <div class="dh">Consignee</div>
@@ -3785,7 +3783,7 @@ D.prForm=function(d){
   <div id="d-tot" class="dtot">${D.totHtml()}</div>
   ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
   ${D.fl('Description',D.ta('description',d.description,3))}
-  <div class="dh">Signatures</div>${FP.sgTip}<div class="grid g4">${D.fl('User',`<div class="inp aro">Same as the User field above</div><div style="margin-top:4px">${D.inp('sign.user_title',d.sign?.user_title,'Job title (optional)')}</div>`)}${D.sgF('Received by','received',d.sign)}${D.sgF('Checked by','checked',d.sign)}${D.sgF('Approved by','approved',d.sign)}</div>`;
+  <div class="dh">Signatures</div><div class="grid g4">${D.fl('User',`<div class="inp aro">Same as the User field above</div><div style="margin-top:4px">${D.inp('sign.user_title',d.sign?.user_title,'Job title (optional)')}</div>`)}${D.sgF('Received by','received',d.sign)}${D.sgF('Checked by','checked',d.sign)}${D.sgF('Approved by','approved',d.sign)}</div>`;
 };
 D.quoteOpts=function(sel){
   return (Q.rows||[]).filter(q=>!['Direvisi','Revised','Dibatalkan','Cancelled'].includes(q.status)).sort((a,b)=>b.year-a.year||b.base_no-a.base_no||b.rev-a.rev)
@@ -3849,7 +3847,7 @@ D.poForm=function(d){
   <div class="grid g2">${D.fl('Term of payment',D.inp('top',d.top,'e.g. Payment 100% CBD (Cash Before Delivery)'))}${D.fl('Warranty (may be empty)',D.inp('warranty',d.warranty,'e.g. 2 (two) years'))}</div>
   ${D.fl('Extra terms (one per line, e.g. "Price excludes shipping cost")',D.ta('extra_terms',d.extra_terms,2))}
   <div class="dnote">Always printed: invoice terms (Thursdays 1:30–4:30 PM; Invoice, Tax Invoice 2 copies, DO, BTB, PO copy; incomplete documents returned; payment max. 14 calendar days unless ToP says otherwise), shipping email fa@andrikagroup.com in Notes, Invoice to AMS.</div>
-  <div class="dh">Signatures</div>${FP.sgTip}<div class="grid g3">${D.sgF('Approved By','approved',d.sign)}${D.sgF('Acknowledge By','ack',d.sign)}${D.fl('Applied By',FP.sgLock({name:d.sign?.applied,title:d.sign?.applied_title}))}</div>`;
+  <div class="dh">Signatures</div><div class="grid g3">${D.sgF('Approved By','approved',d.sign)}${D.sgF('Acknowledge By','ack',d.sign)}${D.fl('Applied By',FP.sgLock({name:d.sign?.applied,title:d.sign?.applied_title}))}</div>`;
 };
 D.poOptions=function(sel){
   const pos=D.of('PO').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
@@ -3880,7 +3878,7 @@ D.doForm=function(d){
   <div class="dh">Items</div>${secs}
   <button class="btn btn-sm" onclick="D.f.doc.sections.push({title:'',items:[]});D.redraw()"><i data-g3="add"></i> Add section</button>
   ${D.fl('Notes (one per line)',`<textarea class="inp" rows="3" oninput="D.f.doc.notes=this.value.split('\\n')">${esc((d.notes||[]).join('\n'))}</textarea>`,'dmt')}
-  <div class="dh">Signatures</div>${FP.sgTip}
+  <div class="dh">Signatures</div>
   <div class="grid g4">${D.sgF('Sent by','sent_by',sg)}${D.fl('Company',D.inp('sign.sent_co',sg.sent_co))}${D.sgF('Acknowledged by','ack_by',sg)}${D.fl('Company',D.inp('sign.ack_co',sg.ack_co))}</div>
   <div class="grid g4">${D.sgF('Pick-up driver','driver',sg)}${D.fl('Driver company / plate',D.inp('sign.driver_co',sg.driver_co))}${D.sgF('Received by','received_by',sg)}${D.fl('Company',D.inp('sign.received_co',sg.received_co))}</div>`;
 };
