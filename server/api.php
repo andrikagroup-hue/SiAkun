@@ -349,6 +349,7 @@ $FN['siakun_prf_save'] = function (array $a) {
     $old = $id !== '' ? doc_get_lock($id) : null;
     if ($old && $old['doc_type'] !== 'PRF') throw new ApiError('Not a PRF');
     if ($old && $old['status'] === 'Paid') throw new ApiError('This PRF is already paid and cannot be edited');
+    if ($old && !empty(dget($old)['no_journal'])) throw new ApiError('This PRF is linked to Bank Transactions and cannot be edited here');
     $po = doc_get_lock(s($p['po_id'] ?? ($old ? dget($old)['po_id'] ?? '' : '')));
     if ($po['doc_type'] !== 'PO') throw new ApiError('Choose a Purchase Order');
     if (in_array($po['status'], ['Cancelled', 'Revised'], true)) throw new ApiError($po['number'] . ' is ' . $po['status']);
@@ -400,6 +401,7 @@ function bpv_lines(array $lines, ?string $selfId): array {
     if ($kind === 'PRF') {
       $p = doc_get_lock(s($l['prf_id'] ?? ''));
       if ($p['doc_type'] !== 'PRF') throw new ApiError('Line ' . ($k + 1) . ': not a PRF');
+      if (!empty(dget($p)['no_journal'])) throw new ApiError($p['number'] . ' is paid through Bank Transactions. Use "Link bank payment" on the PRF.');
       if ($p['status'] !== 'Received') throw new ApiError($p['number'] . ' is ' . ($p['status'] === 'Returned' ? 'Returned – Incomplete' : $p['status']) . ' and cannot be paid');
       $other = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND id<>? AND data LIKE ?", [$selfId ?? '', '%"prf_id":"' . $p['id'] . '"%']);
       if ($other) throw new ApiError($p['number'] . ' is already in ' . $other['number']);
@@ -1333,6 +1335,90 @@ $FN['siakun_bk_import'] = function (array $a) {
   };
   if (!empty($a['p_dry'])) { db()->beginTransaction(); try { return $run(); } finally { db()->rollBack(); } } // uji coba: tidak ada yang tersimpan
   return tx(function () use ($run, $u, $rows) { $r = $run(); audit($u, 'doc', 'Bank history imported', count($rows) . ' documents'); return $r; });
+};
+
+// ---------- PRF/BPV tertaut Bank Transactions: TANPA jurnal (jurnalnya tetap di dokumen bank) ----------
+function lk_bank(string $num): array {
+  $b = one("SELECT * FROM siakun_docs WHERE doc_type='BKV' AND number=? FOR UPDATE", [$num]);
+  if (!$b || $b['status'] !== 'Posted' || dget($b)['dir'] !== 'out') throw new ApiError($num . ' is not a Posted Money Out (BPV) in Bank Transactions');
+  $o = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND data LIKE ?", ['%"bank_doc":"' . $num . '"%']); if ($o) throw new ApiError($num . ' is already linked to ' . $o['number']);
+  return $b;
+}
+// BPV untuk satu PRF + satu dokumen bank. Nama, jumlah dan PPN harus cocok dengan dokumen bank
+function lk_bpv(array $u, array $prf, array $b, string $status): array {
+  $p = dget($prf); $d = dget($b); $pay = round((float)$prf['total'] - (float)($p['withheld'] ?? 0), 2);
+  $n = fn($x) => preg_replace('/[^a-z0-9]/', '', strtolower($x));
+  if (abs($pay - (float)$b['total']) > 0.004) throw new ApiError($prf['number'] . ': to be paid ' . number_format($pay, 2, '.', ',') . ', but ' . $b['number'] . ' is ' . number_format((float)$b['total'], 2, '.', ','));
+  if ($n((string)$b['party']) !== $n((string)$prf['party'])) throw new ApiError($b['number'] . ' was paid to ' . $b['party'] . ', not ' . $prf['party']);
+  $vat = 0.0; foreach ($d['lines'] as $l) if ($l['account'] === BK_VAT_IN) $vat += (float)$l['amount'];
+  if (abs($vat - (float)($p['vat'] ?? 0)) > 0.004) throw new ApiError($prf['number'] . ': VAT ' . number_format((float)($p['vat'] ?? 0), 0, '.', ',') . ', but ' . $b['number'] . ' has ' . number_format($vat, 0, '.', ',') . ' in ' . BK_VAT_IN);
+  $bk = acct($d['bank']); $sg = signatories();
+  $doc = ['pay_date' => $d['date'], 'paid_to' => $prf['party'], 'contact_id' => $prf['contact_id'], 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'], 'bsi_ref' => $d['ref'] ?? '', 'note' => trim(($p['stage'] ?? '') . ' ' . $p['po_number']),
+    'lines' => [['kind' => 'PRF', 'prf_id' => $prf['id'], 'prf_number' => $prf['number'], 'po_id' => $p['po_id'], 'po_number' => $p['po_number'], 'po_year' => $p['po_year'], 'po_base' => $p['po_base'], 'invoice_no' => $p['invoice_no'], 'supplier' => $prf['party'], 'currency' => 'IDR', 'amount_fc' => (float)$prf['total'], 'withheld' => (float)($p['withheld'] ?? 0), 'rate' => 1, 'amount' => $pay]],
+    'files' => [], 'prepared_by' => 'Ratu', 'approved_by' => $sg['approved']['name'] ?? 'Andri', 'no_journal' => true, 'bank_doc' => $b['number'], 'bank_id' => $b['id'], 'journal' => []];
+  if ($status === 'Posted') { $doc['posted_at'] = now6(); $doc['posted_by'] = $u['username']; }
+  $id = cb_insert($u, 'BPV', $d['date'], (string)$prf['party'], $prf['contact_id'], $status, 'IDR', $pay, $doc); $r = one('SELECT * FROM siakun_docs WHERE id=?', [$id]);
+  $p['paid_by'] = ['id' => $id, 'number' => $r['number'], 'date' => $d['date']]; lk_put($u, $prf['id'], $p, $status === 'Posted' ? 'Paid' : 'Draft');
+  return $r;
+}
+function lk_put(array $u, string $id, array $d, string $st): void { q('UPDATE siakun_docs SET status=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$st, jenc($d), $u['username'], now6(), $id]); }
+function lk_po(string $num): array {
+  if (!preg_match('/^PO-AMS-(\d{4})\d{2}-(\d+)/', $num, $m)) throw new ApiError('PO number not valid: ' . $num);
+  $po = one("SELECT * FROM siakun_docs WHERE doc_type='PO' AND year=? AND base_no=? AND status='Signed' ORDER BY rev DESC LIMIT 1", [(int)$m[1], (int)$m[2]]); if (!$po) throw new ApiError('No signed PO ' . $num); return $po;
+}
+function lk_prf(string $id): array { $r = doc_get_lock($id); if ($r['doc_type'] !== 'PRF' || empty(dget($r)['no_journal'])) throw new ApiError('Not a PRF linked to Bank Transactions'); return $r; }
+// Isi PRF + BPV dari pembayaran yang sudah ada (Admin, sekali). Data dikirim dari luar repo.
+// Baris: [PO, nama kontak, no invoice, tgl invoice, no faktur pajak, DPP faktur, PPN, total, PPh dipotong, tahap, nomor dokumen bank ('' = belum dibayar), catatan]
+$FN['siakun_prf_hist'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin']); ensure_cb_schema(); ensure_reg_schema(); $rows = $a['p_rows'] ?? null; if (!is_array($rows) || !$rows) throw new ApiError('No data');
+  $bal = function (): array { $b = []; foreach (q("SELECT data FROM siakun_docs WHERE status='Posted' AND doc_type IN ('BKV','PCV','BPV')")->fetchAll() as $r) foreach (jdec($r['data'])['journal'] ?? [] as $j) $b[$j['account']] = round(($b[$j['account']] ?? 0) + (float)$j['debit'] - (float)$j['credit'], 2); ksort($b); return $b; };
+  $run = function () use ($rows, $u, $bal) {
+    if ((int)val("SELECT COUNT(*) FROM siakun_docs WHERE doc_type='PRF' AND data LIKE '%\"history\":true%'") > 0) throw new ApiError('Already filled from bank payments');
+    $b0 = $bal(); $made = []; $pos = []; $pay = [];
+    foreach ($rows as $i => $x) {
+      [$pn, $cn, $inv, $idt, $fp, $dpp, $vat, $tot, $wh, $stage, $bank, $note] = $x; $k = 'Row ' . ($i + 1) . ' (' . $pn . '): ';
+      try {
+        $po = lk_po($pn); $pd = dget($po); $c = one('SELECT id,name FROM siakun_contacts WHERE LOWER(TRIM(name))=LOWER(?)', [trim($cn)]); if (!$c) throw new ApiError($cn . ' is not in Contacts');
+        $inv = trim(s($inv)); $idt = datev(s($idt)); $tot = (float)$tot; $vat = (float)$vat; if ($tot <= 0) throw new ApiError('total is empty');
+        if ($vat > 0 && (!preg_match('/^\d{17}$/', s($fp)) || abs((float)$dpp * 0.12 - $vat) > 1 || abs(($tot - $vat) * 0.11 - $vat) > 1)) throw new ApiError('tax invoice number, DPP and VAT do not agree');
+        if ($inv !== '' && one("SELECT id FROM siakun_docs WHERE doc_type='PRF' AND party=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.invoice_no'))=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.stage'))=?", [$c['name'], $inv, $stage])) throw new ApiError('invoice ' . $inv . ' is entered twice');
+        $b = $bank !== '' ? lk_bank($bank) : null; if (!$idt && !$b) throw new ApiError('invoice date is required for an unpaid invoice'); $ok = $inv !== '' && $idt;
+        if ($b && $vat > 0 && strpos((string)$b['data'], s($fp)) === false && s($note) === '') throw new ApiError($bank . ' does not mention tax invoice ' . $fp);
+        $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c['id'], 'supplier' => $c['name'], 'received_date' => null, 'invoice_no' => $inv, 'invoice_date' => $idt, 'tax_invoice_no' => s($fp),
+          'dpp' => $dpp ? (float)$dpp : null, 'vat' => $vat, 'net' => round($tot - $vat, 2), 'withheld' => (float)$wh, 'stage' => s($stage), 'checklist' => [], 'complete' => true, 'top_days' => null, 'due_date' => null, 'note' => s($note), 'po_top' => $pd['top'] ?? '', 'no_journal' => true, 'history' => true];
+        $id = cb_insert($u, 'PRF', $idt ?: dget($b)['date'], $c['name'], $c['id'], $ok ? 'Received' : 'Draft', 'IDR', $tot, $doc); $prf = one('SELECT * FROM siakun_docs WHERE id=?', [$id]);
+        $key = $po['id']; $pos[$key]['no'] = $po['number']; $pos[$key]['po'] = (float)$po['total']; $pos[$key]['inv'] = round(($pos[$key]['inv'] ?? 0) + $tot, 2);
+        if ($pos[$key]['inv'] - $pos[$key]['po'] > 1) throw new ApiError('invoices are more than the PO total');
+      } catch (ApiError $e) { throw new ApiError($k . $e->getMessage()); }
+      $made[] = ['prf' => $prf['number'], 'party' => $c['name'], 'po' => $po['number'], 'inv' => $inv, 'stage' => $stage, 'total' => $tot, 'status' => $ok ? ($b ? 'Paid' : 'Unpaid') : 'Draft', 'bpv' => '', 'bank' => $bank]; if ($b) $pay[] = [dget($b)['date'], count($made) - 1, $prf, $b, $ok];
+    }
+    usort($pay, fn($x, $y) => [$x[0], $x[1]] <=> [$y[0], $y[1]]); // nomor BPV urut tanggal bayar
+    foreach ($pay as [$dt, $ix, $prf, $b, $ok]) $made[$ix]['bpv'] = lk_bpv($u, $prf, $b, $ok ? 'Posted' : 'Draft')['number'];
+    $b1 = $bal(); if ($b1 != $b0) throw new ApiError('Stopped: an account balance would change');
+    return ['made' => $made, 'pos' => array_values($pos), 'accounts' => count($b1), 'balances' => ['1-11200' => $b1['1-11200'] ?? 0, '1-11300' => $b1['1-11300'] ?? 0, BK_VAT_IN => $b1[BK_VAT_IN] ?? 0]];
+  };
+  if (!empty($a['p_dry'])) { db()->beginTransaction(); try { return $run(); } finally { db()->rollBack(); } } // cek saja: tidak ada yang tersimpan
+  return tx($run);
+};
+// Lengkapi PRF Draft (nomor + tanggal invoice supplier); BPV tertautnya ikut Posted, tetap tanpa jurnal
+$FN['siakun_prf_complete'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = lk_prf(s($a['p_id'] ?? '')); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be completed'); $d = dget($r);
+    $inv = trim(s($a['p_invoice_no'] ?? '')); $dt = datev(s($a['p_invoice_date'] ?? '')); if ($inv === '' || !$dt) throw new ApiError('Supplier invoice number and date are required');
+    $dup = one("SELECT number FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND party=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.invoice_no'))=?", [$r['id'], $r['party'], $inv]); if ($dup) throw new ApiError('Invoice ' . $inv . ' is already recorded in ' . $dup['number']);
+    $d['invoice_no'] = $inv; $d['invoice_date'] = $dt; $v = !empty($d['paid_by']) ? one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='BPV' AND status='Draft' FOR UPDATE", [$d['paid_by']['id']]) : null;
+    if ($v) { $vd = dget($v); $vd['lines'][0]['invoice_no'] = $inv; $vd['posted_at'] = now6(); $vd['posted_by'] = $u['username']; lk_put($u, $v['id'], $vd, 'Posted'); audit($u, 'doc', 'BPV posted (linked, no journal)', $v['number']); } else unset($d['paid_by']);
+    lk_put($u, $r['id'], $d, $v ? 'Paid' : 'Received'); audit($u, 'doc', 'PRF completed', $r['number'] . ' · ' . $inv); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Tautkan PRF yang belum dibayar ke pembayaran di Bank Transactions: membuat BPV tanpa jurnal
+$FN['siakun_prf_link'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_cb_schema(); ensure_reg_schema();
+  return tx(function () use ($a, $u) {
+    $r = lk_prf(s($a['p_id'] ?? '')); if ($r['status'] !== 'Received') throw new ApiError('Only an unpaid PRF can be linked');
+    lk_bpv($u, $r, lk_bank(s($a['p_bank'] ?? '')), 'Posted'); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
 };
 
 // Import riwayat kas kecil (sekali, Admin). Data dikirim dari luar repo (tidak ada data bisnis di GitHub).
