@@ -1513,9 +1513,9 @@ FP.addr=c=>`${esc(c?.address||'').replace(/\n/g,'<br>')}`;
 FP.con=r=>K.byId(r.contact_id||r.data?.contact_id)||(K.rows||[]).find(k=>k.name.toLowerCase()===String(r.party||'').toLowerCase())||null;
 FP.pic=c=>(c?.pics||[]).find(p=>p.name||p.phone)||{};
 // Tanda tangan per dokumen: nama + jabatan (boleh kosong) di data.sign. Prepared By = user pembuat (menu Users), tidak bisa diganti; kolom lain mulai kosong.
-FP.SGN={PCV:[['prepared','Prepared By'],['approved','Approved By']],REP:[['prepared','Prepared By'],['reviewed','Reviewed By'],['approved','Approved By']],PRF:[['prepared','Prepared By'],['checked','Checked By']],V:[['approved','Approved By'],['checked','Checked By'],['prepared','Prepared By']]}; // Received By (PRF & BPV) selalu kosong, ditulis tangan
+FP.SGN={PCV:[['prepared','Prepared By'],['approved','Approved By']],REP:[['prepared','Prepared By'],['reviewed','Reviewed By'],['approved','Approved By']],PRF:[['prepared','Prepared By'],['checked','Checked By']],V:[['approved','Approved By'],['checked','Checked By'],['prepared','Prepared By']]}; // Received By / Paid By selalu kosong, ditulis tangan
 FP.me=()=>({name:USER?.name||USER?.username||'',title:USER?.job_title||''});
-FP.sgL=(t,dir)=>FP.SGN[t]?FP.SGN[t]:dir==='in'?[...FP.SGN.V,['received','Paid By']]:FP.SGN.V;
+FP.sgL=(t,dir)=>FP.SGN[t]||FP.SGN.V;
 FP.sgNew=s=>{const f=x=>({name:x?.name||'',title:x?.title||''}),o=Object.fromEntries(['prepared','checked','reviewed','approved','received'].map(k=>[k,f(s?.[k])]));if(!s)o.prepared=FP.me();return o;};
 FP.sgLock=(x,h)=>`<div class="inp aro" title="${h||'The user who made this document (Users menu). It cannot be changed here.'}">${esc(x?.name||'')||'<span class="ne">—</span>'}${x?.title?`<div class="hint">${esc(x.title)}</div>`:''}</div>`;
 FP.sgForm=(list,s,ref)=>`<div class="dh" style="margin-top:12px">Signatures</div><div class="grid g${list.length}">${list.map(([k,l])=>D.fl(l,k==='prepared'?FP.sgLock(s.prepared):['name','title'].map(p=>`<input class="inp" maxlength="100"${p==='title'?' style="margin-top:4px"':''} aria-label="${l} ${p}" placeholder="${p==='name'?'Name':'Job title (optional)'}" value="${esc(s[k][p])}" oninput="${ref}.${k}.${p}=this.value">`).join(''))).join('')}</div>`;
@@ -1525,7 +1525,7 @@ FP.sgBox=function(title,list,s,hint,save){const b=document.createElement('div');
   document.body.appendChild(b);b.querySelector('[data-n]').onclick=()=>b.remove();
   b.querySelector('[data-y]').onclick=async e=>{e.target.disabled=true;try{await save(FP.ed);b.remove();toast('Signatures saved');}catch(x){toast(x.message,1);e.target.disabled=false;}};};
 FP.sgDlg=function(id){const r=D.byId(id);FP.sgBox('Signatures: '+r.number,FP.sgL(r.doc_type,r.data?.dir),r.data?.sign||{},'Saved in this document only. The journal, amounts and dates do not change.',async s=>{await cbapi.docSign(id,s);await D.load();K.close();if(PAGE==='kas')C.render();r.doc_type==='PCV'?P.view(id):r.doc_type==='BKV'?BK.view(id):r.doc_type==='BPV'?C.viewBPV(id):C.viewPRF(id);});};
-FP.sgOf=(r)=>[...FP.sgL(r.doc_type,r.data?.dir).map(([k,l])=>[l,r.data?.sign?.[k]||{}]),...(r.data?.dir==='in'?[]:[['Received By',{}]])];
+FP.sgOf=(r)=>[...FP.sgL(r.doc_type,r.data?.dir).map(([k,l])=>[l,r.data?.sign?.[k]||{}]),r.data?.dir==='in'?['Paid By',r.data.sign?.received||{}]:['Received By',{}]]; // kolom terakhir ditulis tangan; Paid By dokumen lama yang sudah terisi tetap tercetak
 // tanggal faktur pajak: tersimpan, atau dari catatan PRF / dokumen bank yang tertaut
 FP.taxDate=d=>{if(d.tax_invoice_date)return d.tax_invoice_date;if(!d.tax_invoice_no)return'';const v=d.paid_by&&D.byId(d.paid_by.id),b=v&&v.data?.bank_doc?LK.bank(v.data):null,re=/tax invoice(?: No\. \d+,| dated)? (\d{1,2} [A-Z][a-z]{2} \d{4})/i;
   const m=re.exec(d.note||'')||(b&&String(b.data?.note||'').includes(d.tax_invoice_no)?re.exec(b.data.note):null);if(!m)return'';const x=new Date(m[1]+' 00:00:00');return isNaN(x)?'':x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
