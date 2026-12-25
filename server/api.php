@@ -381,7 +381,41 @@ function zip_ams_v1(): void {
 function cb_undo_counter(array $r): void { q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=? AND last_no=?', [(int)$r['base_no'] - 1, $r['doc_type'], $r['year'], $r['base_no']]); }
 function dget(array $r): array { $d = jdec($r['data']); return is_array($d) ? $d : []; }
 function cur_norm(string $c): string { $c = strtoupper(trim($c)); return $c === 'EURO' ? 'EUR' : ($c === '' ? 'IDR' : $c); }
-function top_days($top): int { $t = trim(s($top)); return preg_match('/^\d+$/', $t) ? (int)$t : ($t === '' || stripos($t, 'cash') !== false ? 14 : 14); }
+// ---------- Jatuh tempo pembayaran supplier (arahan konsultan pajak AMS, 25 Des 2026) ----------
+// Due Date = tanggal berkas tagihan diterima AMS + ToP PO (hari kalender), BUKAN dari tanggal invoice supplier.
+// ToP PO: ada jumlah hari = dipakai; bayar sebelum/saat barang dikirim (CBD, COD, Cash) = 0 hari; lainnya atau kosong = 14 hari (syarat invoice di PO AMS).
+const TOP_DEFAULT = 14;
+function po_top_text(array $po): string {
+  $t = trim(s(dget($po)['top'] ?? '')); if ($t !== '') return preg_replace('/\s+/u', ' ', $t);
+  $h = array_key_exists('snapshot', $po) ? s($po['snapshot']) : s(val('SELECT snapshot FROM siakun_docs WHERE id=?', [$po['id']]) ?? ''); // PO dari Excel: baca salinan tab-nya
+  if ($h === '' || !preg_match('/Term of Payment(.*?)<\/tr>/isu', $h, $m)) return '';
+  foreach (preg_split('/<\/td>/i', $m[1]) as $c) { $c = html_entity_decode(strip_tags(preg_replace('/<br\s*\/?>/i', ' ', $c)), ENT_QUOTES, 'UTF-8'); $c = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $c), " :"); if ($c !== '') return $c; }
+  return '';
+}
+function po_top(array $po): array {
+  $t = po_top_text($po);
+  if ($t === '') return ['text' => '', 'days' => TOP_DEFAULT, 'src' => 'none'];
+  if (preg_match('/^\d{1,3}$/', $t)) return ['text' => $t, 'days' => (int)$t, 'src' => 'days'];
+  if (preg_match('/(?<![\d.,])(\d{1,3})\s*(?:\([^)]*\)\s*)?(?:calendar\s+|kalender\s+|working\s+|business\s+)?(?:days?|hari)\b/iu', $t, $m) || preg_match('/\bnet\s*(\d{1,3})\b/i', $t, $m)) return ['text' => $t, 'days' => (int)$m[1], 'src' => 'days'];
+  if (preg_match('/\b(?:cbd|cod)\b|cash\s+(?:before|on)\s+delivery|before\s+delivery|sebelum\s+(?:barang\s+)?(?:di)?kirim|^cash$/iu', $t)) return ['text' => $t, 'days' => 0, 'src' => 'cash'];
+  return ['text' => $t, 'days' => TOP_DEFAULT, 'src' => 'nodays'];
+}
+function due_auto(string $received, int $days): string { return (new DateTimeImmutable($received))->modify('+' . $days . ' days')->format('Y-m-d'); }
+// Sekali jalan: ToP semua PRF lama diambil dari PO-nya, Due Date dihitung ulang. PRF tanpa tanggal terima berkas: Due Date tetap kosong (tidak dikarang).
+function prf_due_v1(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('prf_due_v1') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_due_v1' FOR UPDATE")) return; $log = [];
+    foreach (q("SELECT id,number,status,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) {
+      $d = dget($r); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); $t = $po ? po_top($po) : ['text' => s($d['po_top'] ?? ''), 'days' => TOP_DEFAULT, 'src' => 'none'];
+      $old = $d['due_date'] ?? null; $rd = datev(s($d['received_date'] ?? '')); $new = $rd && $r['status'] !== 'Returned' ? due_auto($rd, $t['days']) : null;
+      $d['po_top'] = $t['text']; $d['top_days'] = $t['days']; $d['top_src'] = $t['src']; $d['due_date'] = $new; $d['due_manual'] = false;
+      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $log[] = ['prf' => $r['number'], 'days' => $t['days'], 'src' => $t['src'], 'old' => $old, 'new' => $new];
+    }
+    setting_put('prf_due_v1', jenc(['at' => now6(), 'rows' => $log])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF due dates recalculated: date received + PO term of payment', count($log) . ' PRF');
+  });
+}
+$FN['siakun_po_top'] = function (array $a) { require_session($a['p_session_token'] ?? null); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($a['p_id'] ?? '')]); if (!$po) throw new ApiError('Choose a Purchase Order'); return po_top($po); };
 function money(float $v): float { return round($v, 2); }
 function acct(string $code): array { $a = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]); if (!$a) throw new ApiError('Account ' . $code . ' not found in the Chart of Accounts'); return $a; }
 
@@ -407,13 +441,15 @@ $FN['siakun_prf_save'] = function (array $a) {
     if ($dup) throw new ApiError('Invoice ' . $inv . ' from this supplier is already recorded in ' . $dup['number']);
     $chk = []; foreach (array_keys(PRF_DOCS) as $k) $chk[$k] = !empty(($p['checklist'] ?? [])[$k]);
     $complete = !in_array(false, $chk, true);
-    $top = isset($p['top_days']) && s($p['top_days']) !== '' ? max(0, (int)$p['top_days']) : top_days($c['top'] ?? '');
-    $due = null;
-    if ($complete) { $due = datev(s($p['due_date'] ?? '')) ?? (new DateTimeImmutable($rd))->modify('+' . $top . ' days')->format('Y-m-d'); }
-    $pd = dget($po);
+    $tp = po_top($po); $od = $old ? dget($old) : []; $due = null; $man = false;
+    if ($complete) { // otomatis; hanya Admin/Director yang boleh mengganti manual
+      $auto = due_auto($rd, $tp['days']); $in = datev(s($p['due_date'] ?? '')); $due = $auto;
+      if (in_array($u['role'], ['Admin', 'Director'], true)) { if (!empty($p['due_manual']) && $in && $in !== $auto) { $due = $in; $man = true; } }
+      elseif (!empty($od['due_manual']) && !empty($od['due_date']) && ($od['received_date'] ?? '') === $rd) { $due = $od['due_date']; $man = true; }
+    }
     $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
       'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
-      'checklist' => $chk, 'complete' => $complete, 'top_days' => $top, 'due_date' => $due, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $pd['top'] ?? '', 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
+      'checklist' => $chk, 'complete' => $complete, 'top_days' => $tp['days'], 'top_src' => $tp['src'], 'due_date' => $due, 'due_manual' => $man, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $tp['text'], 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
     foreach (['attn', 'attn_from'] as $k) { $doc[$k] = preg_replace('/\s+/u', ' ', trim(s($p[$k] ?? ($old ? dget($old)[$k] ?? '' : '')))); if (ulen($doc[$k]) > 100) throw new ApiError('Attn. is too long'); }
     $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
     if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
@@ -1528,7 +1564,7 @@ $FN['siakun_prf_hist'] = function (array $a) {
         $b = $bank !== '' ? lk_bank($bank) : null; if (!$idt && !$b) throw new ApiError('invoice date is required for an unpaid invoice'); $ok = $inv !== '' && $idt;
         if ($b && $vat > 0 && strpos((string)$b['data'], s($fp)) === false && s($note) === '') throw new ApiError($bank . ' does not mention tax invoice ' . $fp);
         $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c['id'], 'supplier' => $c['name'], 'received_date' => null, 'invoice_no' => $inv, 'invoice_date' => $idt, 'tax_invoice_no' => s($fp),
-          'dpp' => $dpp ? (float)$dpp : null, 'vat' => $vat, 'net' => round($tot - $vat, 2), 'withheld' => (float)$wh, 'stage' => s($stage), 'checklist' => [], 'complete' => true, 'top_days' => null, 'due_date' => null, 'note' => s($note), 'po_top' => $pd['top'] ?? '', 'no_journal' => true, 'history' => true];
+          'dpp' => $dpp ? (float)$dpp : null, 'vat' => $vat, 'net' => round($tot - $vat, 2), 'withheld' => (float)$wh, 'stage' => s($stage), 'checklist' => [], 'complete' => true, 'top_days' => po_top($po)['days'], 'top_src' => po_top($po)['src'], 'due_date' => null, 'due_manual' => false, 'note' => s($note), 'po_top' => po_top($po)['text'], 'no_journal' => true, 'history' => true];
         $id = cb_insert($u, 'PRF', $idt ?: dget($b)['date'], $c['name'], $c['id'], $ok ? 'Received' : 'Draft', 'IDR', $tot, $doc); $prf = one('SELECT * FROM siakun_docs WHERE id=?', [$id]);
         $key = $po['id']; $pos[$key]['no'] = $po['number']; $pos[$key]['po'] = (float)$po['total']; $pos[$key]['inv'] = round(($pos[$key]['inv'] ?? 0) + $tot, 2);
         if ($pos[$key]['inv'] - $pos[$key]['po'] > 1) throw new ApiError('invoices are more than the PO total');
@@ -1562,6 +1598,17 @@ $FN['siakun_prf_taxdate'] = function (array $a) {
     $r = lk_prf(s($a['p_id'] ?? '')); $d = dget($r); if (s($d['tax_invoice_no'] ?? '') === '') throw new ApiError('This PRF has no tax invoice'); if (!empty($d['tax_invoice_date'])) throw new ApiError('The tax invoice date is already filled in');
     $dt = datev(s($a['p_date'] ?? '')); if (!$dt) throw new ApiError('Date is required');
     $d['tax_invoice_date'] = $dt; lk_put($u, $r['id'], $d, $r['status']); audit($u, 'doc', 'PRF tax invoice date filled in', $r['number'] . ' · ' . $dt); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Tanggal berkas tagihan diterima untuk PRF tertaut; Due Date otomatis = tanggal itu + ToP PO, atau diganti manual. Nominal, status, jurnal tidak disentuh.
+$FN['siakun_prf_due'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = lk_prf(s($a['p_id'] ?? '')); $d = dget($r); $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) throw new ApiError('Purchase Order not found');
+    $rd = datev(s($a['p_received'] ?? '')); if (!$rd) throw new ApiError('Date documents received is required'); if ($rd > wib_today()) throw new ApiError('Date documents received cannot be in the future');
+    $t = po_top($po); $auto = due_auto($rd, $t['days']); $in = datev(s($a['p_due'] ?? '')); $due = $in ?: $auto; $was = s($d['due_date'] ?? '');
+    $d['received_date'] = $rd; $d['po_top'] = $t['text']; $d['top_days'] = $t['days']; $d['top_src'] = $t['src']; $d['due_date'] = $due; $d['due_manual'] = $due !== $auto;
+    lk_put($u, $r['id'], $d, $r['status']); audit($u, 'doc', 'PRF date received and due date', $r['number'] . ' · received ' . $rd . ' · due ' . ($was ?: '-') . ' > ' . $due . ($due !== $auto ? ' (manual)' : '')); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
 // Tautkan PRF yang belum dibayar ke pembayaran di Bank Transactions: membuat BPV tanpa jurnal
@@ -2261,7 +2308,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
