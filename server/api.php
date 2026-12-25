@@ -326,6 +326,7 @@ function doc_alloc(string $t, string $d): array {
   return [$y, $ym, $n];
 }
 function cb_insert(array $u, string $t, string $d, string $party, ?string $contact, string $status, string $cur, float $total, array $doc): string {
+  if (!isset($doc['sign'])) $doc['sign'] = sgn_default($u['username']);
   [$y, $ym, $n] = doc_alloc($t, $d); $id = uuid4(); $num = doc_number($t, $ym, $n, 0);
   q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,?)',
     [$id, $t, $y, $n, $ym, $num, $d, $party, $contact, $status, $cur, $total, jenc($doc), $u['username'], now6(), $u['username'], now6()]);
@@ -412,7 +413,7 @@ $FN['siakun_prf_save'] = function (array $a) {
     $pd = dget($po);
     $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
       'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
-      'checklist' => $chk, 'complete' => $complete, 'top_days' => $top, 'due_date' => $due, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $pd['top'] ?? ''];
+      'checklist' => $chk, 'complete' => $complete, 'top_days' => $top, 'due_date' => $due, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $pd['top'] ?? '', 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
     $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
     if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
     else {
@@ -500,7 +501,7 @@ $FN['siakun_bpv_save'] = function (array $a) {
     $od = $old ? dget($old) : [];
     $doc = ['pay_date' => $pd, 'paid_to' => $to, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'],
       'bsi_ref' => trim(s($p['bsi_ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')), 'lines' => $lines, 'files' => $od['files'] ?? [],
-      'prepared_by' => 'Ratu', 'approved_by' => 'Andri'];
+      'prepared_by' => 'Ratu', 'approved_by' => 'Andri', 'sign' => sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username'])];
     $doc['journal'] = bpv_journal($doc, $pd, 'Payment to ' . $to . ($doc['bsi_ref'] !== '' ? ' · BSI CMS ' . $doc['bsi_ref'] : ''));
     $tot = (float)array_sum(array_column($lines, 'amount'));
     if (!$old) $nid = cb_insert($u, 'BPV', $pd, $to, $doc['contact_id'], 'Draft', 'IDR', $tot, $doc);
@@ -613,6 +614,42 @@ function signatories(): array {
   $x = jdec(setting_get('signatories') ?? 'null'); $x = is_array($x) ? $x : [];
   $f = fn($k, $n, $t) => ['name' => s($x[$k]['name'] ?? $n), 'title' => s($x[$k]['title'] ?? $t)];
   return ['reviewed' => $f('reviewed', 'Dedi', ''), 'approved' => $f('approved', 'Andri', 'Director')];
+}
+// Tanda tangan per dokumen (PRF, BPV, Bank Transactions): nama + jabatan disimpan di data.sign; Signatories hanya isian awal
+const SGN_KEYS = ['prepared', 'checked', 'approved', 'received'];
+function sgn_default(string $username): array { $g = signatories(); return ['prepared' => sign_user($username), 'checked' => $g['reviewed'], 'approved' => $g['approved'], 'received' => ['name' => '', 'title' => '']]; }
+function sgn_clean(array $p, array $old): array {
+  $o = [];
+  foreach (SGN_KEYS as $k) foreach (['name', 'title'] as $f) {
+    $v = preg_replace('/\s+/u', ' ', trim(s($p[$k][$f] ?? ($old[$k][$f] ?? '')))); if (ulen($v) > 150) throw new ApiError('Signatures: name or title is too long'); $o[$k][$f] = $v;
+  }
+  return $o;
+}
+function sgn_of(array $p, array $od, string $username): array { $old = is_array($od['sign'] ?? null) ? $od['sign'] : sgn_default($username); return sgn_clean(is_array($p['sign'] ?? null) ? $p['sign'] : [], $old); }
+// Ubah hanya blok tanda tangan; jurnal, jumlah, tanggal, nomor tidak tersentuh
+$FN['siakun_doc_sign'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? '')); if (!in_array($r['doc_type'], ['PRF', 'BPV', 'BKV'], true)) throw new ApiError('This document has no signature form');
+    if (in_array($r['status'], ['Void', 'Reversed'], true)) throw new ApiError('A ' . $r['status'] . ' document cannot be changed');
+    $d = dget($r); $old = $d['sign'] ?? []; $d['sign'] = sgn_of(['sign' => $a['p_sign'] ?? []], $d, (string)$r['created_by']);
+    q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]);
+    audit($u, 'doc', 'Signatures updated', $r['number'] . ' · before ' . jenc($old) . ' · after ' . jenc($d['sign'])); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+  });
+};
+// Sekali jalan: dokumen yang sudah ada dikunci ke nama yang tercetak sekarang (tanpa jabatan, seperti cetakannya)
+function sign_docs_v1(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('sign_docs_v1') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_docs_v1' FOR UPDATE")) return;
+    $chk = signatories()['reviewed']['name']; $n = 0; $f = fn($x) => ['name' => s($x), 'title' => ''];
+    foreach (q("SELECT id,doc_type,data FROM siakun_docs WHERE doc_type IN ('PRF','BPV','BKV') FOR UPDATE")->fetchAll() as $r) {
+      $d = dget($r); $g = $d['sign'] ?? []; $bk = $r['doc_type'] === 'BKV';
+      $d['sign'] = ['prepared' => $f($bk ? ($g['prepared']['name'] ?? '') : ($d['prepared_by'] ?? 'Ratu')), 'checked' => $f($chk), 'approved' => $f($bk ? ($g['approved']['name'] ?? '') : ($d['approved_by'] ?? 'Andri')), 'received' => $f('')];
+      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++;
+    }
+    setting_put('sign_docs_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Signature names stored in existing PRF, BPV and bank documents', $n . ' documents');
+  });
 }
 function sign_user(string $username): array { $u = one('SELECT name,job_title FROM siakun_app_users WHERE username=?', [$username]); return ['name' => $u['name'] ?? $username, 'title' => $u['job_title'] ?? '']; }
 $FN['siakun_signatories'] = function (array $a) {
@@ -1230,7 +1267,7 @@ function bk_insert(array $u, array $doc, string $status): string {
     [$id, $y, bk_base($doc['bank'], $doc['dir'], $m, $n), $y . sprintf('%02d', $m), $num, $doc['date'], $doc['party'], $doc['contact_id'] ?? null, $status, bk_total($doc['lines']), jenc($doc), $u['username'], now6(), $u['username'], now6()]);
   return $id;
 }
-function bk_sign(string $username): array { return ['prepared' => sign_user($username), 'approved' => signatories()['approved']]; }
+function bk_sign(string $username): array { return sgn_default($username); }
 function bk_row(string $id): array { return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$id])); }
 function bk_lock(array $a): array { $r = doc_get_lock(s($a['p_id'] ?? '')); if ($r['doc_type'] !== 'BKV') throw new ApiError('Not a bank transaction'); return $r; }
 $FN['siakun_bk_save'] = function (array $a) {
@@ -1245,7 +1282,7 @@ $FN['siakun_bk_save'] = function (array $a) {
     $party = trim(s($p['party'] ?? '')); if ($party === '') throw new ApiError(($dir === 'in' ? 'Received From' : 'Paid To') . ' is required');
     $doc = array_merge($od, ['dir' => $dir, 'bank' => $bank, 'date' => $d, 'party' => $party, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'ref' => trim(s($p['ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')),
       'lines' => bk_lines(is_array($p['lines'] ?? null) ? $p['lines'] : [], $bank), 'files' => $od['files'] ?? []]);
-    unset($doc['review']); $doc['sign'] = bk_sign($old ? (string)$old['created_by'] : $u['username']); $doc['journal'] = bk_journal($doc);
+    unset($doc['review']); $doc['sign'] = sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username']); $doc['journal'] = bk_journal($doc);
     if ($old) { $nid = $old['id']; q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$d, $party, $doc['contact_id'], bk_total($doc['lines']), jenc($doc), $u['username'], now6(), $nid]); }
     else $nid = bk_insert($u, $doc, 'Draft');
     $r = bk_row($nid); audit($u, 'doc', 'Bank transaction ' . ($old ? 'updated' : 'created'), $r['number']); return $r;
@@ -2162,7 +2199,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
