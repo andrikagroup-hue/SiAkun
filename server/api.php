@@ -501,7 +501,7 @@ $FN['siakun_bpv_save'] = function (array $a) {
     $od = $old ? dget($old) : [];
     $doc = ['pay_date' => $pd, 'paid_to' => $to, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'],
       'bsi_ref' => trim(s($p['bsi_ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')), 'lines' => $lines, 'files' => $od['files'] ?? [],
-      'prepared_by' => 'Ratu', 'approved_by' => 'Andri', 'sign' => sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username'])];
+      'sign' => sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username'])];
     $doc['journal'] = bpv_journal($doc, $pd, 'Payment to ' . $to . ($doc['bsi_ref'] !== '' ? ' · BSI CMS ' . $doc['bsi_ref'] : ''));
     $tot = (float)array_sum(array_column($lines, 'amount'));
     if (!$old) $nid = cb_insert($u, 'BPV', $pd, $to, $doc['contact_id'], 'Draft', 'IDR', $tot, $doc);
@@ -609,15 +609,16 @@ const ACC_DUE_EMP = '2-13600';
 // Akun kas yang dikelola modul Petty Cash. Voucher lama tanpa cash_account = Petty Cash.
 const PC_CASH = [ACC_PETTY => 'Petty Cash', ACC_FLAZZ => 'Flazz'];
 function pc_cash(array $d): string { $c = s($d['cash_account'] ?? ''); return isset(PC_CASH[$c]) ? $c : ACC_PETTY; }
-// ---------- Signatories: nama + jabatan tanda tangan (Settings › Signatories) ----------
+// ---------- Tanda tangan dokumen ----------
+// signatories(): sisa menu lama, hanya dibaca oleh migrasi sign_docs_v1/v2
 function signatories(): array {
   $x = jdec(setting_get('signatories') ?? 'null'); $x = is_array($x) ? $x : [];
   $f = fn($k, $n, $t) => ['name' => s($x[$k]['name'] ?? $n), 'title' => s($x[$k]['title'] ?? $t)];
   return ['reviewed' => $f('reviewed', 'Dedi', ''), 'approved' => $f('approved', 'Andri', 'Director')];
 }
-// Tanda tangan per dokumen (PRF, BPV, Bank Transactions): nama + jabatan disimpan di data.sign; Signatories hanya isian awal
+// Tanda tangan per dokumen (PRF, BPV, Bank Transactions, Petty Cash) disimpan di data.sign. Prepared By = user pembuat (menu Users), dikunci; kolom lain mulai kosong
 const SGN_KEYS = ['prepared', 'checked', 'approved', 'received'];
-function sgn_default(string $username): array { $g = signatories(); return ['prepared' => sign_user($username), 'checked' => $g['reviewed'], 'approved' => $g['approved'], 'received' => ['name' => '', 'title' => '']]; }
+function sgn_default(string $username): array { $z = ['name' => '', 'title' => '']; return ['prepared' => sign_user($username), 'checked' => $z, 'approved' => $z, 'received' => $z]; }
 function sgn_clean(array $p, array $old): array {
   $o = [];
   foreach (SGN_KEYS as $k) foreach (['name', 'title'] as $f) {
@@ -625,14 +626,14 @@ function sgn_clean(array $p, array $old): array {
   }
   return $o;
 }
-function sgn_of(array $p, array $od, string $username): array { $old = is_array($od['sign'] ?? null) ? $od['sign'] : sgn_default($username); return sgn_clean(is_array($p['sign'] ?? null) ? $p['sign'] : [], $old); }
+function sgn_of(array $p, array $od, string $username): array { $old = is_array($od['sign'] ?? null) ? $od['sign'] : sgn_default($username); if (s($old['prepared']['name'] ?? '') === '') $old['prepared'] = sign_user($username); $n = is_array($p['sign'] ?? null) ? $p['sign'] : []; unset($n['prepared']); return sgn_clean($n, $old); }
 // Ubah hanya blok tanda tangan; jurnal, jumlah, tanggal, nomor tidak tersentuh
 $FN['siakun_doc_sign'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
   return tx(function () use ($a, $u) {
-    $r = doc_get_lock(s($a['p_id'] ?? '')); if (!in_array($r['doc_type'], ['PRF', 'BPV', 'BKV'], true)) throw new ApiError('This document has no signature form');
+    $r = doc_get_lock(s($a['p_id'] ?? '')); if (!in_array($r['doc_type'], ['PRF', 'BPV', 'BKV', 'PCV'], true)) throw new ApiError('This document has no signature form');
     if (in_array($r['status'], ['Void', 'Reversed'], true)) throw new ApiError('A ' . $r['status'] . ' document cannot be changed');
-    $d = dget($r); $old = $d['sign'] ?? []; $d['sign'] = sgn_of(['sign' => $a['p_sign'] ?? []], $d, (string)$r['created_by']);
+    $d = dget($r); $old = $d['sign'] ?? []; $n = is_array($a['p_sign'] ?? null) ? $a['p_sign'] : []; unset($n['prepared']); $d['sign'] = sgn_clean($n, is_array($old) ? $old : []);
     q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]);
     audit($u, 'doc', 'Signatures updated', $r['number'] . ' · before ' . jenc($old) . ' · after ' . jenc($d['sign'])); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
@@ -652,20 +653,43 @@ function sign_docs_v1(): void {
   });
 }
 function sign_user(string $username): array { $u = one('SELECT name,job_title FROM siakun_app_users WHERE username=?', [$username]); return ['name' => $u['name'] ?? $username, 'title' => $u['job_title'] ?? '']; }
-$FN['siakun_signatories'] = function (array $a) {
-  if (!isset($a['p_sign'])) { require_session($a['p_session_token'] ?? null); return signatories(); }
-  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
-  $p = is_array($a['p_sign']) ? $a['p_sign'] : []; $o = [];
-  foreach (['reviewed' => 'Reviewed By', 'approved' => 'Approved By'] as $k => $l) {
-    $n = preg_replace('/\s+/u', ' ', trim(s($p[$k]['name'] ?? ''))); $t = preg_replace('/\s+/u', ' ', trim(s($p[$k]['title'] ?? '')));
-    if ($n === '') throw new ApiError($l . ': name is required');
-    if (ulen($n) > 100 || ulen($t) > 100) throw new ApiError($l . ': name or title is too long');
-    $o[$k] = ['name' => $n, 'title' => $t];
-  }
-  setting_put('signatories', jenc($o));
-  audit($u, 'settings', 'Signatories updated', 'Reviewed By: ' . $o['reviewed']['name'] . ' (' . $o['reviewed']['title'] . '); Approved By: ' . $o['approved']['name'] . ' (' . $o['approved']['title'] . ')');
-  return signatories();
-};
+// Sekali jalan: menu Signatories dihapus. Nama yang selama ini tercetak otomatis dipindah ke isian dokumennya masing-masing, jadi cetakan lama tidak berubah.
+// "Ratu Azzahra" di Prepared By jadi "Ratu"; ejaan alamat "Vanice" jadi "Venice" (PO yang sudah tidak Draft tidak disentuh).
+function sign_docs_v2(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('sign_docs_v2') !== null || db()->inTransaction()) return;
+  ensure_reg_schema();
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_docs_v2' FOR UPDATE")) return;
+    $n = ['sign' => 0, 'prepared' => 0, 'address' => 0]; $or = fn($x, $y) => s($x ?? '') !== '' ? s($x) : $y; $nm = fn($x) => $x === 'Ratu Azzahra' ? 'Ratu' : $x; $z = ['name' => '', 'title' => ''];
+    foreach (q("SELECT id,doc_type,status,data FROM siakun_docs WHERE doc_type IN ('PRF','BPV','BKV','PCV','PR','PO') FOR UPDATE")->fetchAll() as $r) {
+      $d = dget($r); $b = $d; $t = $r['doc_type']; $g = is_array($d['sign'] ?? null) ? $d['sign'] : null;
+      if ($t === 'PCV') $d['sign'] = ['prepared' => $z, 'checked' => $z, 'approved' => $z, 'received' => $z]; // voucher lama tercetak dengan kotak kosong
+      elseif ($t === 'PO') $d['sign'] = ['approved' => 'Andri', 'ack' => $or($g['ack'] ?? '', 'Ratu'), 'applied' => s($g['applied'] ?? '')] + ($g ?? []);
+      elseif ($t === 'PR') { $l = is_array($d['signers'] ?? null) ? array_values($d['signers']) : []; $g ??= ['user' => $l[0] ?? '', 'received' => $l[1] ?? '', 'checked' => $l[2] ?? '', 'approved' => $l[3] ?? ''];
+        $d['sign'] = ['user' => $or($g['user'] ?? '', s($d['user'] ?? '')), 'received' => $or($g['received'] ?? '', 'Ratu'), 'checked' => $or($g['checked'] ?? '', 'Dedi'), 'approved' => $or($g['approved'] ?? '', 'Andri')] + $g; }
+      else { $p = s($g['prepared']['name'] ?? ''); if ($nm($p) !== $p) { $d['sign']['prepared']['name'] = $nm($p); $n['prepared']++; } }
+      if ($d != $b) { q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n['sign']++; }
+    }
+    // Petty Cash Report: bulan yang belum dicetak menyimpan Reviewed/Approved yang selama ini tampil; Prepared By diisi saat pertama dicetak
+    $sg = signatories();
+    foreach (q("SELECT DISTINCT LEFT(doc_date,7) m FROM siakun_docs WHERE doc_type='PCV' AND doc_date IS NOT NULL")->fetchAll() as $r) if (setting_get('pc_sign_' . $r['m']) === null) setting_put('pc_sign_' . $r['m'], jenc($sg));
+    foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_sign\\_%'")->fetchAll() as $r) { $x = jdec($r['value']); $p = s($x['prepared']['name'] ?? ''); if ($nm($p) !== $p) { $x['prepared']['name'] = $nm($p); setting_put($r['key'], jenc($x)); $n['prepared']++; } }
+    foreach ([['siakun_docs', 'id', 'data', " AND NOT (doc_type='PO' AND status<>'Draft')"], ['siakun_quotations', 'id', 'data', ''], ['siakun_contacts', 'id', 'address', ''], ['siakun_contacts', 'id', 'notes', ''], ['siakun_doc_register', 'id', 'note', ''], ['siakun_settings', 'key', 'value', '']] as [$t, $k, $c, $w])
+      foreach (q("SELECT `$k` k, `$c` c FROM $t WHERE LOWER(`$c`) LIKE '%vanice%'$w")->fetchAll() as $r) { $x = str_replace(['Vanice', 'VANICE', 'vanice'], ['Venice', 'VENICE', 'venice'], (string)$r['c']); if ($x !== $r['c']) { q("UPDATE $t SET `$c`=? WHERE `$k`=?", [$x, $r['k']]); $n['address']++; } }
+    q("DELETE FROM siakun_settings WHERE `key`='signatories'");
+    setting_put('sign_docs_v2', jenc($n + ['at' => now6()])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Signatories menu removed; printed names stored in each document', jenc($n));
+  });
+}
+// PR & PO: kolom pembuat dikunci. PO "Applied By" = user pembuat; PR "User" = isian User di PR. Kolom lain diisi manual.
+function doc_sgn(string $t, array $doc, ?array $old, string $by): array {
+  $g = []; foreach (is_array($doc['sign'] ?? null) ? $doc['sign'] : [] as $k => $v) { $v = is_scalar($v) ? preg_replace('/\s+/u', ' ', trim((string)$v)) : ''; if (ulen($v) > 150) throw new ApiError('Signatures: name or title is too long'); $g[$k] = $v; }
+  $od = $old ? dget($old) : []; $os = is_array($od['sign'] ?? null) ? $od['sign'] : [];
+  if ($t === 'PO') {
+    if (s($os['applied'] ?? '') !== '') { $g['applied'] = $os['applied']; $g['applied_title'] = s($os['applied_title'] ?? ''); }
+    else { $m = sign_user($old ? (string)$old['created_by'] : $by); $g['applied'] = $m['name']; $g['applied_title'] = $m['title']; }
+  } elseif ($t === 'PR') $g['user'] = $old && s($od['user'] ?? '') === s($doc['user'] ?? '') && s($os['user'] ?? '') !== '' ? $os['user'] : trim(s($doc['user'] ?? ''));
+  return $g;
+}
 // Petty Cash TIDAK masuk Document Register (24 Des 2026). Sekali jalan: entri & jenis CR/DB dikeluarkan dari register.
 // Voucher, jurnal dan saldo tidak disentuh. Nomor voucher dikunci di siakun_docs: UNIQUE(doc_type, year, base_no, rev),
 // base_no = arah (Cash In 1.000.000) + bulan*10.000 + urut → unik per jenis + tahun + bulan + nomor.
@@ -1125,8 +1149,7 @@ $FN['siakun_pc_save'] = function (array $a) {
     $doc = ['dir' => $dir, 'date' => $d, 'party' => $party, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'lines' => $lines, 'note' => $note,
       'bsi_withdrawal' => $bsi, 'bsi_ref' => $bsi ? trim(s($p['bsi_ref'] ?? '')) : '', 'files' => $od['files'] ?? []];
     if ($dir === 'tr') $doc += ['from_account' => $from, 'to_account' => $to]; else $doc['cash_account'] = $cash;
-    // nama + jabatan dibekukan di voucher (Draft masih ikut data terbaru; setelah Posted tidak berubah lagi)
-    $doc['sign'] = ['prepared' => sign_user($old ? (string)$old['created_by'] : $u['username']), 'approved' => signatories()['approved']];
+    $doc['sign'] = sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username']);
     $doc['journal'] = pc_journal($doc);
     $tot = (float)array_sum(array_column($lines, 'amount'));
     if (!$old) {
@@ -1205,19 +1228,23 @@ $FN['siakun_pc_settings'] = function (array $a) {
   }
   $notes = []; foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_notes\\_%'")->fetchAll() as $r) $notes[substr($r['key'], 9)] = $r['value'];
   $rs = []; foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_sign\\_%'")->fetchAll() as $r) $rs[substr($r['key'], 8)] = jdec($r['value']);
-  return ['opening' => jdec(setting_get('pc_opening') ?? 'null'), 'notes' => $notes, 'signatories' => signatories(), 'report_sign' => $rs];
+  return ['opening' => jdec(setting_get('pc_opening') ?? 'null'), 'notes' => $notes, 'report_sign' => $rs];
 };
 // Petty Cash Report: nama + jabatan dibekukan per bulan saat laporan pertama kali dicetak / diunduh.
 // p_refresh (Admin/Director): lepas lagi supaya laporan bulan itu memakai data terbaru.
 $FN['siakun_pc_report_sign'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); $ym = s($a['p_ym'] ?? ''); if (!preg_match('/^\d{4}-\d{2}$/', $ym)) throw new ApiError('Invalid month');
-  if (!empty($a['p_refresh'])) {
-    if (!is_admin_role($u)) throw new ApiError('Only Admin or Director can change this', 403);
-    q('DELETE FROM siakun_settings WHERE `key`=?', ['pc_sign_' . $ym]); audit($u, 'settings', 'Petty Cash Report signatures reset', $ym); return null;
-  }
-  $x = setting_get('pc_sign_' . $ym);
-  if ($x === null) { $x = jenc(['prepared' => sign_user($u['username'])] + signatories() + ['at' => now6()]); setting_put('pc_sign_' . $ym, $x); audit($u, 'doc', 'Petty Cash Report issued', $ym); }
-  return jdec($x);
+  // Reviewed/Approved diisi di laporannya; Prepared By = user yang pertama mencetak/mengunduh ('at' = sudah terbit). Setelah terbit hanya Admin/Director.
+  return tx(function () use ($a, $u, $ym) {
+    $x = jdec(one('SELECT value FROM siakun_settings WHERE `key`=? FOR UPDATE', ['pc_sign_' . $ym])['value'] ?? 'null'); $x = is_array($x) ? $x : []; $was = $x;
+    if (is_array($a['p_sign'] ?? null)) {
+      if (!empty($x['at']) && !is_admin_role($u)) throw new ApiError('This report was already issued. Only Admin or Director can change the signatures', 403);
+      foreach (['reviewed', 'approved'] as $k) foreach (['name', 'title'] as $f) { $v = preg_replace('/\s+/u', ' ', trim(s($a['p_sign'][$k][$f] ?? ''))); if (ulen($v) > 150) throw new ApiError('Signatures: name or title is too long'); $x[$k][$f] = $v; }
+      audit($u, 'doc', 'Petty Cash Report signatures updated', $ym . ' · before ' . jenc($was) . ' · after ' . jenc($x));
+    } elseif (empty($x['at'])) { $x['prepared'] = sign_user($u['username']); $x['at'] = now6(); audit($u, 'doc', 'Petty Cash Report issued', $ym); }
+    if ($x != $was) setting_put('pc_sign_' . $ym, jenc($x));
+    return $x;
+  });
 };
 
 // =====================================================================
@@ -1433,10 +1460,10 @@ function lk_bpv(array $u, array $prf, array $b, string $status): array {
   if ($n((string)$b['party']) !== $n((string)$prf['party'])) throw new ApiError($b['number'] . ' was paid to ' . $b['party'] . ', not ' . $prf['party']);
   $vat = 0.0; foreach ($d['lines'] as $l) if ($l['account'] === BK_VAT_IN) $vat += (float)$l['amount'];
   if (abs($vat - (float)($p['vat'] ?? 0)) > 0.004) throw new ApiError($prf['number'] . ': VAT ' . number_format((float)($p['vat'] ?? 0), 0, '.', ',') . ', but ' . $b['number'] . ' has ' . number_format($vat, 0, '.', ',') . ' in ' . BK_VAT_IN);
-  $bk = acct($d['bank']); $sg = signatories();
+  $bk = acct($d['bank']);
   $doc = ['pay_date' => $d['date'], 'paid_to' => $prf['party'], 'contact_id' => $prf['contact_id'], 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'], 'bsi_ref' => $d['ref'] ?? '', 'note' => trim(($p['stage'] ?? '') . ' ' . $p['po_number']),
     'lines' => [['kind' => 'PRF', 'prf_id' => $prf['id'], 'prf_number' => $prf['number'], 'po_id' => $p['po_id'], 'po_number' => $p['po_number'], 'po_year' => $p['po_year'], 'po_base' => $p['po_base'], 'invoice_no' => $p['invoice_no'], 'supplier' => $prf['party'], 'currency' => 'IDR', 'amount_fc' => (float)$prf['total'], 'withheld' => (float)($p['withheld'] ?? 0), 'rate' => 1, 'amount' => $pay]],
-    'files' => [], 'prepared_by' => 'Ratu', 'approved_by' => $sg['approved']['name'] ?? 'Andri', 'no_journal' => true, 'bank_doc' => $b['number'], 'bank_id' => $b['id'], 'journal' => []];
+    'files' => [], 'no_journal' => true, 'bank_doc' => $b['number'], 'bank_id' => $b['id'], 'journal' => []];
   if ($status === 'Posted') { $doc['posted_at'] = now6(); $doc['posted_by'] = $u['username']; }
   $id = cb_insert($u, 'BPV', $d['date'], (string)$prf['party'], $prf['contact_id'], $status, 'IDR', $pay, $doc); $r = one('SELECT * FROM siakun_docs WHERE id=?', [$id]);
   $p['paid_by'] = ['id' => $id, 'number' => $r['number'], 'date' => $d['date']]; lk_put($u, $prf['id'], $p, $status === 'Posted' ? 'Paid' : 'Draft');
@@ -2199,7 +2226,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
@@ -2269,6 +2296,7 @@ $FN['siakun_doc_save'] = function (array $a) {
   $id = $a['p_id'] ?? null; if ($id === '') $id = null;
   return tx(function () use ($u, $t, $doc, $d, $cur, $contact, $total, $party, $id) {
     if ($id === null && $t === 'CI') throw new ApiError('Create the CI from its Delivery Order (Create CI)');
+    if ($id === null) $doc['sign'] = doc_sgn($t, $doc, null, $u['username']);
     if ($id === null) {
       $dd = $d ?? wib_today(); $y = (int)substr($dd, 0, 4); $ym = substr($dd, 0, 4) . substr($dd, 5, 2);
       q('INSERT IGNORE INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?)', [$t, $y, DOC_START[$t]]);
@@ -2287,6 +2315,7 @@ $FN['siakun_doc_save'] = function (array $a) {
     $r = doc_get_lock($id);
     if ($r['doc_type'] !== $t) throw new ApiError('Wrong document type');
     if ($r['status'] !== 'Draft') throw new ApiError($r['number'] . ' is ' . $r['status'] . ' and locked. Create a revision to change it.');
+    $doc['sign'] = doc_sgn($t, $doc, $r, $u['username']); if ($t === 'CI') unset($doc['sign']);
     $ym = $r['ym'];
     if ($t !== 'CI' && (int)$r['rev'] === 0 && $d !== null && substr($d, 0, 4) === (string)$r['year']) $ym = substr($d, 0, 4) . substr($d, 5, 2);
     if ($t === 'CI') { $old = jdec($r['data']); foreach (['do_id', 'do_number'] as $k) $doc[$k] = $old[$k] ?? null; }
@@ -2336,6 +2365,7 @@ $FN['siakun_doc_revise'] = function (array $a) {
     $data = jdec(zip_fix((string)$o['data'])); if (!is_array($data)) $data = [];
     $wasLegacy = !empty($data['legacy']);
     unset($data['legacy'], $data['source_tab'], $data['reg']);
+    if ($o['doc_type'] === 'PO') { $m = sign_user($u['username']); $data['sign'] = ['applied' => $m['name'], 'applied_title' => $m['title']] + (is_array($data['sign'] ?? null) ? $data['sign'] : []); }
     $data['revised_from'] = $o['number']; $data['_prev_status'] = $o['status'];
     if ($wasLegacy) $data['from_excel'] = true;
     $d = wib_today(); $data['date'] = $d;

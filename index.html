@@ -628,7 +628,6 @@ const MENU=[
   {id:'aset',ic:'assets',t:'Fixed Assets',soon:1},
   {h:'SETTINGS',admin:1},
   {id:'users',ic:'users',t:'Users',admin:1},
-  {id:'signatories',ic:'edit',t:'Signatories',admin:1},
 ];
 // Hak akses menu: Admin/Director semua menu; Staff hanya menu yang dicentang di menu Users (null = semua).
 const isAdmDir=()=>!!USER&&['Admin','Director'].includes(USER.role);
@@ -700,7 +699,7 @@ function trErr(m){m=String(m||'');for(const [re,to] of ERR_EN){if(re.test(m))ret
 // gen naik setiap ada penyimpanan: daftar lama dianggap usang dan halaman menunggu data baru seperti biasa.
 const RC={m:new Map(),fl:new Map(),gen:0,
   read:new Set(['doc_list','contact_list','account_list','coa_info','reg_list','item_list','q_list','pc_std_list','signer_list','setting_get','fx_today','pc_settings'].map(x=>'siakun_'+x)),
-  neutral:new Set(['validate_session','google_config','login','google_login','file_get','doc_get','doc_next_number','q_next_number','fx_refresh','user_list','signatories'].map(x=>'siakun_'+x)),
+  neutral:new Set(['validate_session','google_config','login','google_login','file_get','doc_get','doc_next_number','q_next_number','fx_refresh','user_list'].map(x=>'siakun_'+x)),
   key:(fn,b)=>fn+Object.entries(b||{}).filter(([k,v])=>k!=='p_session_token'&&v!=null).map(x=>x.join('=')).sort().join('&'),
   fresh:(...f)=>f.every(x=>RC.m.get(RC.key('siakun_'+x))?.gen===RC.gen),
   sig:(...f)=>f.map(x=>RC.m.get(RC.key('siakun_'+x))?.etag).join(),
@@ -884,27 +883,6 @@ U.edit=function(i){
 };
 U.roleChg=function(){const st=$('#um-role').value==='Staff';$('#um-menus').style.display=st?'':'none';$('#um-allm').style.display=st?'none':'';};
 
-// =====================================================================
-//  SETTINGS › SIGNATORIES — nama + jabatan tanda tangan Reviewed By / Approved By
-// =====================================================================
-const SG={d:null};
-SG.list=async function(){
-  if(Q.editing?.dirty&&!confirm('You have unsaved quotation changes. Leave without saving?')){PAGE='quotation';renderNav();return;}
-  Q.editing=null;$('#page-title').textContent='Signatories';
-  const c=$('#content');c.innerHTML='<div class="loading">Loading…</div>';
-  try{SG.d=await rpc('siakun_signatories',{p_session_token:token()});}catch(e){c.innerHTML=`<div class="card err">Failed to load: ${esc(e.message)}</div>`;return;}
-  if(PAGE!=='signatories')return;
-  const row=(k,l,h)=>`<div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">${l}</div><div class="hint" style="margin-bottom:6px">${h}</div><div class="grid g2">
-    <div class="kf"><label class="hint">Name <b class="req">*</b></label><input class="inp" id="sg-${k}-n" maxlength="100" value="${esc(SG.d[k].name)}"></div>
-    <div class="kf"><label class="hint">Job title (English)</label><input class="inp" id="sg-${k}-t" maxlength="100" value="${esc(SG.d[k].title)}" placeholder="Leave blank to print the name only"></div></div></div>`;
-  c.innerHTML=`<div class="card" style="max-width:760px;padding:20px">
-    ${row('reviewed','Reviewed By','Petty Cash Report')}${row('approved','Approved By','Petty Cash Report')}
-    <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:4px">Prepared By</div><div class="hint">Filled in automatically with the name and job title of the user who makes the report. Set the job title in the <a href="#" onclick="go('users');return false">Users</a> menu.</div></div>
-    <div class="hint" style="margin-bottom:14px">Used on the Petty Cash Report, and as the starting names on new PRF, BPV and Bank Transactions documents, where they can be changed per document. Petty cash vouchers are printed with empty signature boxes. Reports and documents already made keep their names.</div>
-    <div style="display:flex;justify-content:flex-end"><button class="btn btn-pri" id="sg-ok" onclick="SG.save()">Save</button></div></div>`;
-};
-SG.save=async function(){const b=$('#sg-ok'),v=k=>({name:$('#sg-'+k+'-n').value,title:$('#sg-'+k+'-t').value});b.disabled=true;
-  try{SG.d=await rpc('siakun_signatories',{p_session_token:token(),p_sign:{reviewed:v('reviewed'),approved:v('approved')}});if(P.set)P.set.signatories=SG.d;toast('Signatories saved');SG.list();}catch(e){toast(e.message,1);b.disabled=false;}};
 
 // =====================================================================
 //  PETTY CASH — voucher CASH IN/OUT (kas kecil 1-11100) + Petty Cash Report bulanan
@@ -920,7 +898,7 @@ const papi={
   stdDel:id=>rpc('siakun_pc_std_delete',{p_session_token:token(),p_id:id}),
   voidv:(id,reason)=>rpc('siakun_pc_void',{p_session_token:token(),p_id:id,p_reason:reason,p_date:today()}),
   settings:x=>rpc('siakun_pc_settings',{p_session_token:token(),...(x||{})}),
-  repSign:(ym,refresh)=>rpc('siakun_pc_report_sign',{p_session_token:token(),p_ym:ym,...(refresh?{p_refresh:true}:{})}),
+  repSign:(ym,sign)=>rpc('siakun_pc_report_sign',{p_session_token:token(),p_ym:ym,...(sign?{p_sign:sign}:{})}),
 };
 // Akun kas modul ini. Voucher tanpa cash_account (data lama) = Petty Cash.
 P.CASH=[['1-11100','Petty Cash'],['1-11400','Flazz']];P.ac='all';
@@ -1016,7 +994,7 @@ P.ready=async function(id){if(!id&&D.rows&&A.rows&&K.rows&&P.std&&RC.fresh('doc_
 P.saved=function(r){const i=(D.rows||[]).findIndex(x=>x.id===r.id);if(i>=0)D.rows[i]=r;else(D.rows=D.rows||[]).unshift(r);
   D.load().then(()=>{if(PAGE==='kas'&&!Q.editing&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''))C.render();}).catch(e=>toast('Could not refresh: '+e.message,1));};
 P.form=async function(id,dir){try{await P.ready(id);}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};if(d.dir==='tr')return P.tform(id);
-  P.pf={id:r?.id||'',dir:r?d.dir:dir,cash_account:d.cash_account||'1-11100',date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
+  P.pf={id:r?.id||'',dir:r?d.dir:dir,sign:FP.sgNew(r&&(d.sign||{})),cash_account:d.cash_account||'1-11100',date:d.date||today(),party:d.party||'',contact_id:d.contact_id||'',note:d.note||'',bsi_ref:d.bsi_ref||'',lines:(d.lines||[{std_id:'',desc:'',account:'',note:'',amount:''}]).map(l=>({std_id:'',note:'',...l}))};
   P.pf.lines.forEach(l=>{const x=l.std_id&&(P.std||[]).find(t=>t.id===l.std_id);if(x&&x.account!==l.account)P.setAcc(l,l.account);});
   K.modal((r?'Edit ':'New ')+(P.pf.dir==='in'?'Cash In':'Cash Out')+(r?' · '+esc(r.number):''),`<div id="pf-b"></div>`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="P.save()">Save as Draft</button>`);P.draw();};
@@ -1053,13 +1031,14 @@ P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts
   <div class="hint" style="margin-top:8px">Amount in words: <i><b id="pf-w">${esc(D.words(P.tot(),'IDR'))}</b></i></div>
   ${bsi?`<div class="card" style="padding:10px;margin-top:8px;background:#fffbeb"><b>BSI cash withdrawal</b> — this Cash In is marked so it can be matched with the BSI statement and is not recorded twice when the statement is imported.${D.fl('BSI reference (optional)',`<input class="inp" value="${esc(f.bsi_ref)}" oninput="P.pf.bsi_ref=this.value">`)}</div>`:''}
   ${D.fl('Note (optional)',`<input class="inp" value="${esc(f.note)}" oninput="P.pf.note=this.value">`)}
-  <div class="hint">Journal when posted: ${f.dir==='in'?`Debit ${esc(cn)}, Credit the account of each line`:`Debit the account of each line, Credit ${esc(cn)}`}.</div>`;};
+  <div class="hint">Journal when posted: ${f.dir==='in'?`Debit ${esc(cn)}, Credit the account of each line`:`Debit the account of each line, Credit ${esc(cn)}`}.</div>
+  ${FP.sgForm(FP.SGN.PCV,f.sign,'P.pf.sign')}`;};
 P.save=async function(){const f=P.pf,b=$('#pf-ok');b.disabled=true;
-  try{const r=await papi.save({id:f.id,dir:f.dir,cash_account:f.cash_account,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
+  try{const r=await papi.save({id:f.id,sign:f.sign,dir:f.dir,cash_account:f.cash_account,date:f.date,party:f.party.trim(),contact_id:f.contact_id,note:f.note,bsi_ref:f.bsi_ref,lines:f.lines.map(l=>({std_id:l.std_id,desc:l.desc,account:l.account,note:l.note,amount:String(l.amount).replace(/,/g,'')}))});
     P.saved(r);K.close();toast('Saved as Draft: '+r.number);C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 // ---------- Cash Transfer antar akun kas ----------
 P.tform=async function(id){try{await P.ready(id);}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
-  P.tf={id:r?.id||'',date:d.date||today(),from:d.from_account||'1-11100',to:d.to_account||'1-11400',amount:d.lines?.[0]?.amount??'',note:d.lines?.[0]?.note||''};
+  P.tf={id:r?.id||'',sign:FP.sgNew(r&&(d.sign||{})),date:d.date||today(),from:d.from_account||'1-11100',to:d.to_account||'1-11400',amount:d.lines?.[0]?.amount??'',note:d.lines?.[0]?.note||''};
   K.modal((r?'Edit ':'New ')+'Cash Transfer'+(r?' · '+esc(r.number):''),'<div id="tf-b"></div>',`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="tf-ok" onclick="P.tsave()">Save as Draft</button>`);P.tdraw();};
 P.tdraw=function(){const f=P.tf,el=$('#tf-b');if(!el)return;const n=c=>P.cashName(c)+' ('+c+')',std=(P.std||[]).find(x=>x.dir==='tr'&&x.account===f.to)?.name||'Cash Transfer';
   const sel=(k,o)=>`<select class="inp" onchange="const v=this.value,f=P.tf;f.${k}=v;if(f.${o}===v)f.${o}=P.CASH.find(x=>x[0]!==v)[0];P.tdraw()">${P.CASH.map(([c])=>`<option value="${c}" ${c===f[k]?'selected':''}>${n(c)}</option>`).join('')}</select>`;
@@ -1068,9 +1047,10 @@ P.tdraw=function(){const f=P.tf,el=$('#tf-b');if(!el)return;const n=c=>P.cashNam
   <div class="grid g2">${D.fl('From *',sel('from','to'))}${D.fl('To *',sel('to','from'))}</div>
   ${D.fl('Notes',`<input class="inp" value="${esc(f.note)}" oninput="P.tf.note=this.value" placeholder="e.g. Flazz top-up">`)}
   <div class="hint" style="margin-top:8px">Amount in words: <i><b id="tf-w">${esc(D.words(+f.amount||0,'IDR'))}</b></i></div>
-  <div class="hint">Transaction: ${esc(std)}. Not an expense. Journal when posted: Debit ${esc(n(f.to))}, Credit ${esc(n(f.from))}.</div>`;};
+  <div class="hint">Transaction: ${esc(std)}. Not an expense. Journal when posted: Debit ${esc(n(f.to))}, Credit ${esc(n(f.from))}.</div>
+  ${FP.sgForm(FP.SGN.PCV,f.sign,'P.tf.sign')}`;};
 P.tsave=async function(){const f=P.tf,b=$('#tf-ok');b.disabled=true;
-  try{const r=await papi.save({id:f.id,dir:'tr',date:f.date,from_account:f.from,to_account:f.to,amount:String(f.amount).replace(/,/g,''),note:f.note});
+  try{const r=await papi.save({id:f.id,sign:f.sign,dir:'tr',date:f.date,from_account:f.from,to_account:f.to,amount:String(f.amount).replace(/,/g,''),note:f.note});
     P.saved(r);K.close();toast('Saved as Draft: '+r.number);C.tab='pc';P.ym=String(r.doc_date).slice(0,7);if(PAGE==='kas')C.render();P.view(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 // ---------- Standard Transactions (nama baku) ----------
 P.dirName=d=>d==='tr'?'Cash Transfer':d==='in'?'Cash In':d==='out'?'Cash Out':'Both';
@@ -1100,7 +1080,7 @@ P.view=function(id){const r=D.byId(id);if(!r)return;const d=r.data||{},adm=isAdm
   const files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
   K.modal(esc(r.number)+' · '+P.dirLabel(r),`<div style="margin-bottom:10px">${P.badge(r)}${P.tags(r)} ${d.bsi_withdrawal?'<span class="badge">BSI withdrawal</span>':''}</div>
     ${ln('Date',esc(fmtDate(d.date)))}${d.legacy_ref?ln('Legacy Ref',`<span class="hint" style="font-size:12px">${esc(d.legacy_ref)}</span>`):''}${d.dir==='tr'?ln('From',esc(P.cashName(d.from_account)+' ('+d.from_account+')'))+ln('To',esc(P.cashName(d.to_account)+' ('+d.to_account+')')):ln('Cash Account',esc(P.cashName(P.cashOf(r))+' ('+P.cashOf(r)+')'))+ln(P.partyLabel(d.dir),esc(r.party))}${ln('Total',`<b>IDR ${dfmt(r.total)}</b><div class="hint"><i>${esc(D.words(r.total,'IDR'))}</i></div>`)}
-    ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${d.dir==='tr'?'':ln('Note',esc(d.note||''))}
+    ${d.bsi_withdrawal?ln('BSI reference',esc(d.bsi_ref||'')||'<span class="ne">—</span>'):''}${d.dir==='tr'?'':ln('Note',esc(d.note||''))}${FP.sgRow(r,P.isVoid(r))}
     ${ln('Receipts / notes',(files||'<span class="ne">none yet</span>')+(['Void','Reversed'].includes(r.status)?'':` <label class="btn btn-sm" style="margin-left:6px"><i data-g3="upload" data-s="14"></i> Upload<input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none" onchange="P.upload('${id}',this.files)"></label>`))}
     ${(d.void||d.reversal)?ln('VOID',esc(fmtDate((d.void||d.reversal).date))+' · '+esc((d.void||d.reversal).by)+' — '+esc((d.void||d.reversal).reason)):''}
     <table class="dmini" style="margin-top:10px"><thead><tr><th>Description</th><th>Account</th><th class="r">Amount (IDR)</th></tr></thead><tbody>${(d.lines||[]).map(l=>`<tr><td>${esc(l.desc)}${l.note?`<div class="hint">${esc(l.note)}</div>`:''}</td><td class="hint">${esc(l.account)} ${esc(l.account_name)}</td><td class="r">${dfmt(l.amount)}</td></tr>`).join('')}</tbody></table>
@@ -1120,6 +1100,8 @@ P.del=async function(id){const r=D.byId(id);if(!confirm(`Delete draft ${r.number
 P.upload=async function(id,files){for(const f of files){await C.upload(id,f);}};
 // ---------- cetak voucher CASH IN/OUT — mengikuti form kertas AMS (setengah A4 = A5 landscape); >4 baris pindah ke A4 portrait ----------
 // Kolom tanda tangan voucher sengaja kosong (kotak saja, seperti form kertas); nama + jabatan hanya di Petty Cash Report
+// kotak tanda tangan voucher: nama + jabatan di bawah kotak; kosong = kotak kosong
+P.sgBox=s=>{const k=['prepared','approved'],t=k.some(x=>s[x]?.title);return k.map(x=>`<div style="display:flex;flex-direction:column;justify-content:flex-end;padding:0 1mm .8mm;font-size:8.5pt;line-height:1.15"><span><strong>${esc(s[x]?.name||'')}</strong>${t?`<br><small style="font-size:7pt">${esc(s[x]?.title||'')||'&nbsp;'}</small>`:''}</span></div>`).join('');};
 P.voucherHtml=function(r){const d=r.data||{},tr=d.dir==='tr',wm=r.status==='Void'||r.status==='Reversed'?'VOID':r.status==='Draft'?'DRAFT':'';const base=location.href.replace(/[^/]*$/,'');
   const L=d.lines||[],big=L.length>4,H=big?297:148,rh=L.length>26?5.6:7.2;
   const rows=L.concat(Array.from({length:Math.max(0,2-L.length)},()=>null)).map(l=>`<div class="dl"><span class="dt">${l?esc(l.desc):'&nbsp;'}${l?`<span class="ac">${esc(l.account)}</span>`:''}${l&&l.std_id&&l.note?`<span class="nt">${esc(l.note)}</span>`:''}</span><span class="da">${l?dfmt(l.amount):''}</span></div>`).join('');
@@ -1147,7 +1129,7 @@ P.voucherHtml=function(r){const d=r.data||{},tr=d.dir==='tr',wm=r.status==='Void
   <div class="fl"><b>Amount in Words</b><b>:</b><div class="sh">${esc(D.words(r.total,'IDR'))}</div></div>
   <div class="fl ds"><b>Description</b><b>:</b><div class="dsl">${rows}</div></div>
   <div class="bt"><div class="am"><b>Amount</b><i>IDR</i><div class="sh">${dfmt(r.total)}</div></div>
-   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approved By,</i></div><div class="bx"><div></div><div></div></div></div></div></div>
+   <div class="sg"><b>Signatures</b><div class="hh"><i>Prepared By,</i><i>Approved By,</i></div><div class="bx">${P.sgBox(d.sign||{})}</div></div></div></div>
   ${wm?`<div class="wm">${wm}</div>`:''}<img class="ft" src="${D.FRAME.footer}"></div></body></html>`;};
 P.showDoc=function(title,html,fname){const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><div class="mh"><b>${esc(title)}</b><button class="btn btn-pri btn-sm" id="pp"><i data-g3="print" data-s="14"></i> Print / Save PDF</button>${fname?'<button class="btn btn-sm" id="px"><i data-g3="download" data-s="14"></i> Excel</button>':''}<button class="btn btn-sm" id="pc">Close</button></div><iframe></iframe></div>`;
@@ -1165,9 +1147,9 @@ P.reportData=function(ym,ac='all'){const op=P.opening(ym,ac);let bal=op.amount;c
     rows.push({date:r.doc_date,ref:r.number,desc:l.desc+(d.bsi_withdrawal&&inn?' (BSI withdrawal)':''),note,debit:deb,credit:cre,bal});}));
   const ti=rows.reduce((s,x)=>s+x.debit,0),to=rows.reduce((s,x)=>s+x.credit,0);
   const end=new Date(+ym.slice(0,4),+ym.slice(5,7),0);const endS=end.getFullYear()+'-'+String(end.getMonth()+1).padStart(2,'0')+'-'+String(end.getDate()).padStart(2,'0');
-  // tanda tangan: beku per bulan setelah laporan dicetak/diunduh; sebelum itu ikut Settings + user yang login
-  const fz=P.set?.report_sign?.[ym],sg=fz||{prepared:{name:USER?.name||USER?.username||'',title:USER?.job_title||''},...(P.set?.signatories||{reviewed:{name:'',title:''},approved:{name:'',title:''}})};
-  return{ym,ac,op,rows,ti,to,close:op.amount+ti-to,acc:P.CASH.map(([c,n])=>({code:c,name:n,...P.sum(ym,c)})),sg,frozen:!!fz,notes:(P.set?.notes||{})[ym]||'',sign:P.dl(endS),period:new Date(ym+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})};};
+  // tanda tangan disimpan per laporan (bulan). Prepared By = user yang pertama mencetak/mengunduh (at = sudah terbit), sebelum itu user yang login
+  const st=P.set?.report_sign?.[ym]||{},fz=!!st.at,z={name:'',title:''},sg={prepared:{...z,...(fz?st.prepared:FP.me())},reviewed:{...z,...st.reviewed},approved:{...z,...st.approved}};
+  return{ym,ac,op,rows,ti,to,close:op.amount+ti-to,acc:P.CASH.map(([c,n])=>({code:c,name:n,...P.sum(ym,c)})),sg,frozen:fz,notes:(P.set?.notes||{})[ym]||'',sign:P.dl(endS),period:new Date(ym+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})};};
 P.RCSS='.pcr{font-family:Arial,Helvetica,sans-serif}.pcr .r{text-align:right}.pcr h2{margin:0;font-size:12pt}.pcr .sub{font-size:9pt;margin:1mm 0}table.cr{width:100%;border-collapse:collapse;font-size:8pt}table.cr th{border:.3mm solid #111;background:#f1f5f9;padding:1.4mm}table.cr td{border:.3mm solid #111;padding:1.2mm 1.4mm;vertical-align:top;white-space:nowrap}table.cr td.ds{white-space:normal}.pcr .nt{font-size:8.5pt;margin-top:4mm;white-space:pre-wrap}.pcr .sg{display:flex;justify-content:space-between;font-size:8.5pt;margin-top:4mm;text-align:center}.pcr .sg div{width:50mm}.pcr .sg .ln{margin-top:16mm;border-top:.3mm solid #111;padding-top:1mm;font-weight:700}.pcr .sg small{display:block;font-size:7.5pt}table.ca{width:100%;border-collapse:collapse;font-size:8pt;margin-top:4mm}table.ca th{border:.3mm solid #111;background:#f1f5f9;padding:1mm 1.4mm}table.ca td{border:.3mm solid #111;padding:1mm 1.4mm}';
 P.reportBody=function(ym,ac){const R=P.reportData(ym,ac);const n=v=>v?dfmt(v):'',nt=v=>v<0?'('+dfmt(-v)+')':n(v);
   const sgn=(l,x)=>`<div>${l},<div class="ln">${esc(x.name)||'&nbsp;'}</div>${x.title?`<small>${esc(x.title)}</small>`:''}</div>`,tt=k=>R.acc.reduce((s,a)=>s+a[k],0);
@@ -1181,7 +1163,8 @@ P.reportBody=function(ym,ac){const R=P.reportData(ym,ac);const n=v=>v?dfmt(v):''
   <div class="sg">${sgn('Prepared By',R.sg.prepared)}${sgn('Reviewed By',R.sg.reviewed)}${sgn('Approved By',R.sg.approved)}</div></div>`;};
 P.wrapReport=(ym,ac)=>D.wrap({status:''},P.reportBody(ym,ac)).replace('</style>',P.RCSS+'</style>');
 P.repName=(R)=>'Petty Cash Report '+R.period+(R.ac==='all'?'':' - '+P.cashName(R.ac));
-P.freeze=async function(ym){if(P.set?.report_sign?.[ym])return;const s=await papi.repSign(ym);P.set.report_sign={...(Array.isArray(P.set.report_sign)?{}:P.set.report_sign),[ym]:s};};
+P.freeze=async function(ym){if(P.set?.report_sign?.[ym]?.at)return;P.repPut(ym,await papi.repSign(ym));};
+P.repPut=(ym,s)=>{P.set.report_sign={...(Array.isArray(P.set.report_sign)?{}:P.set.report_sign),[ym]:s};};
 P.report=async function(ym,ac){ac=ac||P.ac;try{if(!A.rows)await P.load();else P.set=await papi.settings();}catch(e){return toast(e.message,1);}const R=P.reportData(ym,ac);const adm=isAdmDir();
   const m=P.showDoc(P.repName(R),P.wrapReport(ym,ac),'x'),pc=m.querySelector('#pc'),again=x=>{m.remove();P.report(ym,x||ac);};
   const pp=m.querySelector('#pp'),doPrint=pp.onclick;pp.onclick=async()=>{try{await P.freeze(ym);}catch(e){return toast(e.message,1);}doPrint();};
@@ -1189,7 +1172,7 @@ P.report=async function(ym,ac){ac=ac||P.ac;try{if(!A.rows)await P.load();else P.
   const sel=document.createElement('select');sel.className='inp';sel.style.cssText='width:auto;padding:4px 8px';sel.setAttribute('aria-label','Cash account');sel.innerHTML=[['all','All accounts'],...P.CASH].map(([c,n])=>`<option value="${c}" ${c===ac?'selected':''}>${n}</option>`).join('');sel.onchange=()=>again(sel.value);m.querySelector('.mh b').after(sel);
   const btn=(t,f,h)=>{const b=document.createElement('button');b.className='btn btn-sm';b.textContent=t;b.title=h||'';b.onclick=f;pc.before(b);};
   if(adm)btn('Notes',async()=>{const t=prompt('Notes for '+R.period+' (printed under the report):',R.notes);if(t===null)return;try{P.set=await papi.settings({p_ym:ym,p_notes:t});again();}catch(e){toast(e.message,1);}});
-  if(adm&&R.frozen)btn('Update signatures',async()=>{if(!confirm('This report was already issued with the names and titles shown. Use the current Signatories and your own name instead?'))return;try{await papi.repSign(ym,true);again();}catch(e){toast(e.message,1);}},'The names were fixed when this report was first printed or downloaded');};
+  if(adm||!R.frozen)btn(R.frozen?'Edit signatures':'Signatures',()=>FP.sgBox('Signatures: '+P.repName(R),FP.SGN.REP,R.sg,'Saved in the report of this month only.',async s=>{P.repPut(ym,await papi.repSign(ym,s));again();}),R.frozen?'Already issued: only Admin or Director can change the names':'Fill in Reviewed By and Approved By');};
 // Excel dengan rumus hidup (Balance & Total pakai rumus)
 P.excel=async function(ym,ac){try{await R.loadXlsx();}catch(e){return toast(e.message,1);}const X=P.reportData(ym,ac);const ws={};const put=(c,v)=>ws[c]=v;
   put('A1',{t:'s',v:'PT. ANDRIKA MITRA SOLUSI'});put('A2',{t:'s',v:'Petty Cash Report'});put('A3',{t:'s',v:'Period: '+X.period+(X.ac==='all'?'':' · Cash Account: '+P.cashName(X.ac)+' ('+X.ac+')')});
@@ -1401,7 +1384,6 @@ C.addDays=(d,n)=>{if(!d)return'';const x=new Date(d+'T00:00:00');x.setDate(x.get
 C.newPRF=async function(poId){
   if(!C.prfs().length&&!A.rows)try{await C.load();}catch(e){}
   if(!K.rows)try{await K.ensure();}catch(e){}
-  await FP.sgLoad();
   const po=D.byId(poId);if(!po)return toast('Choose a PO',1);
   const k=C.supContact(po),st=C.poStatus(po),top=C.topOf(k);
   C.pf={id:'',po_id:po.id,contact_id:k?.id||'',supplier:k?.name||po.party,received_date:today(),invoice_no:'',invoice_date:'',amount:Math.max(0,Math.round((dn(po.total)-st.invoiced)*100)/100)||dn(po.total),tax_invoice_no:'',checklist:{},top_days:top,due_date:C.addDays(today(),top),due_manual:false,note:'',sign:FP.sgNew()};
@@ -1452,7 +1434,6 @@ C.newBPV=async function(prfIds){
   try{await C.load();}catch(e){return toast(e.message,1);}
   const ps=(prfIds||[]).map(id=>D.byId(id)).filter(Boolean);
   const bank=C.banks().find(a=>/bsi/i.test(a.name))||C.banks()[0];
-  await FP.sgLoad();
   C.bf={id:'',sign:FP.sgNew(),pay_date:today(),paid_to:ps[0]?.party||'',contact_id:ps[0]?.data?.contact_id||'',pay_from:bank?.code||'',bsi_ref:'',note:'',lines:ps.map(p=>C.prfLine(p))};
   C.bpvForm();};
 C.prfLine=p=>{const cur=D.cur(p.currency);return{kind:'PRF',prf_id:p.id,currency:cur,rate:cur==='IDR'?1:(FX.rates[cur]?.mid||'')};};
@@ -1530,17 +1511,19 @@ FP.top='padding:3pt 5pt;vertical-align:top';
 FP.addr=c=>`${esc(c?.address||'').replace(/\n/g,'<br>')}`;
 FP.con=r=>K.byId(r.contact_id||r.data?.contact_id)||(K.rows||[]).find(k=>k.name.toLowerCase()===String(r.party||'').toLowerCase())||null;
 FP.pic=c=>(c?.pics||[]).find(p=>p.name||p.phone)||{};
-// Tanda tangan per dokumen: nama + jabatan (boleh kosong) di data.sign. Signatories hanya isian awal dokumen baru.
-FP.SGN={PRF:[['prepared','Prepared By'],['received','Received By'],['checked','Checked By']],V:[['approved','Approved By'],['checked','Checked By'],['prepared','Prepared By'],['received','Received By']]};
-FP.sgL=(t,dir)=>t==='PRF'?FP.SGN.PRF:FP.SGN.V.map(([k,l])=>[k,k==='received'&&dir==='in'?'Paid By':l]);
-FP.sgLoad=async()=>{if(!P.set?.signatories)try{P.set={...(P.set||{}),signatories:await rpc('siakun_signatories',{p_session_token:token()})};}catch(e){}};
-FP.sgNew=s=>{const g=P.set?.signatories||{},f=x=>({name:x?.name||'',title:x?.title||''});return s?Object.fromEntries(['prepared','checked','approved','received'].map(k=>[k,f(s[k])])):{prepared:{name:USER?.name||USER?.username||'',title:USER?.job_title||''},checked:f(g.reviewed),approved:f(g.approved),received:f()};};
-FP.sgForm=(list,s,ref)=>`<div class="dh" style="margin-top:12px">Signatures</div><div class="grid g${list.length}">${list.map(([k,l])=>D.fl(l,['name','title'].map(p=>`<input class="inp" maxlength="100"${p==='title'?' style="margin-top:4px"':''} aria-label="${l} ${p}" placeholder="${p==='name'?'Name':'Job title (optional)'}" value="${esc(s[k][p])}" oninput="${ref}.${k}.${p}=this.value">`).join(''))).join('')}</div>`;
-FP.sgRow=(r,no)=>{const s=r.data?.sign||{},t=r.doc_type;return LK.ln('Signatures',FP.sgL(t,r.data?.dir).filter(([k])=>s[k]?.name).map(([k,l])=>`${l}: ${esc(s[k].name)}${s[k].title?` <span class="hint">(${esc(s[k].title)})</span>`:''}`).join('<br>')+(isAdmDir()&&!no?` <button class="btn btn-sm" style="margin-left:6px" onclick="FP.sgDlg('${r.id}')">Edit signatures</button>`:''));};
-FP.sgDlg=function(id){const r=D.byId(id),b=document.createElement('div');FP.ed=FP.sgNew(r.data?.sign||{});b.className='modal';b.style.zIndex=1000;
-  b.innerHTML=`<div class="box" style="max-width:760px;height:auto"><div class="mh"><b>Signatures: ${esc(r.number)}</b></div><div style="padding:14px">${FP.sgForm(FP.sgL(r.doc_type,r.data?.dir),FP.ed,'FP.ed')}<div class="hint">Saved in this document only. The journal, amounts and dates do not change.</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-pri" data-y>Save signatures</button></div></div></div>`;
+// Tanda tangan per dokumen: nama + jabatan (boleh kosong) di data.sign. Prepared By = user pembuat (menu Users), tidak bisa diganti; kolom lain mulai kosong.
+FP.SGN={PCV:[['prepared','Prepared By'],['approved','Approved By']],REP:[['prepared','Prepared By'],['reviewed','Reviewed By'],['approved','Approved By']],PRF:[['prepared','Prepared By'],['received','Received By'],['checked','Checked By']],V:[['approved','Approved By'],['checked','Checked By'],['prepared','Prepared By'],['received','Received By']]};
+FP.me=()=>({name:USER?.name||USER?.username||'',title:USER?.job_title||''});
+FP.sgL=(t,dir)=>FP.SGN[t]?FP.SGN[t]:FP.SGN.V.map(([k,l])=>[k,k==='received'&&dir==='in'?'Paid By':l]);
+FP.sgNew=s=>{const f=x=>({name:x?.name||'',title:x?.title||''}),o=Object.fromEntries(['prepared','checked','reviewed','approved','received'].map(k=>[k,f(s?.[k])]));if(!s)o.prepared=FP.me();return o;};
+FP.sgLock=(x,h)=>`<div class="inp aro" title="${h||'The user who made this document (Users menu). It cannot be changed here.'}">${esc(x?.name||'')||'<span class="ne">—</span>'}${x?.title?`<div class="hint">${esc(x.title)}</div>`:''}</div>`;
+FP.sgForm=(list,s,ref)=>`<div class="dh" style="margin-top:12px">Signatures</div><div class="grid g${list.length}">${list.map(([k,l])=>D.fl(l,k==='prepared'?FP.sgLock(s.prepared):['name','title'].map(p=>`<input class="inp" maxlength="100"${p==='title'?' style="margin-top:4px"':''} aria-label="${l} ${p}" placeholder="${p==='name'?'Name':'Job title (optional)'}" value="${esc(s[k][p])}" oninput="${ref}.${k}.${p}=this.value">`).join(''))).join('')}</div>`;
+FP.sgRow=(r,no)=>{const s=r.data?.sign||{},t=r.doc_type;return LK.ln('Signatures',FP.sgL(t,r.data?.dir).filter(([k])=>s[k]?.name||s[k]?.title).map(([k,l])=>`${l}: ${esc(s[k].name)}${s[k].title?` <span class="hint">(${esc(s[k].title)})</span>`:''}`).join('<br>')+(isAdmDir()&&!no?` <button class="btn btn-sm" style="margin-left:6px" onclick="FP.sgDlg('${r.id}')">Edit signatures</button>`:''));};
+FP.sgBox=function(title,list,s,hint,save){const b=document.createElement('div');FP.ed=FP.sgNew(s);b.className='modal';b.style.zIndex=1000;
+  b.innerHTML=`<div class="box" style="max-width:760px;height:auto"><div class="mh"><b>${esc(title)}</b></div><div style="padding:14px">${FP.sgForm(list,FP.ed,'FP.ed')}<div class="hint">${hint}</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-pri" data-y>Save signatures</button></div></div></div>`;
   document.body.appendChild(b);b.querySelector('[data-n]').onclick=()=>b.remove();
-  b.querySelector('[data-y]').onclick=async e=>{e.target.disabled=true;try{await cbapi.docSign(id,FP.ed);b.remove();await D.load();K.close();if(PAGE==='kas')C.render();toast('Signatures saved');r.doc_type==='BKV'?BK.view(id):r.doc_type==='BPV'?C.viewBPV(id):C.viewPRF(id);}catch(x){toast(x.message,1);e.target.disabled=false;}};};
+  b.querySelector('[data-y]').onclick=async e=>{e.target.disabled=true;try{await save(FP.ed);b.remove();toast('Signatures saved');}catch(x){toast(x.message,1);e.target.disabled=false;}};};
+FP.sgDlg=function(id){const r=D.byId(id);FP.sgBox('Signatures: '+r.number,FP.sgL(r.doc_type,r.data?.dir),r.data?.sign||{},'Saved in this document only. The journal, amounts and dates do not change.',async s=>{await cbapi.docSign(id,s);await D.load();K.close();if(PAGE==='kas')C.render();r.doc_type==='PCV'?P.view(id):r.doc_type==='BKV'?BK.view(id):r.doc_type==='BPV'?C.viewBPV(id):C.viewPRF(id);});};
 FP.sgOf=(r)=>FP.sgL(r.doc_type,r.data?.dir).map(([k,l])=>[l,r.data?.sign?.[k]||{}]);
 // tanggal faktur pajak: tersimpan, atau dari catatan PRF / dokumen bank yang tertaut
 FP.taxDate=d=>{if(d.tax_invoice_date)return d.tax_invoice_date;if(!d.tax_invoice_no)return'';const v=d.paid_by&&D.byId(d.paid_by.id),b=v&&v.data?.bank_doc?LK.bank(v.data):null,re=/tax invoice(?: No\. \d+,| dated)? (\d{1,2} [A-Z][a-z]{2} \d{4})/i;
@@ -1678,7 +1661,7 @@ BK.html=function(){const ym=BK.ym||(BK.ym=today().slice(0,7)),ac=BK.ac,S=BK.sum(
   :'<div class="empty hint" style="padding:30px;text-align:center">No bank transactions in this month.</div>'}</div>`;};
 // ---------- form ----------
 BK.accts=bank=>(A.rows||[]).filter(a=>a.kind==='Detail'&&a.active&&a.code!==bank&&!P.isCash(a.code));
-BK.form=async function(id,dir){try{await C.load();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};await FP.sgLoad();
+BK.form=async function(id,dir){try{await C.load();}catch(e){return toast(e.message,1);}const r=id?D.byId(id):null,d=r?.data||{};
   BK.f={id:r?.id||'',sign:FP.sgNew(d.sign),dir:r?d.dir:dir,bank:d.bank||BK.ac,date:d.date||today(),party:r?.party||'',contact_id:d.contact_id||'',ref:d.ref||'',note:d.note||'',review:d.review||'',lines:(d.lines||[{account:'',desc:'',note:'',amount:''}]).map(l=>({note:'',...l}))};
   K.modal((r?'Edit ':'New ')+BK.title(BK.f)+(r?' · '+esc(r.number):''),'<div id="bk-b"></div>',`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="bk-ok" onclick="BK.save()">Save as Draft</button>`);BK.draw();};
 BK.tot=()=>BK.r2(BK.f.lines.reduce((s,l)=>s+dn(l.amount),0));
@@ -1775,7 +1758,7 @@ function renderNav(){
   $('#bnav').innerHTML=bn.map(m=>`<div class="bi ${m.id===PAGE?'active':''} ${m.soon?'soon':''}" ${m.soon?'':`onclick="go('${m.id}')"`}><span class="ic">${G3.ic(m.ic,24)}</span>${m.short||m.t.split(' ')[0]}</div>`).join('');
 }
 function firstMenu(){return(visMenu().find(m=>m.id&&!m.soon)||{}).id;}
-function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='signatories')SG.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
+function go(p){if(!canMenu(p)){p=firstMenu();if(!p){$('#content').innerHTML='<div class="card">No menu access yet. Please ask the Admin.</div>';return;}}PAGE=p;renderNav();if(p==='users')U.list();else if(p==='kas')C.list();else if(p==='register')R.list();else if(p==='quotation')Q.list();else if(p==='kontak')K.list();else if(p==='coa')A.list();else if(p==='items')I.list();else if(['pr','po','do'].includes(p))D.list(p.toUpperCase());}
 // Halaman Privacy Policy publik (dipakai di layar persetujuan Google): siakun.ptams.id/?privacy
 function showPrivacy(){
   document.title='Privacy Policy — SiAkun';
@@ -3538,6 +3521,9 @@ D.printHtml=function(r,mode){
   return D.wrap(r,D.doBody(r,d));
 };
 // PO — meniru tab PO-1013 (Excel)
+// nama + jabatan (baris jabatan hanya muncul kalau diisi)
+D.sgP=(s,k)=>esc(s?.[k]||'')+(s?.[k+'_title']?`<br>${esc(s[k+'_title'])}`:'');
+D.sgF=(l,k,s)=>D.fl(l,D.inp('sign.'+k,s?.[k],'Name')+`<div style="margin-top:4px">${D.inp('sign.'+k+'_title',s?.[k+'_title'],'Job title (optional)')}</div>`);
 D.poBody=function(r,d){
   const cur=r.currency||'IDR',T=D.poTotals(d),s=d.supplier||{},dec=cur==='IDR'?0:2;
   const m=v=>dn(v)?dfmt(v,dec):'-';
@@ -3577,16 +3563,16 @@ D.poBody=function(r,d){
       <tr><td style="width:30%">Invoice to</td><td style="width:4%">:</td><td>ANDRIKA MITRA SOLUSI</td></tr><tr><td colspan="3" style="height:6pt"></td></tr>
       <tr><td>NPWP</td><td>:</td><td>1000 0000 0866 0147</td></tr></table>
       <table class="g" style="position:absolute;bottom:2pt;left:0"><tr><td style="width:30%">Attn</td><td style="width:4%">:</td><td>Finance</td></tr></table></td></tr>
-  <tr class="c" data-k="end"><td colspan="3" class="bx" style="height:60pt;vertical-align:top">Approved By<div style="margin-top:44pt">Andri</div></td>
-    <td colspan="3" class="bx" style="vertical-align:top">Acknowledge By<div style="margin-top:44pt">${esc(d.sign?.ack||'Ratu')}</div></td>
-    <td colspan="3" class="bx" style="vertical-align:top">Applied By<div style="margin-top:44pt">${esc(d.sign?.applied||'')}</div></td></tr>
+  <tr class="c" data-k="end"><td colspan="3" class="bx" style="height:60pt;vertical-align:top">Approved By<div style="margin-top:44pt">${D.sgP(d.sign,'approved')}</div></td>
+    <td colspan="3" class="bx" style="vertical-align:top">Acknowledge By<div style="margin-top:44pt">${D.sgP(d.sign,'ack')}</div></td>
+    <td colspan="3" class="bx" style="vertical-align:top">Applied By<div style="margin-top:44pt">${D.sgP(d.sign,'applied')}</div></td></tr>
   </table>`;
 };
 // PR — meniru tab PR-10007 (Excel)
 D.prBody=function(r,d){
   // Satu format untuk semua PR (lama hasil impor & baru): No, Code, Description, PR Qty, Last Stock, Price, Unit, Total Price, Project, Remarks
   const cur=r.currency||'IDR',dec=cur==='IDR'?0:2,leg=!!d.legacy;
-  const sl=Array.isArray(d.signers)?d.signers:[];const sg=d.sign||{user:sl[0],received:sl[1],checked:sl[2],approved:sl[3]};
+  const sg={...(d.sign||{}),user:d.sign?.user||d.user},sgT=['user','received','checked','approved'].some(k=>sg[k+'_title']),sgn=k=>D.sgP(sg,k)+(sgT&&!sg[k+'_title']?'<br>&nbsp;':'');
   const itTot=it=>(leg&&it.total!=null&&it.total!=='')?dn(it.total):dn(it.qty)*dn(it.price);
   const its=(d.items||[]).map((it,k)=>{const tot=itTot(it),st=it.strike?';text-decoration:line-through':'';
     const rem=leg?String(it.note||''):[it.supplier,it.note].filter(x=>String(x||'').trim()).join('\n');
@@ -3608,7 +3594,7 @@ D.prBody=function(r,d){
   <tr data-k="end"><td colspan="10" class="bx" style="padding:4pt 2pt 14pt"><table class="g"><tr><td style="width:15%">Description</td><td style="width:2%">:</td><td></td></tr><tr><td></td><td></td><td>${nlb(d.description||'')}${d.purpose==='sale'&&dn(d.selling_value)>0?`${d.description?'<br>':''}Selling value to customer: ${esc(cur)} ${esc(dfmt(d.selling_value,dec))} (excl. VAT)${d.sales_ref?' – '+esc(d.sales_ref):''}`:''}</td></tr></table></td></tr>
   <tr data-k="end"><td colspan="10" style="height:12pt" class="bl br"></td></tr>
   <tr class="c" data-k="end"><td colspan="2" class="bx">User:</td><td colspan="2" class="bx">Received by:</td><td colspan="3" class="bx">Checked by:</td><td colspan="3" class="bx">Approved by:</td></tr>
-  <tr class="c" data-k="end"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${esc(sg.user||d.user||'')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${esc(sg.received||'Ratu')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.checked||'Dedi')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${esc(sg.approved||'Andri')}</td></tr></table>`;
+  <tr class="c" data-k="end"><td colspan="2" class="bx" style="height:62pt;vertical-align:bottom">${sgn('user')}</td><td colspan="2" class="bx" style="vertical-align:bottom">${sgn('received')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${sgn('checked')}</td><td colspan="3" class="bx" style="vertical-align:bottom">${sgn('approved')}</td></tr></table>`;
 };
 // DO — meniru tab DO-1002 (Excel)
 D.doBody=function(r,d){
@@ -3635,8 +3621,8 @@ D.doBody=function(r,d){
   let rows='';
   (d.sections||[]).forEach(s=>{if(s.title)rows+=`<tr data-i><td colspan="6" style="background:#e8ecf6;color:${NAVY};font-weight:700;font-size:7pt;border:.5pt solid #b4bcd6">${esc(s.title)}</td></tr>`;
     (s.items||[]).forEach((it,k)=>{const fl=/flammable/i.test(it.remarks||'');rows+=`<tr data-i${s.title&&k===0?' data-glue':''}><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.no)}</td><td style="border:.5pt solid #b4bcd6">${esc(it.desc)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.qty)}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.unit||'')}</td><td class="c" style="border:.5pt solid #b4bcd6">${esc(it.pkgs||'')}</td><td class="c" style="border:.5pt solid #b4bcd6${fl?';color:'+OR:''}">${esc(it.remarks||'')}</td></tr>`;});});
-  const sb=(t1,n1,c1,t2,n2,c2)=>`<tr><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6;width:50%">${t1}</td><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6">${t2}</td></tr>
-    <tr><td style="height:46pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n1||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c1||'')}</div></td><td style="vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n2||'')}</b><div style="font-size:6.5pt;color:#64748b">${esc(c2||'')}</div></td></tr>`;
+  const sb=(t1,n1,c1,t2,n2,c2,j1,j2)=>`<tr><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6;width:50%">${t1}</td><td style="background:#e8ecf6;color:${NAVY};font-weight:700;text-align:center;border:.5pt solid #b4bcd6">${t2}</td></tr>
+    <tr><td style="height:46pt;vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n1||'')}</b>${j1||j2?`<div style="font-size:7pt">${esc(j1||'')||'&nbsp;'}</div>`:''}<div style="font-size:6.5pt;color:#64748b">${esc(c1||'')}</div></td><td style="vertical-align:bottom;text-align:center;border:.5pt solid #b4bcd6"><b>${esc(n2||'')}</b>${j1||j2?`<div style="font-size:7pt">${esc(j2||'')||'&nbsp;'}</div>`:''}<div style="font-size:6.5pt;color:#64748b">${esc(c2||'')}</div></td></tr>`;
   return`<div class="fl" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt">
   <div style="font-size:16pt;font-weight:700;color:${NAVY};margin-top:4pt">DELIVERY ORDER</div>
   ${old4?'':`<div style="color:${OR};font-size:8pt;margin-top:3pt">Goods Delivery</div>`}
@@ -3649,7 +3635,7 @@ D.doBody=function(r,d){
   <thead><tr data-h>${['No.','Description','Qty','Unit','Pkgs','Remarks'].map(h=>`<td class="c" style="background:${NAVY};color:#fff;font-weight:700;border:.5pt solid ${NAVY}">${h}</td>`).join('')}</tr></thead>
   <tbody>${rows}</tbody></table>
   <div data-k="end">${(d.notes||[]).filter(Boolean).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(Boolean).map(n=>`<div style="margin-top:3pt">${esc(n)}</div>`).join('')}`:''}
-  ${old4?sb4:`<table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co)}</table>`}
+  ${old4?sb4:`<table class="g" style="margin-top:12pt;page-break-inside:avoid">${sb('Sent by',sg.sent_by,sg.sent_co,'Acknowledged by',sg.ack_by,sg.ack_co,sg.sent_by_title,sg.ack_by_title)}${sb('Pick-up Driver',sg.driver,sg.driver_co,'Received by',sg.received_by,sg.received_co,sg.driver_title,sg.received_by_title)}</table>`}
   <div style="margin-top:14pt;font-size:6.5pt;color:#64748b">${(()=>{const t=d.disclaimer||'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.';return /^disclaimer/i.test(t)?esc(t):'<b>Disclaimer:</b> '+esc(t);})()}</div></div></div>`;
 };
 
@@ -3667,7 +3653,7 @@ D.ciForm=function(d){
       <td class="r"><div class="dro" id="ci-a-${si}-${k}">${a===null?'—':esc(dfmt(a,0))}</div></td>
       <td><input class="inp" value="${esc(it.remarks||'')}" oninput="D.f.doc.sections[${si}].items[${k}].remarks=this.value"></td></tr>`;}).join('')}</tbody></table></div></div>`).join('');
   return`<div class="hint" style="margin-bottom:8px">Commercial Invoice for customs only (no sale). Not a billing invoice — no receivable, journal or tax. Items, qty and unit come from ${esc(d.do_number||'the DO')}. Unit Value = supplier PO unit price, excl. VAT.</div>
-  <div class="grid g3">${D.fl('CI date (may be empty)',D.inp('date',d.date,'','date'))}${D.fl('Default print',`<select class="inp" onchange="D.f.doc.print_mode=this.value"><option value="lumpsum" ${d.print_mode!=='itemized'?'selected':''}>Lumpsum (total only)</option><option value="itemized" ${d.print_mode==='itemized'?'selected':''}>Itemized (unit value & amount)</option></select>`)}${D.fl('Authorized by (name, may be empty)',D.inp('authorized_by',d.authorized_by))}</div>
+  <div class="grid g3">${D.fl('CI date (may be empty)',D.inp('date',d.date,'','date'))}${D.fl('Default print',`<select class="inp" onchange="D.f.doc.print_mode=this.value"><option value="lumpsum" ${d.print_mode!=='itemized'?'selected':''}>Lumpsum (total only)</option><option value="itemized" ${d.print_mode==='itemized'?'selected':''}>Itemized (unit value & amount)</option></select>`)}${D.fl('Authorized by (may be empty)',D.inp('authorized_by',d.authorized_by,'Name')+`<div style="margin-top:4px">${D.inp('authorized_title',d.authorized_title,'Job title (optional)')}</div>`)}</div>
   <div class="dh">Shipper</div>
   <div class="grid g2">${D.fl('Company',D.inp('shipper.company',sp.company))}${D.fl('NPWP',D.inp('shipper.npwp',sp.npwp))}</div>${D.fl('Address',D.ta('shipper.address',sp.address,2))}
   <div class="dh">Consignee</div>
@@ -3709,20 +3695,20 @@ D.ciBody=function(r,d,mode){
   <tbody>${rows}<tr data-k="end"><td colspan="${it?5:4}" class="r b" style="padding:5pt 4pt;border-top:1pt solid ${NAVY}">TOTAL VALUE (IDR, excl. VAT)</td><td colspan="${it?2:1}" class="r b" style="padding:5pt 4pt;border-top:1pt solid ${NAVY}">${esc(dfmt(total,0))}</td></tr></tbody></table>
   <div data-k="end">${miss&&r.status==='Draft'?`<div style="margin-top:6pt;color:#b45309;font-size:7pt">Draft check: ${miss} item(s) have no value yet and are not in the total.</div>`:''}
   ${(d.notes||[]).filter(x=>String(x).trim()).length?`<div style="margin-top:12pt;font-weight:700">Notes:</div>${(d.notes||[]).filter(x=>String(x).trim()).map((n,k)=>`<div style="margin-top:3pt">${/^\d+\./.test(n.trim())?esc(n):(k+1)+'. '+esc(n)}</div>`).join('')}`:''}
-  <table class="g" style="margin-top:18pt;page-break-inside:avoid"><tr><td style="width:60%"></td><td class="c">Authorized by<div style="height:46pt"></div>( ${d.authorized_by?esc(d.authorized_by):'..................................'} )<div style="font-size:7.5pt;margin-top:2pt">${esc(sp.company?'PT Andrika Mitra Solusi':'')}</div></td></tr></table></div></div>`;
+  <table class="g" style="margin-top:18pt;page-break-inside:avoid"><tr><td style="width:60%"></td><td class="c">Authorized by<div style="height:46pt"></div>( ${d.authorized_by?esc(d.authorized_by):'..................................'} )${d.authorized_title?`<div style="font-size:7.5pt;margin-top:2pt">${esc(d.authorized_title)}</div>`:''}<div style="font-size:7.5pt;margin-top:2pt">${esc(sp.company?'PT Andrika Mitra Solusi':'')}</div></td></tr></table></div></div>`;
 };
 
 // ---------- Form (buat / edit) ----------
 D.suppliers=()=>(K.rows||[]).filter(K.isSup);
 D.newDoc=async function(t,prId){
   const td=today();let doc;
-  if(t==='PR')doc={date:td,target_date:'',user:USER?.name||'',currency:'IDR',items:[D.blankItem('PR')],description:'',sign:{user:USER?.name||'',received:'Ratu',checked:'Dedi',approved:'Andri'}};
+  if(t==='PR')doc={date:td,target_date:'',user:USER?.name||'',currency:'IDR',items:[D.blankItem('PR')],description:'',sign:{}};
   else if(t==='PO'){
     doc={date:td,currency:'IDR',delivery:'',supplier:{contact_id:'',name:'',address:'',attn:'',phone:'',npwp:'',email:''},items:[],discount:0,vat_mode:'dpp12',
-      notes:'',deliver_to:'PT Andrika Mitra Solusi (u.p. '+(USER?.name||'')+')\n'+AMS_ADDR,top:'',extra_terms:'',warranty:'',sign:{approved:'Andri',ack:'Ratu',applied:USER?.name||''},pr_id:prId||''};
+      notes:'',deliver_to:'PT Andrika Mitra Solusi (u.p. '+(USER?.name||'')+')\n'+AMS_ADDR,top:'',extra_terms:'',warranty:'',sign:{approved:'',ack:'',applied:FP.me().name,applied_title:FP.me().title},pr_id:prId||''};
   }else doc={date:td,dest_label:'',ref:'',deliver_to:{name:'',address:'',project:'',receiver:'',phone:''},ship:{delivery_date:'',po_no:'',ship_from:'PT AMS – South Tangerang',forwarder:'',route:'',container_no:'',plate_no:'',driver:'',total_packages:''},
     sections:[{title:'',items:[]}],notes:['Please check the quantity and condition of the goods upon receipt and sign this Delivery Order.'],
-    sign:{sent_by:USER?.name||'',sent_co:'PT Andrika Mitra Solusi',ack_by:'Ratu',ack_co:'PT Andrika Mitra Solusi',driver:'',driver_co:'',received_by:'',received_co:''},
+    sign:{sent_by:'',sent_co:'PT Andrika Mitra Solusi',ack_by:'',ack_co:'PT Andrika Mitra Solusi',driver:'',driver_co:'',received_by:'',received_co:''},
     disclaimer:'Disclaimer: Goods signed for on this Delivery Order are deemed received in the quantity and condition listed above.'};
   D.f={t,id:null,doc,number:'(automatic)'};
   try{D.f.number=await dapi.next(t,td);}catch(e){}
@@ -3732,9 +3718,9 @@ D.newDoc=async function(t,prId){
 D.edit=function(id){
   const r=D.byId(id);if(!r)return;if(r.status!=='Draft')return toast(r.number+' is locked. Create a revision to change it.',1);
   const doc=clone(r.data||{});
-  if(r.doc_type==='PO'){doc.supplier=doc.supplier||{};doc.sign=doc.sign||{approved:'Andri',ack:'Ratu',applied:''};if(!doc.vat_mode)doc.vat_mode='dpp12';
+  if(r.doc_type==='PO'){doc.supplier=doc.supplier||{};doc.sign=doc.sign||{};if(!doc.vat_mode)doc.vat_mode='dpp12';
     doc.items=(doc.items||[]).map(i=>({desc:i.desc||'',details:i.details||[],qty:i.qty??'',unit:i.unit||'',price:i.price??0,disc:i.disc??0}));}
-  if(r.doc_type==='PR'){doc.sign=doc.sign||{user:doc.user||'',received:'Ratu',checked:'Dedi',approved:'Andri'};}
+  if(r.doc_type==='PR'){doc.sign=doc.sign||{};}
   if(r.doc_type==='CI'){['shipper','consignee','details','shipment'].forEach(k=>doc[k]=doc[k]||{});doc.notes=doc.notes||[];}
   D.f={t:r.doc_type,id,doc,number:r.number};if(r.doc_type==='PO'&&doc.pr_id){const pr=D.byId(doc.pr_id);D.f.prSups=pr?[...new Set((pr.data?.items||[]).map(i=>String(i.supplier||'').trim()).filter(Boolean))]:[];}D.openForm();
 };
@@ -3795,7 +3781,7 @@ D.prForm=function(d){
   <div id="d-tot" class="dtot">${D.totHtml()}</div>
   ${D.fl('Total note (next to TOTAL, e.g. "before VAT")',D.inp('total_note',d.total_note,'before VAT'))}
   ${D.fl('Description',D.ta('description',d.description,3))}
-  <div class="dh">Signatures</div><div class="grid g4">${D.fl('User',D.inp('sign.user',d.sign?.user))}${D.fl('Received by',D.inp('sign.received',d.sign?.received))}${D.fl('Checked by',D.inp('sign.checked',d.sign?.checked))}${D.fl('Approved by',D.inp('sign.approved',d.sign?.approved))}</div>`;
+  <div class="dh">Signatures</div><div class="grid g4">${D.fl('User',`<div class="inp aro">Same as the User field above</div><div style="margin-top:4px">${D.inp('sign.user_title',d.sign?.user_title,'Job title (optional)')}</div>`)}${D.sgF('Received by','received',d.sign)}${D.sgF('Checked by','checked',d.sign)}${D.sgF('Approved by','approved',d.sign)}</div>`;
 };
 D.quoteOpts=function(sel){
   return (Q.rows||[]).filter(q=>!['Direvisi','Revised','Dibatalkan','Cancelled'].includes(q.status)).sort((a,b)=>b.year-a.year||b.base_no-a.base_no||b.rev-a.rev)
@@ -3858,8 +3844,8 @@ D.poForm=function(d){
   <div class="grid g2">${D.fl('Notes (printed — no internal notes)',D.ta('notes',d.notes,3))}${D.fl('Deliver to',D.ta('deliver_to',d.deliver_to,3))}</div>
   <div class="grid g2">${D.fl('Term of payment',D.inp('top',d.top,'e.g. Payment 100% CBD (Cash Before Delivery)'))}${D.fl('Warranty (may be empty)',D.inp('warranty',d.warranty,'e.g. 2 (two) years'))}</div>
   ${D.fl('Extra terms (one per line, e.g. "Price excludes shipping cost")',D.ta('extra_terms',d.extra_terms,2))}
-  <div class="dnote">Always printed: invoice terms (Thursdays 1:30–4:30 PM; Invoice, Tax Invoice 2 copies, DO, BTB, PO copy; incomplete documents returned; payment max. 14 calendar days unless ToP says otherwise), shipping email fa@andrikagroup.com in Notes, Invoice to AMS, Approved By "Andri".</div>
-  <div class="grid g3">${D.fl('Approved By','<div class="inp aro">Andri</div>')}${D.fl('Acknowledge By',D.inp('sign.ack',d.sign?.ack))}${D.fl('Applied By',D.inp('sign.applied',d.sign?.applied))}</div>`;
+  <div class="dnote">Always printed: invoice terms (Thursdays 1:30–4:30 PM; Invoice, Tax Invoice 2 copies, DO, BTB, PO copy; incomplete documents returned; payment max. 14 calendar days unless ToP says otherwise), shipping email fa@andrikagroup.com in Notes, Invoice to AMS.</div>
+  <div class="dh">Signatures</div><div class="grid g3">${D.sgF('Approved By','approved',d.sign)}${D.sgF('Acknowledge By','ack',d.sign)}${D.fl('Applied By',FP.sgLock({name:d.sign?.applied,title:d.sign?.applied_title}))}</div>`;
 };
 D.poOptions=function(sel){
   const pos=D.of('PO').filter(r=>r.status==='Signed').sort((a,b)=>b.year-a.year||b.base_no-a.base_no);
@@ -3891,15 +3877,15 @@ D.doForm=function(d){
   <button class="btn btn-sm" onclick="D.f.doc.sections.push({title:'',items:[]});D.redraw()"><i data-g3="add"></i> Add section</button>
   ${D.fl('Notes (one per line)',`<textarea class="inp" rows="3" oninput="D.f.doc.notes=this.value.split('\\n')">${esc((d.notes||[]).join('\n'))}</textarea>`,'dmt')}
   <div class="dh">Signatures</div>
-  <div class="grid g4">${D.fl('Sent by',D.inp('sign.sent_by',sg.sent_by))}${D.fl('Company',D.inp('sign.sent_co',sg.sent_co))}${D.fl('Acknowledged by',D.inp('sign.ack_by',sg.ack_by))}${D.fl('Company',D.inp('sign.ack_co',sg.ack_co))}</div>
-  <div class="grid g4">${D.fl('Pick-up driver',D.inp('sign.driver',sg.driver))}${D.fl('Driver company / plate',D.inp('sign.driver_co',sg.driver_co))}${D.fl('Received by',D.inp('sign.received_by',sg.received_by))}${D.fl('Company',D.inp('sign.received_co',sg.received_co))}</div>`;
+  <div class="grid g4">${D.sgF('Sent by','sent_by',sg)}${D.fl('Company',D.inp('sign.sent_co',sg.sent_co))}${D.sgF('Acknowledged by','ack_by',sg)}${D.fl('Company',D.inp('sign.ack_co',sg.ack_co))}</div>
+  <div class="grid g4">${D.sgF('Pick-up driver','driver',sg)}${D.fl('Driver company / plate',D.inp('sign.driver_co',sg.driver_co))}${D.sgF('Received by','received_by',sg)}${D.fl('Company',D.inp('sign.received_co',sg.received_co))}</div>`;
 };
 D.cleanDoc=function(){
   const f=D.f,d=clone(f.doc);
   if(f.t==='CI')return d;
   if(f.t==='DO'){let n=0;(d.sections||[]).forEach(s=>{s.items=(s.items||[]).filter(i=>String(i.desc||'').trim());s.items.forEach(i=>{i.no=++n;});});d.sections=(d.sections||[]).filter(s=>s.items.length||s.title);}
   else{d.items=(d.items||[]).filter(i=>String(i.desc||'').trim());d.items.forEach((i,k)=>i.no=String(k+1));}
-  if(f.t==='PO'){d.sign={...(d.sign||{}),approved:'Andri'};d.items.forEach(i=>{if(typeof i.details==='string')i.details=i.details.split('\n');});}
+  if(f.t==='PO'){d.items.forEach(i=>{if(typeof i.details==='string')i.details=i.details.split('\n');});}
   return d;
 };
 D.preview=function(){
