@@ -2450,7 +2450,7 @@ function user_row_out(array $u): array {
 }
 // Status auto-deploy (hanya Admin). Skrip deploy ada di siakun_private dan tidak ikut terpasang sendiri: dipasang sekali dari commit yang sedang live,
 // isinya harus sama persis dengan DEPLOY_SHA. Skrip lama disimpan sebagai deploy.old.php. Kunci privat tidak pernah dibaca di sini.
-const DEPLOY_SHA = '123fb0f1d4f71bdc75f77334149f69865ea2c6d144228f131da61d9344a602a8';
+const DEPLOY_SHA = 'db1f4a1d3b78b4d9025dfa8c89ca8e6f55c43ecd358d802396a8eabd6cb84524';
 $FN['siakun_deploy_status'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin']); $dir = ''; $msg = '';
   foreach ([dirname(__DIR__) . '/siakun_private', dirname(__DIR__, 2) . '/siakun_private'] as $d) if (is_file($d . '/deploy.php')) { $dir = $d; break; }
@@ -2458,13 +2458,15 @@ $FN['siakun_deploy_status'] = function (array $a) {
   $f = $dir . '/deploy.php';
   if (hash_file('sha256', $f) !== DEPLOY_SHA) {
     $sha = is_file($dir . '/deploy.sha') ? trim((string)file_get_contents($dir . '/deploy.sha')) : '';
-    $c = preg_match('/^[0-9a-f]{40}$/', $sha) ? http_get_text('https://raw.githubusercontent.com/andrikagroup-hue/SiAkun/' . $sha . '/server/deploy.php') : null;
-    if ($c === null || hash('sha256', $c) !== DEPLOY_SHA) $msg = 'New deploy script not installed (download failed)';
+    $c = is_file($dir . '/deploy.next.php') ? (string)file_get_contents($dir . '/deploy.next.php') : null; // ditaruh oleh deploy.php (repo private)
+    if ($c === null || hash('sha256', $c) !== DEPLOY_SHA) $c = preg_match('/^[0-9a-f]{40}$/', $sha) ? http_get_text('https://raw.githubusercontent.com/andrikagroup-hue/SiAkun/' . $sha . '/server/deploy.php') : null;
+    if ($c === null || hash('sha256', $c) !== DEPLOY_SHA) $msg = 'New deploy script not installed (not downloaded yet)';
     elseif ((!is_file($dir . '/deploy.old.php') && !copy($f, $dir . '/deploy.old.php')) || file_put_contents($f . '.tmp', $c) !== strlen($c) || !chmod($f . '.tmp', 0600) || !rename($f . '.tmp', $f)) $msg = 'New deploy script not installed (folder is not writable)';
     else { $msg = 'New deploy script installed. Wait 5 minutes, then open this again.'; audit($u, 'settings', 'Auto-deploy script updated', substr(DEPLOY_SHA, 0, 12)); }
   }
   $t = is_file($dir . '/deploy-status.txt') ? (string)file_get_contents($dir . '/deploy-status.txt') : 'No status yet';
-  return ['ok' => str_contains($t, "\nssh: OK\n"), 'text' => trim($msg . "\n" . $t)];
+  $pub = is_file($dir . '/deploy_key.pub') ? trim((string)file_get_contents($dir . '/deploy_key.pub')) : '';
+  return ['ok' => str_contains($t, "\nssh: OK\n"), 'text' => trim($msg . "\n" . preg_replace('/^public key: .*\R?/m', '', $t)), 'key' => $pub];
 };
 $FN['siakun_user_list'] = function (array $a) {
   require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);

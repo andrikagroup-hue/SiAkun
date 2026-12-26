@@ -48,12 +48,12 @@ if ($why === '') {
   // Kunci host resmi GitHub (docs.github.com, SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU): server lain ditolak
   $hk = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
   file_put_contents($kh, "github.com $hk\n[ssh.github.com]:443 $hk\n");
-  $ssh_cmd = escapeshellarg($ssh) . ' -F /dev/null -i ' . escapeshellarg($key) . ' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=15 -o UserKnownHostsFile=' . escapeshellarg($kh);
+  $ssh_cmd = escapeshellarg($ssh) . ' -F /dev/null -i ' . escapeshellarg($key) . ' -o IdentitiesOnly=yes -o BatchMode=yes -o CheckHostIP=no -o LogLevel=ERROR -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=15 -o UserKnownHostsFile=' . escapeshellarg($kh);
   $errs = [];
   foreach (isset($cfg['deploy_url']) ? [$cfg['deploy_url']] : ["ssh://git@github.com/$repo.git", "ssh://git@ssh.github.com:443/$repo.git"] as $u) { // port 443 kalau port 22 ditutup hosting
     $r = run([$git, 'ls-remote', $u, "refs/heads/$branch"], $e);
     if ($r !== null && preg_match('/^([0-9a-f]{40})\s/', $r, $m)) { $sha = $m[1]; $url = $u; $via = 'ssh'; break; }
-    $errs[] = parse_url($u, PHP_URL_HOST) . ': ' . trim(explode("\n", (string)$e)[0]);
+    $errs[] = parse_url($u, PHP_URL_HOST) . ': ' . trim(explode("\n", (string)$e)[0]); // mis. "Permission denied (publickey)" = kunci belum dipasang di GitHub
   }
   if ($via === '') $why = implode(' | ', $errs);
 }
@@ -84,6 +84,9 @@ foreach ($files as $src => $dst) {
   if (str_ends_with($dst, '.php') && !str_starts_with($c, '<?php')) { note("$src is not valid"); exit(1); }
   $got[$dst] = $c;
 }
+// Versi baru skrip ini hanya ditaruh di samping (deploy.next.php); dipasang oleh Admin lewat Users > Update status, setelah isinya cocok dengan DEPLOY_SHA di api.php
+$next = $via === 'ssh' ? run([$git, "--git-dir=$bare", 'cat-file', 'blob', "$sha:server/deploy.php"], $e) : get("https://raw.githubusercontent.com/$repo/$sha/server/deploy.php");
+if ($next !== null && str_starts_with($next, '<?php')) file_put_contents(__DIR__ . '/deploy.next.php', $next);
 if (!is_dir("$app/assets")) { mkdir("$app/assets", 0755, true); chmod("$app/assets", 0755); }
 foreach ($got as $dst => $c) { $tmp = "$app/$dst.tmp"; if (file_put_contents($tmp, $c) !== strlen($c)) { note("cannot write $dst"); exit(1); } chmod($tmp, 0644); rename($tmp, "$app/$dst"); }
 file_put_contents($state, $sha);

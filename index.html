@@ -891,7 +891,8 @@ U.render=function(){
   </tbody></table></div>`;
 };
 // Status auto-deploy dari GitHub (hanya Admin); yang tampil hanya kunci publik
-U.deploy=async function(){try{const r=await rpc('siakun_deploy_status',{p_session_token:token()});K.modal('Update status',`<div class="hint" style="margin-bottom:8px">How new versions of SiAkun reach this server.</div><pre style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:18px;user-select:all">${esc(r.text)}</pre>`,'<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>');}catch(e){toast(e.message,1);}};
+U.deploy=async function(){try{const r=await rpc('siakun_deploy_status',{p_session_token:token()});K.modal('Update status',`<div class="hint" style="margin-bottom:8px">How new versions of SiAkun reach this server.</div><pre style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:18px">${esc(r.text)}</pre>${r.key?`<div style="font-weight:600;margin:14px 0 6px">Public deploy key</div><div style="display:flex;gap:8px"><input class="inp" id="dp-key" readonly value="${esc(r.key)}" style="flex:1;font-size:12px"><button class="btn btn-pri" onclick="U.copyKey()">Copy key</button></div>`:''}`,'<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>');}catch(e){toast(e.message,1);}};
+U.copyKey=async function(){const i=$('#dp-key');i.select();try{await navigator.clipboard.writeText(i.value);}catch(e){document.execCommand('copy');}toast('Key copied');};
 U.edit=function(i){
   const r=i==null?null:U.rows[i];const f=r?{...r,menu_access:Array.isArray(r.menu_access)?r.menu_access:UMENUS.map(x=>x[0])}:{username:'',name:'',email:'',role:'Staff',is_active:true,menu_access:[]};
   const roles=['Staff','Finance','Director','Admin'].filter(x=>x!=='Admin'||USER.role==='Admin'||f.role==='Admin');
