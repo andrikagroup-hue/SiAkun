@@ -2271,6 +2271,23 @@ $FN['siakun_reg_reserve'] = function (array $a) {
     return reg_row_out(one('SELECT * FROM siakun_doc_register WHERE id=?', [$id]));
   });
 };
+// Dokumen lama yang terbit di luar SiAkun: nomor aslinya dicatat, counter tidak berubah. Nomor dobel hanya masuk setelah dikonfirmasi dan ditandai.
+$FN['siakun_reg_add'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null, ['Admin']); ensure_reg_schema(); $p = $a['p_row'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  return tx(function () use ($p, $u) {
+    $k = one('SELECT * FROM siakun_reg_kinds WHERE code=? AND native=0', [s($p['kind'] ?? '')]); if (!$k) throw new ApiError('Choose a document type'); $no = strtoupper(trim(s($p['doc_no'] ?? ''))); $subj = trim(s($p['subject'] ?? '')); if ($subj === '') throw new ApiError('Subject is required');
+    $rx = '~^' . strtr(preg_quote($k['pattern'], '~'), ['\\{N3\\}' => '(?<n>\\d{3,})', '\\{N\\}' => '(?<n>\\d+)', '\\{S\\}' => '(?<s>[A-Z0-9]+)', '\\{R\\}' => '(?<r>[IVX]+)', '\\{YM\\}' => '(?<y>\\d{4})(?<m>\\d{2})', '\\{YYMM\\}' => '(?<yy>\\d{2})(?<m>\\d{2})', '\\{Y\\}' => '(?<y>\\d{4})', '\\{MPO\\}' => '(?<o>\\d{2})']) . '$~';
+    if (!preg_match($rx, $no, $m)) throw new ApiError('The number does not follow the pattern ' . $k['pattern']); $n = (int)$m['n']; $d = datev(s($p['doc_date'] ?? '')); $y = (int)($m['y'] ?? 0) ?: (isset($m['yy']) ? 2000 + (int)$m['yy'] : (int)substr((string)$d, 0, 4)); if ($y < 2000) throw new ApiError('Date is required'); if ($d && (int)substr($d, 0, 4) !== $y) throw new ApiError('The date and the year in the number are different');
+    $mo = isset($m['m']) ? (int)$m['m'] : 0; if (isset($m['r'])) for ($i = 1; $i <= 12; $i++) if (roman_m($i) === $m['r']) $mo = $i; if (!$mo && $d) $mo = (int)substr($d, 5, 2);
+    $code = $m['s'] ?? ''; if ((int)$k['uses_code'] && !one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Letter code ' . $code . ' is not in the list'); $st = s($p['status'] ?? ''); if (!in_array($st, REG_STATUS, true)) throw new ApiError('Invalid status');
+    val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', ['R_' . $k['code'], $y]); if ($n < 1 || $n >= ($nx = reg_next($k, $y))) throw new ApiError('Only numbers that were already issued can be added (below ' . ($nx ?? 1) . ')');
+    $same = q('SELECT id,doc_no FROM siakun_doc_register WHERE kind=? AND year=? AND seq=? FOR UPDATE', [$k['code'], $y, $n])->fetchAll(); foreach ($same as $x) if (strcasecmp($x['doc_no'], $no) === 0) throw new ApiError($no . ' is already in the list'); if ($same && empty($p['dup_ok'])) return ['dup' => array_column($same, 'doc_no')];
+    if ($same) q('UPDATE siakun_doc_register SET dup_legacy=1, uniq_key=NULL WHERE kind=? AND year=? AND seq=?', [$k['code'], $y, $n]); $party = trim(s($p['party'] ?? '')); $id = uuid4();
+    q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,dup_legacy,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,\'\',?,\'\',?,\'manual\',?,?,?,?,?,?)',
+      [$id, $k['code'], $y, $n, $mo ?: null, $d, $code, isset($m['o']) ? (int)$m['o'] : null, $no, reg_file($no, $party, ''), $subj, $party, $st, trim(s($p['note'] ?? '')), $same ? 1 : 0, $same ? null : reg_key($k['code'], $y, $n), $u['username'], now6(), $u['username'], now6()]);
+    audit($u, 'register', 'Existing document added', $no . ($same ? ' (duplicate number)' : '')); return reg_row_out(one('SELECT * FROM siakun_doc_register WHERE id=?', [$id]));
+  });
+};
 // Edit / Batal (Admin/Director). Nomor tidak bisa diubah; nomor Batal tetap tercatat.
 $FN['siakun_reg_update'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
@@ -2283,7 +2300,7 @@ $FN['siakun_reg_update'] = function (array $a) {
     } else {
       $st = s($p['status'] ?? $r['status']); if ($st !== '' && !in_array($st, REG_STATUS, true)) throw new ApiError('Invalid status');
       $party = trim(s($p['party'] ?? $r['party'])); $pic = trim(s($p['pic'] ?? $r['pic']));
-      $file = $r['source'] === 'reserve' ? reg_file($r['doc_no'], $party, $pic) : $r['file_name'];
+      $file = in_array($r['source'], ['reserve', 'manual'], true) ? reg_file($r['doc_no'], $party, $pic) : $r['file_name'];
       q('UPDATE siakun_doc_register SET subject=?, party=?, pic=?, status=?, drive_link=?, note=?, file_name=?, updated_by=?, updated_at=? WHERE id=?',
         [trim(s($p['subject'] ?? $r['subject'])), $party, $pic, $st, $link, $note, $file, $u['username'], now6(), $r['id']]);
     }
