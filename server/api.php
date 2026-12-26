@@ -2378,9 +2378,9 @@ const LT_27 = [ // daftar kode mulai 1 Januari 2027: kode => [English, Indonesia
 const LT_CODES = ['SK' => ['Power of Attorney', 'General'], 'ADM' => ['Administrative Letter', 'General'], 'DIR' => ['Letter from the Director', 'General'], 'BD' => ['Business Development Letter', 'General'], 'SPNG' => ['Cover Letter (Proposal)', 'General'], 'KLP' => ['Scope of Work Clarification', 'General'], 'REF' => ['Bank Reference Request', 'Bank'],
   'SPPKP' => ['Statement for VAT Registration (PKP)', 'Tax'], 'SPP' => ['Statement of No Income Yet', 'Tax'], 'LKN' => ['Nil Financial Report', 'Tax'], 'SPUP' => ['Statement of No Tax Debt', 'Tax'], 'EM' => ['EM Partner Agreement', LT_HR], 'SKB' => ['Mutual Agreement', LT_HR], 'PKS' => ['Subcontract Agreement', LT_HR]];
 function ensure_letter_schema(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v4') !== null) return; ensure_reg_schema();
+  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v5') !== null) return; ensure_reg_schema();
   val("SELECT GET_LOCK('siakun_letters',60)"); // dua permintaan bersamaan: cukup satu yang menjalankan
-  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); letter_schema_v4(); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
+  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); if (setting_get('letters_v4') === null) letter_schema_v4(); letter_schema_v5(); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
 }
 function letter_schema_v2(): void {
   // kode surat: nama Inggris, grup, aktif/nonaktif
@@ -2424,6 +2424,13 @@ function letter_schema_v4(): void {
       if (!lt_code_used('SP1')) { q("DELETE FROM siakun_reg_codes WHERE code='SP1'"); audit($u, 'register', 'Letter code deleted', 'SP1 · only used by the test letter ' . $no); }
     }
     setting_put('letters_v4', now6());
+  });
+}
+// Keputusan Ratu 26 Des 2026: surat klarifikasi cukup satu, KLR yang umum, berlaku mulai sekarang. KLP dinonaktifkan (tidak dihapus).
+function letter_schema_v5(): void {
+  tx(function () {
+    if (setting_get('letters_v5') !== null) return; q("UPDATE siakun_reg_codes SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET active=0 WHERE code='KLR' AND name='Scope of Work Clarification'"); q("UPDATE siakun_reg_codes SET active=0 WHERE code='KLP'");
+    audit(['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin'], 'register', 'Letter code changed', 'KLR active now, KLP inactive'); setting_put('letters_v5', now6());
   });
 }
 // Template sederhana untuk kode baru 2027 (teks umum; sesudah masuk database diubah lewat Templates)
