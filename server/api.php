@@ -2361,7 +2361,7 @@ $FN['siakun_reg_import'] = function (array $a) {
 
 // =====================================================================
 //  DOCUMENTS (kode lama: letters) — dokumen bernomor AMS selain Quotation/PR/PO/DO/CI/PRF/BPV (aturan Ratu 26 Des 2026)
-//  Save Draft = nomor dari counter Document Register (sama dengan Reserve Number), cetakan bertanda DRAFT. Finalize = tanda DRAFT hilang, dokumen terkunci.
+//  Draft tanpa nomor, cetakan bertanda DRAFT. Finalize = nomor dari counter Document Register (sama dengan Reserve Number), tanda DRAFT hilang, dokumen terkunci.
 //  Sesudah Finalize hanya lewat Rev (versi asli tetap ada). Batal = CANCELLED, tidak pernah dihapus.
 //  Template disimpan di database (tidak di repo); hanya Admin/Director yang mengubah.
 // =====================================================================
@@ -2613,11 +2613,11 @@ $FN['siakun_letter_save'] = function (array $a) {
     $subj = lt_str($p['subject'] ?? '', 500, 'Subject'); $party = $x['to']['company'] !== '' && !$x['person'] ? $x['to']['company'] : ($x['to']['name'] !== '' ? $x['to']['name'] : $x['to']['company']);
     if ($old) q('UPDATE siakun_letters SET doc_date=?,subject=?,party=?,data=?,updated_by=?,updated_at=? WHERE id=?', [$d, $subj, $party, jenc($x), $u['username'], now6(), $id]);
     else { $id = uuid4(); q("INSERT INTO siakun_letters(id,root_id,rev,kind,code,lang,status,doc_date,subject,party,data,created_by,created_at,updated_by,updated_at) VALUES(?,?,0,?,?,?,'Draft',?,?,?,?,?,?,?,?)", [$id, $id, $k['code'], $code, $lang, $d, $subj, $party, jenc($x), $u['username'], now6(), $u['username'], now6()]); audit($u, 'letter', 'Letter draft created', lt_key($k['code'], $code) . ' · ' . $subj); }
-    lt_number($id, $u);
+    if ($old && $old['number'] !== '') lt_number($id, $u); // draft baru tanpa nomor; draft lama yang sudah bernomor tetap mengikuti tanggalnya
     return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$id]));
   });
 };
-// Nomor diambil saat Save Draft pertama dan tidak berubah; bulan di nomor mengikuti tanggal surat selama masih Draft. BAST 2026 menunggu bulan PO.
+// Nomor baru diambil saat Finalize (keputusan Ratu 26 Des 2026 malam). Draft yang terlanjur bernomor memakai nomornya, bulannya mengikuti tanggal surat.
 function lt_number(string $id, array $u): void {
   $r = one('SELECT * FROM siakun_letters WHERE id=? FOR UPDATE', [$id]); if ((int)$r['rev'] > 0 || $r['status'] !== 'Draft') return; $dt = $r['doc_date']; $y = (int)substr($dt, 0, 4); $mpo = jdec($r['data'])['mpo'] ?? null;
   $k = reg_kind_y(one('SELECT * FROM siakun_reg_kinds WHERE code=?', [$r['kind']]), $y); $new = $r['number'] === ''; if ($new && (int)$k['needs_mpo'] && !$mpo) return;
