@@ -243,7 +243,6 @@ const ACC_AP = '2-11100';   // Accounts Payable – Trade (Hutang Usaha)
 const ACC_ADV = '1-14100';  // Advances to Suppliers (Uang Muka Pembelian)
 const CB_TYPES = ['PRF', 'BPV', 'PCV', 'BKV'];
 const FX_CURS = ['EUR', 'USD', 'SGD'];
-const PRF_DOCS = ['invoice' => 'Invoice', 'tax2' => 'Tax Invoice (2 copies)', 'do' => 'Delivery Order', 'btb' => 'BTB (Goods Receipt)', 'bast' => 'BAST', 'po_copy' => 'PO copy'];
 function ensure_cb_schema(): void {
   static $done = false; if ($done) return; $done = true;
   if (one("SHOW TABLES LIKE 'siakun_files'") && !one("SHOW COLUMNS FROM siakun_files LIKE 'kind'")) q("ALTER TABLE siakun_files ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT ''"); // nonpkp = bukti non-PKP (doc_id = PRF atau kontak)
@@ -450,97 +449,99 @@ $FN['siakun_po_top'] = function (array $a) { require_session($a['p_session_token
 function money(float $v): float { return round($v, 2); }
 function acct(string $code): array { $a = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]); if (!$a) throw new ApiError('Account ' . $code . ' not found in the Chart of Accounts'); return $a; }
 
-// ---------- Dokumen pendukung PRF (aturan Ratu 26 Des 2026) ----------
-// Barang: faktur pajak + DO + BTB wajib; DO/BTB boleh "Not applicable" hanya untuk tagihan DP atau CBD. Jasa: BAST wajib menggantikan DO + BTB,
-// kecuali DP sebelum pekerjaan dimulai. Non-PKP: faktur pajak "Not required" hanya kalau bukti non-PKP terlampir (di PRF atau Contacts).
-// Tanda "Not required"/"Not applicable" hanya oleh Finance, wajib alasan, tercatat di Revision History.
-const PRF_BILL = ['dp' => 'Down payment (advance)', 'cbd' => 'CBD (paid before delivery)', 'term' => 'Progress / term payment', 'final' => 'Final / full payment'];
-const PRF_MARK = ['tax2' => 'Tax Invoice', 'do' => 'Delivery Order', 'btb' => 'Goods Receipt', 'bast' => 'BAST'];
+// ---------- Dokumen wajib PRF: ditentukan SiAkun (aturan Ratu 26 Des 2026) ----------
+// prf_plan() membaca PO + Contacts + tagihan sebelumnya, lalu menentukan: PKP/non-PKP, barang/jasa, DP/termin/pelunasan, dan dokumen yang wajib.
+// User hanya mengisi nomor + tanggal dokumen wajib. Finance bisa mengoreksi jenisnya (data.ov); koreksi tercatat di Revision History.
+const PRF_FLD = ['invoice' => ['Invoice', 'invoice_no', 'invoice_date'], 'tax2' => ['Tax Invoice', 'tax_invoice_no', 'tax_invoice_date'], 'do' => ['Delivery Order', 'do_no', 'do_date'], 'bast' => ['BAST', 'bast_no', 'bast_date'], 'btb' => ['Goods Receipt', 'btb_no', 'btb_date']];
+const PRF_STAGE = ['dp' => 'Advance payment', 'term' => 'Progress payment', 'final' => 'Final payment', 'before' => 'Paid before delivery'];
 function prf_contact(array $d): ?array { $c = s($d['contact_id'] ?? '') !== '' ? one('SELECT * FROM siakun_contacts WHERE id=?', [$d['contact_id']]) : null; return $c ?: one('SELECT * FROM siakun_contacts WHERE LOWER(TRIM(name))=LOWER(?) LIMIT 1', [trim(s($d['supplier'] ?? ''))]); }
 function contact_proofs(string $cid): array { return q("SELECT id,name,created_by,created_at FROM siakun_files WHERE doc_id=? AND kind='nonpkp' ORDER BY created_at", [$cid])->fetchAll(); }
-function prf_can(array $d, ?array $c): array { $svc = ($d['kind'] ?? '') === 'service'; $b = $d['bill'] ?? ''; $g = $svc || in_array($b, ['dp', 'cbd'], true); return ['tax2' => ($c['tax_status'] ?? '') === 'Non-PKP', 'do' => $g, 'btb' => $g, 'bast' => $svc && $b === 'dp']; }
-// Keadaan tiap dokumen (docst) + daftar yang kurang (missing)
-function prf_eval(array &$d, ?array $c): bool {
-  $can = prf_can($d, $c); $st = []; $miss = []; $svc = ($d['kind'] ?? '') === 'service';
-  foreach (PRF_DOCS as $k => $label) {
-    if (!empty($d['checklist'][$k])) { $st[$k] = 'received'; continue; }
-    if (isset($d['na'][$k]) && !empty($can[$k])) {
-      if ($k !== 'tax2') { $st[$k] = 'na'; continue; }
-      if (!empty($d['proof_files']) || ($c && contact_proofs($c['id']))) { $st[$k] = 'nr'; continue; }
-      $st[$k] = 'proof'; $miss[] = 'Non-PKP proof missing'; continue;
-    }
-    if ($k === 'bast' && !$svc) { $st[$k] = 'none'; continue; }
-    $st[$k] = 'missing'; $miss[] = PRF_MARK[$k] ?? $label;
-  }
-  $d['docst'] = $st; $d['missing'] = $miss; return !$miss;
+// Jasa: kontak Subcon, atau lebih dari separuh nilai item PO berupa instalasi / logistik / jasa
+function po_is_service(array $po, ?array $c): bool {
+  if ($c && in_array('Subcon', jdec($c['types']) ?: [], true)) return true;
+  $svc = 0.0; $all = 0.0; $n = 0; $m = 0;
+  foreach (dget($po)['items'] ?? [] as $it) { if (!is_array($it)) continue; $v = isset($it['total']) && is_numeric($it['total']) ? (float)$it['total'] : (float)numv(jtext($it['qty'] ?? 0) ?? 0) * (float)numv(jtext($it['price'] ?? 0) ?? 0); $all += $v; $n++;
+    if (preg_match('/\b(jasa|instalasi|pemasangan|installation|services?|logisti[ck]s?|ekspedisi|expedition|freight|trucking|pengiriman|subkon|subcon\w*|upah|man\s?power|labou?r|sewa|rental)\b/iu', s(jtext($it['desc'] ?? '') ?? ''))) { $svc += $v; $m++; } }
+  return $all > 0 ? $svc > $all / 2 : $n > 0 && $m > $n / 2;
 }
-function prf_mark_log(array &$d, array $u, string $k, string $from, string $to, string $why): void { $d['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => PRF_MARK[$k] ?? $k, 'mark' => [$from, $to], 'reason' => $why]; }
-// Baca isian dokumen dari form ke $d. $od = data lama. Tidak menyentuh nominal, status, jurnal.
-function prf_docs_in(array &$d, array $p, array $u, array $od, array $po, ?string $selfId): void {
-  $fin = is_finance($u); $tx = fn($x) => preg_replace('/\s+/u', ' ', trim(s($x ?? '')));
-  foreach (['do_no', 'btb_no', 'bast_no'] as $k) { $d[$k] = $tx($p[$k] ?? ($od[$k] ?? '')); if (ulen($d[$k]) > 100) throw new ApiError('Document number is too long'); }
-  foreach (['tax_invoice_date', 'do_date', 'btb_date', 'bast_date'] as $k) { $d[$k] = array_key_exists($k, $p) ? datev(s($p[$k])) : ($od[$k] ?? null); if ($d[$k] && $d[$k] > wib_today()) throw new ApiError('Document dates cannot be in the future'); }
-  $same = q("SELECT id,data,created_at FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND JSON_EXTRACT(data,'$.po_year')=? AND JSON_EXTRACT(data,'$.po_base')=? ORDER BY created_at DESC", [$selfId ?? '', (int)$po['year'], (int)$po['base_no']])->fetchAll();
-  $def = s($od['kind'] ?? ''); if ($def === '') foreach ($same as $x) if (($k = s(jdec($x['data'])['kind'] ?? '')) !== '') { $def = $k; break; }
-  if ($def === '') $def = 'goods';
-  $kind = s($p['kind'] ?? '') ?: $def; if (!in_array($kind, ['goods', 'service'], true)) throw new ApiError('Choose Goods or Service');
-  if ($kind !== $def && !$fin) throw new ApiError('Only a user with the Finance role can change Goods / Service', 403);
-  $bill = s($p['bill'] ?? '') ?: s($od['bill'] ?? ''); if (!isset(PRF_BILL[$bill])) throw new ApiError('Choose the billing type');
-  if ($bill === 'cbd' && ($kind === 'service' || po_top($po)['src'] !== 'cash')) throw new ApiError($kind === 'service' ? 'CBD is only for goods' : 'CBD cannot be chosen: the Term of Payment on ' . $po['number'] . ' is not payment before delivery');
-  $mine = $selfId ? s(val('SELECT created_at FROM siakun_docs WHERE id=?', [$selfId]) ?? '') : ''; $before = array_filter($same, fn($x) => $mine === '' || (string)$x['created_at'] < $mine); // hanya tagihan yang lebih dulu
-  if ($kind === 'service' && $bill === 'dp' && $before) throw new ApiError('This PO already has an earlier bill, so this is not the advance payment. Choose Progress or Final; BAST is required');
-  $d['kind'] = $kind; $d['bill'] = $bill; $d['date_log'] = $d['date_log'] ?? ($od['date_log'] ?? []); $d['proof_files'] = $od['proof_files'] ?? [];
-  $c = prf_contact($d); $can = prf_can($d, $c); $was = $od['na'] ?? []; $in = is_array($p['na'] ?? null) ? $p['na'] : []; $na = [];
-  $txt = ['tax2' => 'Not required (non-PKP)', 'do' => $kind === 'service' ? 'Not applicable - service' : 'Not applicable', 'bast' => 'Not applicable - advance payment']; $txt['btb'] = $txt['do'];
-  foreach (PRF_MARK as $k => $label) {
-    $old = $was[$k] ?? null; $auto = $kind === 'service' && in_array($k, ['do', 'btb'], true);
-    if (!$fin) { // bukan Finance: tanda lama dipertahankan, tidak bisa membuat tanda baru
-      if (!empty($in[$k]) && $tx($in[$k]) !== s($old['reason'] ?? '')) throw new ApiError('Only Finance can mark a document as Not required or Not applicable', 403);
-      if ($old && $can[$k]) { $na[$k] = $old; $d['checklist'][$k] = false; }
-      elseif ($auto && empty($d['checklist'][$k])) $na[$k] = ['text' => $txt[$k], 'reason' => 'Service: BAST replaces this document', 'by' => 'system', 'name' => 'Automatic', 'at' => now6()];
-    } elseif (empty($d['checklist'][$k])) {
-      $why = $tx($in[$k] ?? ''); $want = array_key_exists($k, $in) && $in[$k] !== null && $in[$k] !== false;
-      if ($auto && !$want) { $want = true; $why = 'Service: BAST replaces this document'; }
-      if ($want) {
-        if (!$can[$k]) throw new ApiError($k === 'tax2' ? 'Tax Invoice can only be "Not required" for a supplier with tax status Non-PKP in Contacts' : ($k === 'bast' ? 'BAST can only be "Not applicable" for a service advance payment' : $label . ' can only be "Not applicable" for a down payment or CBD bill'));
-        if (ulen($why) < 3) throw new ApiError($label . ': the reason is required'); if (ulen($why) > 300) throw new ApiError($label . ': the reason is too long');
-        $na[$k] = $old && $old['reason'] === $why && $old['text'] === $txt[$k] ? $old : ['text' => $txt[$k], 'reason' => $why, 'by' => $u['username'], 'name' => $u['name'], 'at' => now6()];
-      }
-    }
-    $new = $na[$k] ?? null;
-    if (($old['text'] ?? '') !== ($new['text'] ?? '') || ($old['reason'] ?? '') !== ($new['reason'] ?? '')) prf_mark_log($d, $u, $k, $old['text'] ?? '-', $new['text'] ?? (!empty($d['checklist'][$k]) ? 'Received' : '-'), $new['reason'] ?? (!empty($d['checklist'][$k]) ? 'Document received' : 'Mark removed'));
-  }
-  $d['na'] = $na;
-  if (($od['kind'] ?? '') !== '' && $od['kind'] !== $kind) prf_mark_log($d, $u, 'Purchase type', ucfirst($od['kind']), ucfirst($kind), 'Changed by Finance');
+// $selfId = PRF yang sedang diedit; hanya tagihan yang dibuat lebih dulu yang dihitung
+function prf_plan(array $po, ?array $c, ?float $amount, array $ov, ?string $selfId): array {
+  $mine = $selfId ? s(val('SELECT created_at FROM siakun_docs WHERE id=?', [$selfId]) ?? '') : ''; $T = (float)$po['total']; $top = po_top($po); $billed = 0.0; $n = 1;
+  foreach (q("SELECT id,number,total,created_at FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND JSON_EXTRACT(data,'$.po_year')=? AND JSON_EXTRACT(data,'$.po_base')=?", [$selfId ?? '', (int)$po['year'], (int)$po['base_no']])->fetchAll() as $x) if ($mine === '' || (string)$x['created_at'] < $mine) { $billed += (float)$x['total']; $n++; }
+  $t = $top['text']; $terms = [];
+  if (preg_match_all('/\bIDR\s*([\d.,]*\d)/i', $t, $m) && count($m[1]) > 1) { $terms = array_map(fn($x) => (float)preg_replace('/[.,]/', '', $x), $m[1]); if (abs(array_sum($terms) - $T) > 2) $terms = []; }
+  if (!$terms && preg_match_all('/(\d{1,3}(?:[.,]\d+)?)\s*%/', $t, $m) && count($m[1]) > 1) { $pc = array_map(fn($x) => (float)str_replace(',', '.', $x), $m[1]); if (abs(array_sum($pc) - 100) < 0.01) $terms = array_map(fn($x) => round($T * $x / 100, cur_norm($po['currency']) === 'IDR' ? 0 : 2), $pc); }
+  $left = max(0.0, round($T - $billed, 2)); $sug = $n < count($terms) && abs(array_sum(array_slice($terms, 0, $n - 1)) - $billed) < 2 ? $terms[$n - 1] : $left; if ($sug > $left) $sug = $left;
+  $A = $amount !== null && $amount > 0 ? $amount : $sug; $dp = (bool)preg_match('/\bdp\b|down\s*payment|uang\s*muka|\badvance\b/i', $t);
+  $kind0 = po_is_service($po, $c) ? 'service' : 'goods'; $part = $billed + $A < $T - 1;
+  $st0 = $part ? ($n === 1 && $dp ? 'dp' : 'term') : 'final'; if ($kind0 === 'goods' && $st0 !== 'dp' && $top['src'] === 'cash') $st0 = 'before'; // ToP: lunas sebelum barang dikirim
+  $kind = in_array($ov['kind'] ?? '', ['goods', 'service'], true) ? $ov['kind'] : $kind0; $st = isset(PRF_STAGE[$ov['stage'] ?? '']) ? $ov['stage'] : $st0; if ($kind === 'service' && $st === 'before') $st = $part ? 'term' : 'final';
+  $tax = $c['tax_status'] ?? ''; $np = $tax === 'Non-PKP'; $adv = $st === 'dp' ? 'advance payment' : ($st === 'before' ? 'before delivery' : '');
+  $why = []; if ($np) $why['tax2'] = 'non-PKP';
+  if ($kind === 'service') { $why['do'] = $why['btb'] = 'service'; if ($adv) $why['bast'] = $adv; } else { $why['bast'] = 'goods'; if ($adv) $why['do'] = $why['btb'] = $adv; }
+  $multi = $n > 1 || $part; $lab = (!$multi && $st === 'final' ? 'Full payment' : PRF_STAGE[$st]) . ($multi ? ' (Term ' . (roman($n) ?? $n) . ')' : '');
+  return ['tax' => $tax, 'kind' => $kind, 'stage' => $st, 'auto' => ['kind' => $kind0, 'stage' => $st0], 'term' => $n, 'text' => ($tax !== '' ? $tax : 'Tax status not set') . ' · ' . ($kind === 'service' ? 'Service' : 'Goods') . ' · ' . $lab,
+    'req' => array_values(array_filter(array_keys(PRF_FLD), fn($k) => !isset($why[$k]))), 'why' => $why, 'proof' => $np, 'amount' => $sug, 'left' => $left, 'billed' => round($billed, 2), 'total' => $T, 'top' => $top, 'contact' => $c ? ['id' => $c['id'], 'name' => $c['name']] : null, 'proofs' => $np ? array_map(fn($x) => ['id' => $x['id'], 'name' => $x['name']], contact_proofs($c['id'])) : []];
 }
+// Keadaan tiap dokumen (docst: received / missing / nr) + yang kurang. true = lengkap
+function prf_eval(array &$d, array $pl): bool {
+  $st = []; $miss = []; foreach (PRF_FLD as $k => [$l, $no, $dt]) { if (isset($pl['why'][$k])) { $st[$k] = 'nr'; continue; } $a = s($d[$no] ?? '') !== ''; $b = !empty($d[$dt]); $st[$k] = $a && $b ? 'received' : 'missing'; if (!$a || !$b) $miss[] = $l . ($a ? ' date' : ($b ? ' number' : '')); }
+  if ($pl['proof'] && !$pl['proofs']) $miss[] = 'Non-PKP proof'; if ($pl['tax'] === '') $miss[] = 'tax status of the supplier in Contacts';
+  $d['docst'] = $st; $d['why'] = $pl['why']; $d['missing'] = $miss; $d['kind'] = $pl['kind']; $d['stage_auto'] = $pl['stage']; $d['plan_text'] = $pl['text']; unset($d['na'], $d['checklist'], $d['bill'], $d['proof_files']); return !$miss;
+}
+function prf_mark_log(array &$d, array $u, string $what, string $from, string $to, string $why = ''): void { if ($from !== $to) $d['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => $what, 'mark' => [$from !== '' ? $from : '-', $to !== '' ? $to : '-'], 'reason' => $why]; }
+// Nomor + tanggal dokumen dan koreksi jenis dari form ke $d; perubahan dicatat otomatis (lama → baru)
+function prf_docs_in(array &$d, array $p, array $u, array $od, bool $log): void {
+  $show = fn($x, $no, $dt) => trim(s($x[$no] ?? '') . (!empty($x[$dt]) ? ' · ' . (new DateTimeImmutable($x[$dt]))->format('j M Y') : ''), ' ·');
+  foreach (PRF_FLD as $k => [$l, $no, $dt]) {
+    $d[$no] = array_key_exists($no, $p) ? preg_replace('/\s+/u', ' ', trim(s($p[$no]))) : s($od[$no] ?? ''); if (ulen($d[$no]) > 100) throw new ApiError($l . ': the number is too long');
+    $d[$dt] = array_key_exists($dt, $p) ? datev(s($p[$dt])) : ($od[$dt] ?? null); if ($d[$dt] && $d[$dt] > wib_today()) throw new ApiError($l . ': the date cannot be in the future');
+    if ($log) prf_mark_log($d, $u, $l, $show($od, $no, $dt), $show($d, $no, $dt));
+  }
+  $ov = is_array($p['ov'] ?? null) ? $p['ov'] : ($od['ov'] ?? []); $d['ov'] = array_filter(['kind' => in_array($ov['kind'] ?? '', ['goods', 'service'], true) ? $ov['kind'] : '', 'stage' => isset(PRF_STAGE[$ov['stage'] ?? '']) ? $ov['stage'] : '']);
+}
+function prf_ov_log(array &$d, array $u, array $od, array $pl): void { // koreksi jenis terhadap hasil otomatis / nilai sebelumnya
+  $was = ['kind' => s($od['ov']['kind'] ?? '') ?: $pl['auto']['kind'], 'stage' => s($od['ov']['stage'] ?? '') ?: $pl['auto']['stage']];
+  if (($od['ov'] ?? []) == $d['ov']) return;
+  prf_mark_log($d, $u, 'Purchase type', ucfirst($was['kind']), ucfirst($pl['kind']), 'Corrected by Finance'); prf_mark_log($d, $u, 'Billing type', PRF_STAGE[$was['stage']] ?? '', PRF_STAGE[$pl['stage']], 'Corrected by Finance');
+}
+$FN['siakun_prf_plan'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); need_menu($u, 'kas'); ensure_cb_schema();
+  $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($a['p_po_id'] ?? '')]); if (!$po) throw new ApiError('Choose a Purchase Order'); $amt = (float)numv(s($a['p_amount'] ?? '0'));
+  return prf_plan($po, prf_contact(['contact_id' => s($a['p_contact_id'] ?? '') ?: $po['contact_id'], 'supplier' => $po['party']]), $amt > 0 ? $amt : null, is_array($a['p_ov'] ?? null) ? $a['p_ov'] : [], s($a['p_id'] ?? '') ?: null);
+};
 function proof_bin(array $f): array {
   $name = trim(basename(s($f['name'] ?? 'file'))) ?: 'file'; $mime = s($f['mime'] ?? '');
   if (!preg_match('#^(image/(png|jpeg|webp)|application/pdf)$#', $mime)) throw new ApiError('Only PDF, JPG, PNG or WEBP files');
   $bin = base64_decode(s($f['data'] ?? ''), true); if ($bin === false || $bin === '') throw new ApiError('Empty file'); if (strlen($bin) > 5 * 1024 * 1024) throw new ApiError('File is larger than 5 MB');
   return [$name, $mime, $bin];
 }
-function proof_store(string $ref, array $f, array $u): array { [$name, $mime, $bin] = proof_bin($f); $fid = uuid4(); q("INSERT INTO siakun_files(id,doc_id,name,mime,size,data,created_by,created_at,kind) VALUES(?,?,?,?,?,?,?,?,'nonpkp')", [$fid, $ref, $name, $mime, strlen($bin), $bin, $u['username'], now6()]); return ['id' => $fid, 'name' => $name, 'by' => $u['username'], 'at' => now6()]; }
-// Hitung ulang dokumen satu PRF. PRF tertaut bank (no_journal): status tidak pernah diubah, hanya keterangan dokumennya.
+function proof_store(string $ref, array $f, array $u, string $kind = 'nonpkp'): array { [$name, $mime, $bin] = proof_bin($f); $fid = uuid4(); q('INSERT INTO siakun_files(id,doc_id,name,mime,size,data,created_by,created_at,kind) VALUES(?,?,?,?,?,?,?,?,?)', [$fid, $ref, $name, $mime, strlen($bin), $bin, $u['username'], now6(), $kind]); return ['id' => $fid, 'name' => $name, 'by' => $u['username'], 'at' => now6()]; }
+// Hitung ulang satu PRF yang belum dibayar. PRF tertaut bank (no_journal): status bayar tidak pernah diubah, hanya keterangan dokumennya.
 function prf_reeval(array $r, array $d, array $u): void {
-  $ok = prf_eval($d, prf_contact($d)); $st = $r['status'];
+  $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) return;
+  $ok = prf_eval($d, prf_plan($po, prf_contact($d), (float)$r['total'], $d['ov'] ?? [], $r['id'])); $st = $r['status'];
   if (empty($d['no_journal'])) { $d['complete'] = $ok; $st = $ok ? 'Received' : 'Returned';
-    if ($st !== $r['status']) { $due0 = $d['due_date'] ?? null; if (!$ok) $d['due_date'] = null; elseif (empty($d['due_manual']) || empty($due0)) { $d['due_date'] = due_auto($d['received_date'] ?? null, $d['top_days'] ?? null); $d['due_manual'] = false; } prf_log($d, $u, $d['received_date'] ?? null, $due0, 'Recalculated: ' . ($ok ? 'required documents complete' : implode(', ', $d['missing']))); } }
+    if ($st !== $r['status']) { $due0 = $d['due_date'] ?? null; if (!$ok) $d['due_date'] = null; elseif (empty($d['due_manual']) || empty($due0)) { $d['due_date'] = due_auto($d['received_date'] ?? null, $d['top_days'] ?? null); $d['due_manual'] = false; } prf_log($d, $u, $d['received_date'] ?? null, $due0, $ok ? 'Required documents complete' : 'Missing: ' . implode(', ', $d['missing'])); } }
   if ($d != dget($r) || $st !== $r['status']) q('UPDATE siakun_docs SET status=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$st, jenc($d), $u['username'], now6(), $r['id']]);
 }
-function prf_refresh(array $u, array $c): void { foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PRF' AND status IN ('Received','Returned') AND (contact_id=? OR LOWER(TRIM(party))=LOWER(?)) FOR UPDATE", [$c['id'], trim((string)$c['name'])])->fetchAll() as $r) { $d = dget($r); if (!empty($d['kind'])) prf_reeval($r, $d, $u); } }
-// Bukti non-PKP: dilampirkan ke kontak (p_contact_id) atau PRF yang belum dibayar (p_doc_id)
+function prf_refresh(array $u, array $c): void { foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PRF' AND status IN ('Received','Returned') AND (contact_id=? OR LOWER(TRIM(party))=LOWER(?)) FOR UPDATE", [$c['id'], trim((string)$c['name'])])->fetchAll() as $r) prf_reeval($r, dget($r), $u); }
+// Sekali jalan: PRF yang belum dibayar ikut aturan dokumen wajib yang baru (nominal, status bayar, jurnal tidak berubah)
+function prf_docs_v2(): void {
+  static $done = false; if ($done) return; $done = true; if (setting_get('prf_docs_v2') !== null || db()->inTransaction()) return;
+  tx(function () {
+    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_docs_v2' FOR UPDATE")) return; $n = [];
+    foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PRF' AND status IN ('Received','Returned') FOR UPDATE")->fetchAll() as $r) { $d = dget($r); if (empty($d['tax_invoice_date']) && s($d['tax_invoice_no'] ?? '') !== '' && preg_match('/tax invoice(?: No\. \d+,| dated)? (\d{1,2} [A-Z][a-z]{2} \d{4})/i', s($d['note'] ?? ''), $m)) $d['tax_invoice_date'] = date('Y-m-d', strtotime($m[1])); prf_reeval($r, $d, ['username' => s($r['updated_by']) ?: 'system', 'name' => 'System']); $n[] = $r['number']; }
+    setting_put('prf_docs_v2', jenc(['at' => now6(), 'prf' => $n])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Unpaid PRFs follow the automatic document rules', implode(', ', $n));
+  });
+}
+// Bukti non-PKP: cukup sekali di Contacts, dipakai otomatis oleh semua PRF supplier itu
 $FN['siakun_nonpkp_put'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
   return tx(function () use ($a, $u) {
-    $f = ['name' => $a['p_name'] ?? '', 'mime' => $a['p_mime'] ?? '', 'data' => $a['p_data'] ?? ''];
-    if (s($a['p_contact_id'] ?? '') !== '') {
-      if (!can_menu($u, 'kontak') && !can_menu($u, 'kas')) need_menu($u, 'kontak');
-      $c = one('SELECT * FROM siakun_contacts WHERE id=? FOR UPDATE', [s($a['p_contact_id'])]); if (!$c) throw new ApiError('Contact not found'); if ($c['tax_status'] !== 'Non-PKP') throw new ApiError('Set the tax status to Non-PKP first');
-      $x = proof_store($c['id'], $f, $u); audit($u, 'contact', 'Non-PKP proof attached', $c['name'] . ' · ' . $x['name']); prf_refresh($u, $c); return true;
-    }
-    need_menu($u, 'kas'); $r = doc_get_lock(s($a['p_doc_id'] ?? '')); if ($r['doc_type'] !== 'PRF' || !in_array($r['status'], ['Received', 'Returned'], true)) throw new ApiError('Proof can only be attached to an unpaid PRF');
-    $d = dget($r); $x = proof_store($r['id'], $f, $u); $d['proof_files'][] = $x; $d['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => 'Non-PKP proof', 'mark' => ['-', $x['name']], 'reason' => 'Attached'];
-    audit($u, 'doc', 'Non-PKP proof attached', $r['number'] . ' · ' . $x['name']); prf_reeval($r, $d, $u); return true;
+    if (!can_menu($u, 'kontak') && !can_menu($u, 'kas')) need_menu($u, 'kontak');
+    $c = one('SELECT * FROM siakun_contacts WHERE id=? FOR UPDATE', [s($a['p_contact_id'] ?? '')]); if (!$c) throw new ApiError('Contact not found'); if ($c['tax_status'] !== 'Non-PKP') throw new ApiError('Set the tax status to Non-PKP first');
+    $x = proof_store($c['id'], ['name' => $a['p_name'] ?? '', 'mime' => $a['p_mime'] ?? '', 'data' => $a['p_data'] ?? ''], $u); audit($u, 'contact', 'Non-PKP proof attached', $c['name'] . ' · ' . $x['name']); prf_refresh($u, $c); return true;
   });
 };
 // Bukti yang salah: ditarik oleh Finance dengan alasan (file tetap tersimpan sebagai jejak)
@@ -549,30 +550,36 @@ $FN['siakun_nonpkp_remove'] = function (array $a) {
   return tx(function () use ($a, $u) {
     $f = one("SELECT id,doc_id,name FROM siakun_files WHERE id=? AND kind='nonpkp' FOR UPDATE", [s($a['p_id'] ?? '')]); if (!$f) throw new ApiError('File not found');
     $why = preg_replace('/\s+/u', ' ', trim(s($a['p_reason'] ?? ''))); if (ulen($why) < 3) throw new ApiError('Reason is required');
-    $c = one('SELECT * FROM siakun_contacts WHERE id=?', [$f['doc_id']]); $r = $c ? null : doc_get_lock($f['doc_id']); if ($r && !in_array($r['status'], ['Received', 'Returned'], true)) throw new ApiError($r['number'] . ' is ' . $r['status'] . ' and cannot be changed');
-    q("UPDATE siakun_files SET kind='nonpkp_removed' WHERE id=?", [$f['id']]); audit($u, 'doc', 'Non-PKP proof removed', ($c['name'] ?? $r['number']) . ' · ' . $f['name'] . ' · ' . $why);
-    if ($c) prf_refresh($u, $c); else { $d = dget($r); $d['proof_files'] = array_values(array_filter($d['proof_files'] ?? [], fn($x) => $x['id'] !== $f['id'])); $d['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => 'Non-PKP proof', 'mark' => [$f['name'], 'removed'], 'reason' => $why]; prf_reeval($r, $d, $u); }
-    return true;
+    $c = one('SELECT * FROM siakun_contacts WHERE id=?', [$f['doc_id']]); if (!$c) throw new ApiError('Contact not found');
+    q("UPDATE siakun_files SET kind='nonpkp_removed' WHERE id=?", [$f['id']]); audit($u, 'contact', 'Non-PKP proof removed', $c['name'] . ' · ' . $f['name'] . ' · ' . $why); prf_refresh($u, $c); return true;
   });
 };
-// Nomor/tanggal/tanda dokumen di PRF lama yang tertaut Bank Transactions (Unpaid). Nominal, status bayar, jurnal, Due Date tidak disentuh.
+// Scan dokumen (opsional) di PRF yang belum dibayar; satu panggilan per file
+$FN['siakun_prf_scan'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); need_menu($u, 'kas'); need_finance($u); ensure_cb_schema();
+  return tx(function () use ($a, $u) {
+    $r = doc_get_lock(s($a['p_id'] ?? '')); if ($r['doc_type'] !== 'PRF' || !in_array($r['status'], ['Received', 'Returned'], true)) throw new ApiError('Scans can only be changed while the PRF is Unpaid');
+    $k = s($a['p_doc'] ?? ''); if (!isset(PRF_FLD[$k])) throw new ApiError('Invalid document'); $d = dget($r); $l = 'Scan ' . PRF_FLD[$k][0];
+    if (s($a['p_remove'] ?? '') !== '') { $x = array_values(array_filter($d['scans'][$k] ?? [], fn($f) => $f['id'] === $a['p_remove']))[0] ?? null; if (!$x) throw new ApiError('File not found'); q("UPDATE siakun_files SET kind='scan_removed' WHERE id=? AND doc_id=?", [$x['id'], $r['id']]); $d['scans'][$k] = array_values(array_filter($d['scans'][$k], fn($f) => $f['id'] !== $x['id'])); prf_mark_log($d, $u, $l, $x['name'], 'removed'); }
+    else { $x = proof_store($r['id'], ['name' => $a['p_name'] ?? '', 'mime' => $a['p_mime'] ?? '', 'data' => $a['p_data'] ?? ''], $u, 'scan'); $d['scans'][$k][] = $x; prf_mark_log($d, $u, $l, '', $x['name']); }
+    q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]); audit($u, 'doc', 'PRF scan', $r['number'] . ' · ' . $l . ' · ' . $x['name']); return true;
+  });
+};
+// PRF lama yang tertaut Bank Transactions (Unpaid): nomor, tanggal, koreksi jenis. Nominal, status bayar, jurnal, Due Date tidak disentuh.
 $FN['siakun_prf_docs'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null); need_menu($u, 'kas'); if (!is_finance($u) && !is_admin_role($u)) throw new ApiError('Access denied', 403);
-  $p = $a['p_docs'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
+  $u = require_session($a['p_session_token'] ?? null); need_menu($u, 'kas'); need_finance($u); ensure_cb_schema(); $p = $a['p_docs'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
   return tx(function () use ($a, $p, $u) {
     $r = lk_prf(s($a['p_id'] ?? '')); if ($r['status'] !== 'Received') throw new ApiError('Documents can only be changed while the PRF is Unpaid');
-    $od = dget($r); $d = $od; $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) throw new ApiError('Purchase Order not found');
-    $chk = []; foreach (PRF_DOCS as $k => $_) $chk[$k] = !empty(($p['checklist'] ?? [])[$k]); $d['checklist'] = $chk;
-    if (s($od['tax_invoice_no'] ?? '') === '') $d['tax_invoice_no'] = trim(s($p['tax_invoice_no'] ?? ''));
-    prf_docs_in($d, $p, $u, $od, $po, $r['id']);
-    if (!empty($p['proof'])) { $x = proof_store($r['id'], $p['proof'], $u); $d['proof_files'][] = $x; $d['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => 'Non-PKP proof', 'mark' => ['-', $x['name']], 'reason' => 'Attached']; }
-    prf_reeval($r, $d, $u); audit($u, 'doc', 'PRF supporting documents updated', $r['number']); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
+    $od = dget($r); $d = $od; $d['date_log'] = $od['date_log'] ?? []; prf_docs_in($d, $p, $u, $od, true); if ($d['invoice_no'] === '') throw new ApiError('Supplier invoice number is required');
+    if ($d['invoice_no'] !== s($od['invoice_no'] ?? '') && ($x = one("SELECT number FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND LOWER(party)=LOWER(?) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.invoice_no'))=?", [$r['id'], $r['party'], $d['invoice_no']]))) throw new ApiError('Invoice ' . $d['invoice_no'] . ' is already recorded in ' . $x['number']);
+    $po = one("SELECT * FROM siakun_docs WHERE id=? AND doc_type='PO'", [s($d['po_id'] ?? '')]); if (!$po) throw new ApiError('Purchase Order not found');
+    prf_ov_log($d, $u, $od, prf_plan($po, prf_contact($d), (float)$r['total'], $d['ov'], $r['id'])); prf_reeval($r, $d, $u); audit($u, 'doc', 'PRF supporting documents updated', $r['number']); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
 
 // ---------- PRF ----------
 $FN['siakun_prf_save'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
+  $u = require_session($a['p_session_token'] ?? null); need_finance($u); ensure_cb_schema(); // PRF hanya diisi dan dikoreksi role Finance
   $p = $a['p_prf'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
   return tx(function () use ($p, $u) {
     $id = s($p['id'] ?? '');
@@ -583,41 +590,36 @@ $FN['siakun_prf_save'] = function (array $a) {
     $po = doc_get_lock(s($p['po_id'] ?? ($old ? dget($old)['po_id'] ?? '' : '')));
     if ($po['doc_type'] !== 'PO') throw new ApiError('Choose a Purchase Order');
     if (in_array($po['status'], ['Cancelled', 'Revised'], true)) throw new ApiError($po['number'] . ' is ' . $po['status']);
-    $fin = is_finance($u); $od = $old ? dget($old) : []; $rd = datev(s($p['received_date'] ?? ''));
+    $od = $old ? dget($old) : []; $rd = datev(s($p['received_date'] ?? ''));
     if ($old) { $r0 = $od['received_date'] ?? null; if ($rd && $rd !== $r0) throw new ApiError('Change the date received with "Edit dates" (Finance only, with a reason)'); $rd = $r0; }
-    elseif ($fin && !$rd) throw new ApiError('Date received is required');
-    elseif (!$fin) $rd = null; // tanggal terima berkas hanya diisi Finance
+    elseif (!$rd) throw new ApiError('Date received is required'); elseif ($rd > wib_today()) throw new ApiError('Date received cannot be in the future');
     $sup = trim(s($p['supplier'] ?? '')); if ($sup === '') throw new ApiError('Supplier is required');
     $cid = s($p['contact_id'] ?? ''); $c = $cid !== '' ? one('SELECT * FROM siakun_contacts WHERE id=?', [$cid]) : null;
     $inv = trim(s($p['invoice_no'] ?? '')); if ($inv === '') throw new ApiError('Supplier invoice number is required');
     $amt = money((float)numv(s($p['amount'] ?? '0'))); if ($amt <= 0) throw new ApiError('Invoice amount must be more than 0');
     $dup = one("SELECT number FROM siakun_docs WHERE doc_type='PRF' AND id<>? AND status<>'Returned' AND LOWER(party)=LOWER(?) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.invoice_no'))=?", [$id, $sup, $inv]);
     if ($dup) throw new ApiError('Invoice ' . $inv . ' from this supplier is already recorded in ' . $dup['number']);
-    $chk = []; foreach (array_keys(PRF_DOCS) as $k) $chk[$k] = !empty(($p['checklist'] ?? [])[$k]);
-    $docs = ['checklist' => $chk, 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null), 'supplier' => $sup, 'date_log' => $od['date_log'] ?? []];
-    prf_docs_in($docs, $p, $u, $od, $po, $id !== '' ? $id : null);
-    $proof = !empty($p['proof']) ? $p['proof'] : null; if ($proof) { proof_bin($proof); $docs['proof_files'][] = ['id' => 'pending']; }
-    $complete = prf_eval($docs, prf_contact($docs)); $chk = $docs['checklist'];
+    $docs = ['contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null), 'supplier' => $sup, 'date_log' => $od['date_log'] ?? [], 'scans' => $od['scans'] ?? []];
+    prf_docs_in($docs, $p, $u, $od, (bool)$old); $pl = prf_plan($po, prf_contact($docs), $amt, $docs['ov'], $id !== '' ? $id : null); prf_ov_log($docs, $u, $od, $pl); $complete = prf_eval($docs, $pl);
+    if ($old) { prf_mark_log($docs, $u, 'Amount', number_format((float)$old['total'], 2), number_format($amt, 2)); prf_mark_log($docs, $u, 'Supplier', (string)$old['party'], $sup); }
     $tp = po_top($po); $due = null; $man = false;
     if ($complete) { // otomatis; penggantian manual hanya Finance (setelah tersimpan: lewat siakun_prf_due dengan alasan)
       $auto = due_auto($rd, $tp['days']); $due = $auto; $in = datev(s($p['due_date'] ?? ''));
-      if (!$old && $fin && !empty($p['due_manual']) && $in && $in !== $auto) { $due = $in; $man = true; }
+      if (!$old && !empty($p['due_manual']) && $in && $in !== $auto) { $due = $in; $man = true; }
       elseif ($old && !empty($od['due_manual']) && !empty($od['due_date'])) { $due = $od['due_date']; $man = true; }
     }
     $doc = ['po_id' => $po['id'], 'po_number' => $po['number'], 'po_year' => (int)$po['year'], 'po_base' => (int)$po['base_no'], 'contact_id' => $c ? $c['id'] : ($po['contact_id'] ?? null),
-      'supplier' => $sup, 'received_date' => $rd, 'invoice_no' => $inv, 'invoice_date' => datev(s($p['invoice_date'] ?? '')), 'tax_invoice_no' => trim(s($p['tax_invoice_no'] ?? '')),
-      'checklist' => $chk, 'complete' => $complete, 'top_days' => $tp['days'], 'top_src' => $tp['src'], 'due_date' => $due, 'due_manual' => $man, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $tp['text'], 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
-    if ($proof) array_pop($docs['proof_files']); $doc = $docs + $doc; prf_log($doc, $u, $od['received_date'] ?? null, $od['due_date'] ?? null, $old ? 'Recalculated: documents or PO on the PRF changed' : 'Entered when the PRF was made');
+      'supplier' => $sup, 'received_date' => $rd,
+      'complete' => $complete, 'top_days' => $tp['days'], 'top_src' => $tp['src'], 'due_date' => $due, 'due_manual' => $man, 'note' => trim(s($p['note'] ?? '')), 'po_top' => $tp['text'], 'sign' => sgn_of($p, $old ? dget($old) : [], $old ? (string)$old['created_by'] : $u['username'])];
+    $doc = $docs + $doc; prf_log($doc, $u, $od['received_date'] ?? null, $od['due_date'] ?? null, $old ? ($complete ? 'Required documents complete' : 'Missing: ' . implode(', ', $docs['missing'])) : 'Entered when the PRF was made');
     foreach (['attn', 'attn_from'] as $k) { $doc[$k] = preg_replace('/\s+/u', ' ', trim(s($p[$k] ?? ($old ? dget($old)[$k] ?? '' : '')))); if (ulen($doc[$k]) > 100) throw new ApiError('Attn. is too long'); }
     $cur = cur_norm($po['currency']); $st = $complete ? 'Received' : 'Returned';
-    if ($proof) $doc['date_log'][] = ['at' => now6(), 'by' => $u['username'], 'name' => $u['name'], 'doc' => 'Non-PKP proof', 'mark' => ['-', trim(basename(s($proof['name'] ?? 'file')))], 'reason' => 'Attached'];
-    if (!$old) { $nid = cb_insert($u, 'PRF', $rd ?? wib_today(), $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
+    if (!$old) { $nid = cb_insert($u, 'PRF', $rd, $sup, $doc['contact_id'], $st, $cur, $amt, $doc); }
     else {
       $nid = $old['id'];
       q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, status=?, currency=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$old['doc_date'], $sup, $doc['contact_id'], $st, $cur, $amt, jenc($doc), $u['username'], now6(), $nid]);
       audit($u, 'doc', 'PRF updated', $old['number']);
     }
-    if ($proof) { $doc['proof_files'][] = proof_store($nid, $proof, $u); q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($doc), $nid]); }
     return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
   });
 };
@@ -2486,7 +2488,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1(); prf_due_v2();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1(); prf_due_v2(); prf_docs_v2();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()
