@@ -27,7 +27,7 @@ cat > "$P/config.php" <<CFG
 return [
   'db_host' => 'localhost', 'db_name' => '$DBN', 'db_user' => '$DBU', 'db_pass' => '$DBP',
   'backup_token' => '$BT', 'zip_password' => '$ZP',
-  'supabase_url' => 'https://bmrgfnbzlifhehjmqhlk.supabase.co', 'supabase_key' => 'sb_publishable_CAO0hk86JEqqUEvn-M7Ghw_EnTQHftc', 'export_secret' => '$ES',
+  'supabase_url' => '', 'supabase_key' => '', 'export_secret' => '$ES',
   'app_dir' => '$APP', 'php_bin' => '$PHP', 'deploy_branch' => 'hosting',
 ];
 CFG
@@ -39,7 +39,7 @@ $c=require "'"$P"'/config.php";
 $body="Ini pesan otomatis dari server SiAkun (hosting AMS).\n\n".
 "1) Token backup (dipakai otomatis oleh Apps Script, JANGAN dibagikan):\nSIAKUN_BACKUP_TOKEN=".$c["backup_token"]."\n\n".
 "2) Password ZIP backup (simpan baik-baik, dipakai kalau harus restore):\n".$c["zip_password"]."\n";
-$ok=mail("adminandrikagroup@gmail.com","SiAkun backup token",$body,"From: SiAkun <no-reply@ptams.id>\r\nContent-Type: text/plain; charset=UTF-8");
+$ok=mail("ADMIN_ADDRESS","SiAkun backup token",$body,"From: SiAkun <no-reply@ptams.id>\r\nContent-Type: text/plain; charset=UTF-8");
 echo "mail: ",$ok?"sent":"failed","\n";'
 mkdir -p "$P/backups" "$APP"; chmod 700 "$P/backups"
 touch "$P/setup.done"; echo "== selesai $(date)"

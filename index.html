@@ -882,7 +882,7 @@ U.list=async function(){
 U.access=r=>!['Staff','Finance'].includes(r.role)?'<span class="hint">All menus</span>':(Array.isArray(r.menu_access)?(r.menu_access.length?r.menu_access.map(id=>`<span class="badge">${esc((UMENUS.find(x=>x[0]===id)||[id,id])[1].split(' (')[0])}</span>`).join(' '):'<span class="ne">No menu</span>'):'<span class="hint">All menus</span>');
 U.render=function(){
   const c=$('#content');if(PAGE!=='users'||!c)return;const rows=U.rows||[];
-  c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()"><i data-g3="add"></i> New User</button></div>
+  c.innerHTML=`<div class="toolbar"><div class="hint">Only users created here can log in (username + password, or Google with the email below). There is no self-registration.</div><div style="flex:1"></div><button class="btn btn-pri" onclick="U.edit()"><i data-g3="add"></i> New User</button>${USER?.role==='Admin'?'<button class="btn" onclick="U.deploy()">Update status</button>':''}</div>
   <div class="card kcard"><table class="list ulist"><thead><tr><th>Name</th><th>Username</th><th>Email (Google login)</th><th>Role</th><th>Menu access</th><th>Status</th><th></th></tr></thead><tbody>
   ${rows.map((r,i)=>`<tr${r.is_active?'':' style="opacity:.55"'}><td><div class="c1">${esc(r.name)}</div>${r.job_title?`<div class="hint">${esc(r.job_title)}</div>`:''}</td><td>${esc(r.username)}</td>
     <td>${r.email?esc(r.email):'<span class="ne">—</span>'}${r.google_email&&r.google_email!==r.email?`<div class="hint">Google: ${esc(r.google_email)}</div>`:''}${r.google_linked_at?' <span class="hint" title="Has logged in with Google"><i data-g3="check" data-s="12"></i> Google</span>':''}</td>
@@ -890,6 +890,8 @@ U.render=function(){
     <td class="actc"><div class="kacts"><button class="kib2" title="Edit" onclick="U.edit(${i})">${svgI('edit')}</button></div></td></tr>`).join('')}
   </tbody></table></div>`;
 };
+// Status auto-deploy dari GitHub (hanya Admin); yang tampil hanya kunci publik
+U.deploy=async function(){try{const r=await rpc('siakun_deploy_status',{p_session_token:token()});K.modal('Update status',`<div class="hint" style="margin-bottom:8px">How new versions of SiAkun reach this server.</div><pre style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:18px;user-select:all">${esc(r.text)}</pre>`,'<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>');}catch(e){toast(e.message,1);}};
 U.edit=function(i){
   const r=i==null?null:U.rows[i];const f=r?{...r,menu_access:Array.isArray(r.menu_access)?r.menu_access:UMENUS.map(x=>x[0])}:{username:'',name:'',email:'',role:'Staff',is_active:true,menu_access:[]};
   const roles=['Staff','Finance','Director','Admin'].filter(x=>x!=='Admin'||USER.role==='Admin'||f.role==='Admin');
