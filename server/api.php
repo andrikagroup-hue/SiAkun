@@ -2672,6 +2672,19 @@ $FN['siakun_letter_cancel'] = function (array $a) {
     audit($u, 'letter', 'Letter cancelled', ($r['number'] ?: 'Draft') . ' · ' . $r['subject'] . ($why !== '' ? ' · ' . $why : '')); return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$r['id']]));
   });
 };
+// Hapus Draft (permintaan Ratu 26 Des 2026): hanya kalau nomornya masih yang terakhir, supaya urutan tidak bolong; nomor lalu dipakai lagi. Isi terakhir disimpan di audit log. Final tidak pernah bisa dihapus.
+$FN['siakun_letter_delete'] = function (array $a) {
+  $u = lt_user($a);
+  return tx(function () use ($a, $u) {
+    $r = lt_get($u, s($a['p_id'] ?? '')); lt_own($u, $r); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be deleted'); $g = [];
+    if ((int)$r['rev'] === 0 && $r['number'] !== '') {
+      $y = (int)$r['year']; $n = (int)$r['seq']; $cn = 'R_' . $r['kind']; $c = (int)val('SELECT last_no FROM siakun_doc_counters WHERE doc_type=? AND year=? FOR UPDATE', [$cn, $y]);
+      if ($c !== $n || (int)reg_max($r['kind'], $y) > $n) throw new ApiError('A later number has already been issued, so ' . $r['number'] . ' can only be cancelled. Use Cancel draft.');
+      $g = q("SELECT * FROM siakun_doc_register WHERE ref_table='letter' AND ref_id=?", [$r['id']])->fetchAll(); q("DELETE FROM siakun_doc_register WHERE ref_table='letter' AND ref_id=?", [$r['id']]); q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n - 1, $cn, $y]);
+    }
+    q('DELETE FROM siakun_letters WHERE id=?', [$r['id']]); audit($u, 'letter', 'Draft deleted', ($r['number'] ?: 'Draft') . ' · ' . $r['subject']); audit($u, 'letter', 'Draft archive', jenc(['letter' => $r, 'register' => $g])); return true;
+  });
+};
 // Pasang atau lepas TTD dan cap di dokumen Final. Isi dokumen tidak berubah.
 $FN['siakun_letter_sign'] = function (array $a) {
   $u = lt_user($a, ['Admin', 'Director']);
