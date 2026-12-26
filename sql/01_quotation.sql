@@ -25,8 +25,8 @@ create table if not exists public.siakun_doc_counters(
   primary key(doc_type, year)
 );
 alter table public.siakun_doc_counters enable row level security;
--- Nomor terakhir yang sudah dipakai di luar sistem (Register: Q-194 Damkar Bekasi, Nov 2026)
-insert into public.siakun_doc_counters(doc_type,year,last_no) values('Q',2026,194)
+-- Nomor terakhir yang sudah dipakai di luar sistem (Document Register)
+insert into public.siakun_doc_counters(doc_type,year,last_no) values('Q',2026,0)
   on conflict (doc_type,year) do nothing;
 
 create or replace function public.siakun_roman(p_month int) returns text

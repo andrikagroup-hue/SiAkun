@@ -79,7 +79,7 @@ end;$$;
 revoke all on function public.siakun_account_list(text), public.siakun_account_save(text,text,jsonb), public.siakun_account_delete(text,text) from public;
 grant execute on function public.siakun_account_list(text), public.siakun_account_save(text,text,jsonb), public.siakun_account_delete(text,text) to anon, authenticated;
 
--- Seed CoA AMS (disetujui Ratu 23 Des 2026). Header dulu supaya parent sudah ada.
+-- Seed CoA AMS (disetujui 23 Des 2026). Header dulu supaya parent sudah ada.
 insert into public.siakun_accounts(code,name,class,kind,parent_code,normal_balance,is_cash_bank,sort,created_by,updated_by)
 select code,name,class,kind,parent_code,nb,cash,sort,'system','system' from (values
 ('1-10000','Current Assets',1,'Header',null,'Debit',false,10),

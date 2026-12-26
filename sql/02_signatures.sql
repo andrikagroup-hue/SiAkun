@@ -9,12 +9,7 @@ create table if not exists public.siakun_signers(
 );
 alter table public.siakun_signers enable row level security;
 
-insert into public.siakun_signers(code,name,title,phone) values
- ('RS','Siti Sa''diah Azzahra (Ratu)','Business Development','0812 999 97697'),
- ('FH','Faldi Haris','B2B Marketing','0812 999 97697'),
- ('JD','Juan Daniel','Exclusive Marketing','')
-on conflict (code) do nothing;
-
+-- Data penanda tangan diisi lewat aplikasi, tidak di repo.
 create or replace function public.siakun_signer_list(p_session_token text)
 returns setof public.siakun_signers language plpgsql security definer set search_path to '' as $$
 begin

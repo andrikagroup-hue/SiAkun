@@ -116,7 +116,7 @@ function ensure_user_schema(): void {
   static $done = false; if ($done) return; $done = true;
   if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'menu_access'")) q('ALTER TABLE siakun_app_users ADD COLUMN menu_access TEXT NULL');
   if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'job_title'")) q("ALTER TABLE siakun_app_users ADD COLUMN job_title VARCHAR(150) NOT NULL DEFAULT ''");
-  if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'finance_role'")) { q('ALTER TABLE siakun_app_users ADD COLUMN finance_role TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE siakun_app_users SET finance_role=1 WHERE username='ratu'"); } // sekali, saat kolom dibuat (permintaan Ratu 25 Des 2026)
+  if (!one("SHOW COLUMNS FROM siakun_app_users LIKE 'finance_role'")) { q('ALTER TABLE siakun_app_users ADD COLUMN finance_role TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE siakun_app_users SET finance_role=1 WHERE role='Admin' ORDER BY created_at LIMIT 1"); } // sekali, saat kolom dibuat: Admin pertama
 }
 // Role Finance: role utama user, atau tambahan pada role lain (mis. Admin + Finance). Admin/Director saja TIDAK otomatis Finance.
 function is_finance(array $u): bool { return $u['role'] === 'Finance' || !empty($u['finance_role']); }
@@ -449,7 +449,7 @@ $FN['siakun_po_top'] = function (array $a) { require_session($a['p_session_token
 function money(float $v): float { return round($v, 2); }
 function acct(string $code): array { $a = one('SELECT * FROM siakun_accounts WHERE code=?', [$code]); if (!$a) throw new ApiError('Account ' . $code . ' not found in the Chart of Accounts'); return $a; }
 
-// ---------- Dokumen wajib PRF: ditentukan SiAkun (aturan Ratu 26 Des 2026) ----------
+// ---------- Dokumen wajib PRF: ditentukan SiAkun (aturan AMS 26 Des 2026) ----------
 // prf_plan() membaca PO + Contacts + tagihan sebelumnya, lalu menentukan: PKP/non-PKP, barang/jasa, DP/termin/pelunasan, dan dokumen yang wajib.
 // User hanya mengisi nomor + tanggal dokumen wajib. Finance bisa mengoreksi jenisnya (data.ov); koreksi tercatat di Revision History.
 const PRF_FLD = ['invoice' => ['Invoice', 'invoice_no', 'invoice_date'], 'tax2' => ['Tax Invoice', 'tax_invoice_no', 'tax_invoice_date'], 'ftz' => ['PPFTZ-01', 'ftz_no', 'ftz_date'], 'do' => ['Delivery Order', 'do_no', 'do_date'], 'bast' => ['BAST', 'bast_no', 'bast_date'], 'btb' => ['Goods Receipt', 'btb_no', 'btb_date']];
@@ -591,7 +591,7 @@ function prf_docs_v2(): void {
     setting_put('prf_docs_v2', jenc(['at' => now6(), 'prf' => $n])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Unpaid PRFs follow the automatic document rules', implode(', ', $n));
   });
 }
-// Sekali jalan (keputusan Ratu 26 Des 2026): PRF CBD lama yang sudah Paid diberi tanda "Awaiting delivery documents" supaya DO + Goods Receipt bisa dilengkapi.
+// Sekali jalan (keputusan AMS 26 Des 2026): PRF CBD lama yang sudah Paid diberi tanda "Awaiting delivery documents" supaya DO + Goods Receipt bisa dilengkapi.
 // Hanya data.later/await/docst/why/drop yang ditambah; nominal, status bayar, jurnal, saldo bank tidak disentuh.
 function prf_cbd_old_v1(): void {
   static $done = false; if ($done) return; $done = true; if (setting_get('prf_cbd_old_v1') !== null || db()->inTransaction()) return;
@@ -774,7 +774,7 @@ function bpv_journal(array $d, string $date, string $memo): array {
   $j[] = ['date' => $date, 'account' => $bk['code'], 'account_name' => $bk['name'], 'memo' => $memo, 'debit' => 0, 'credit' => array_sum(array_column($d['lines'], 'amount'))];
   return $j;
 }
-// ---------- Pembayaran bank dobel: New Payment (BPV) vs Bank Transactions (aturan Ratu 26 Des 2026) ----------
+// ---------- Pembayaran bank dobel: New Payment (BPV) vs Bank Transactions (aturan AMS 26 Des 2026) ----------
 // Kemungkinan sama = bank sama, nominal sama, selisih tanggal maks 3 hari, dan (nama penerima mirip ATAU nomor referensi BSI CMS sama).
 // Pilihan user: Link to it (data.dup_link: dokumen ini tanpa jurnal) atau Save anyway + alasan (data.dup_ok). Tercatat di data.date_log.
 function dup_words(string $x): array { return array_values(array_diff(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($x), -1, PREG_SPLIT_NO_EMPTY), ['pt', 'cv', 'ud', 'tbk', 'persero', 'pte', 'ltd', 'bapak', 'bpk', 'pak', 'ibu', 'bu', 'toko'])); }
@@ -953,12 +953,6 @@ const ACC_DUE_EMP = '2-13600';
 const PC_CASH = [ACC_PETTY => 'Petty Cash', ACC_FLAZZ => 'Flazz'];
 function pc_cash(array $d): string { $c = s($d['cash_account'] ?? ''); return isset(PC_CASH[$c]) ? $c : ACC_PETTY; }
 // ---------- Tanda tangan dokumen ----------
-// signatories(): sisa menu lama, hanya dibaca oleh migrasi sign_docs_v1/v2
-function signatories(): array {
-  $x = jdec(setting_get('signatories') ?? 'null'); $x = is_array($x) ? $x : [];
-  $f = fn($k, $n, $t) => ['name' => s($x[$k]['name'] ?? $n), 'title' => s($x[$k]['title'] ?? $t)];
-  return ['reviewed' => $f('reviewed', 'Dedi', ''), 'approved' => $f('approved', 'Andri', 'Director')];
-}
 // Tanda tangan per dokumen (PRF, BPV, Bank Transactions, Petty Cash) disimpan di data.sign. Prepared By = user pembuat (menu Users), dikunci; kolom lain mulai kosong
 const SGN_KEYS = ['prepared', 'checked', 'approved', 'received'];
 function sgn_default(string $username): array { $z = ['name' => '', 'title' => '']; return ['prepared' => sign_user($username), 'checked' => $z, 'approved' => $z, 'received' => $z]; }
@@ -981,72 +975,7 @@ $FN['siakun_doc_sign'] = function (array $a) {
     audit($u, 'doc', 'Signatures updated', $r['number'] . ' · before ' . jenc($old) . ' · after ' . jenc($d['sign'])); return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$r['id']]));
   });
 };
-// Sekali jalan: dokumen yang sudah ada dikunci ke nama yang tercetak sekarang (tanpa jabatan, seperti cetakannya)
-function sign_docs_v1(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('sign_docs_v1') !== null || db()->inTransaction()) return;
-  tx(function () {
-    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_docs_v1' FOR UPDATE")) return;
-    $chk = signatories()['reviewed']['name']; $n = 0; $f = fn($x) => ['name' => s($x), 'title' => ''];
-    foreach (q("SELECT id,doc_type,data FROM siakun_docs WHERE doc_type IN ('PRF','BPV','BKV') FOR UPDATE")->fetchAll() as $r) {
-      $d = dget($r); $g = $d['sign'] ?? []; $bk = $r['doc_type'] === 'BKV';
-      $d['sign'] = ['prepared' => $f($bk ? ($g['prepared']['name'] ?? '') : ($d['prepared_by'] ?? 'Ratu')), 'checked' => $f($chk), 'approved' => $f($bk ? ($g['approved']['name'] ?? '') : ($d['approved_by'] ?? 'Andri')), 'received' => $f('')];
-      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++;
-    }
-    setting_put('sign_docs_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Signature names stored in existing PRF, BPV and bank documents', $n . ' documents');
-  });
-}
 function sign_user(string $username): array { $u = one('SELECT name,job_title FROM siakun_app_users WHERE username=?', [$username]); return ['name' => $u['name'] ?? $username, 'title' => $u['job_title'] ?? '']; }
-// Sekali jalan: menu Signatories dihapus. Nama yang selama ini tercetak otomatis dipindah ke isian dokumennya masing-masing, jadi cetakan lama tidak berubah.
-// "Ratu Azzahra" di Prepared By jadi "Ratu"; ejaan alamat "Vanice" jadi "Venice" (PO yang sudah tidak Draft tidak disentuh).
-function sign_docs_v2(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('sign_docs_v2') !== null || db()->inTransaction()) return;
-  ensure_reg_schema();
-  tx(function () {
-    if (one("SELECT value FROM siakun_settings WHERE `key`='sign_docs_v2' FOR UPDATE")) return;
-    $n = ['sign' => 0, 'prepared' => 0, 'address' => 0]; $or = fn($x, $y) => s($x ?? '') !== '' ? s($x) : $y; $nm = fn($x) => $x === 'Ratu Azzahra' ? 'Ratu' : $x; $z = ['name' => '', 'title' => ''];
-    foreach (q("SELECT id,doc_type,status,data FROM siakun_docs WHERE doc_type IN ('PRF','BPV','BKV','PCV','PR','PO') FOR UPDATE")->fetchAll() as $r) {
-      $d = dget($r); $b = $d; $t = $r['doc_type']; $g = is_array($d['sign'] ?? null) ? $d['sign'] : null;
-      if ($t === 'PCV') $d['sign'] = ['prepared' => $z, 'checked' => $z, 'approved' => $z, 'received' => $z]; // voucher lama tercetak dengan kotak kosong
-      elseif ($t === 'PO') $d['sign'] = ['approved' => 'Andri', 'ack' => $or($g['ack'] ?? '', 'Ratu'), 'applied' => s($g['applied'] ?? '')] + ($g ?? []);
-      elseif ($t === 'PR') { $l = is_array($d['signers'] ?? null) ? array_values($d['signers']) : []; $g ??= ['user' => $l[0] ?? '', 'received' => $l[1] ?? '', 'checked' => $l[2] ?? '', 'approved' => $l[3] ?? ''];
-        $d['sign'] = ['user' => $or($g['user'] ?? '', s($d['user'] ?? '')), 'received' => $or($g['received'] ?? '', 'Ratu'), 'checked' => $or($g['checked'] ?? '', 'Dedi'), 'approved' => $or($g['approved'] ?? '', 'Andri')] + $g; }
-      else { $p = s($g['prepared']['name'] ?? ''); if ($nm($p) !== $p) { $d['sign']['prepared']['name'] = $nm($p); $n['prepared']++; } }
-      if ($d != $b) { q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n['sign']++; }
-    }
-    // Petty Cash Report: bulan yang belum dicetak menyimpan Reviewed/Approved yang selama ini tampil; Prepared By diisi saat pertama dicetak
-    $sg = signatories();
-    foreach (q("SELECT DISTINCT LEFT(doc_date,7) m FROM siakun_docs WHERE doc_type='PCV' AND doc_date IS NOT NULL")->fetchAll() as $r) if (setting_get('pc_sign_' . $r['m']) === null) setting_put('pc_sign_' . $r['m'], jenc($sg));
-    foreach (q("SELECT `key`,value FROM siakun_settings WHERE `key` LIKE 'pc\\_sign\\_%'")->fetchAll() as $r) { $x = jdec($r['value']); $p = s($x['prepared']['name'] ?? ''); if ($nm($p) !== $p) { $x['prepared']['name'] = $nm($p); setting_put($r['key'], jenc($x)); $n['prepared']++; } }
-    foreach ([['siakun_docs', 'id', 'data', " AND NOT (doc_type='PO' AND status<>'Draft')"], ['siakun_quotations', 'id', 'data', ''], ['siakun_contacts', 'id', 'address', ''], ['siakun_contacts', 'id', 'notes', ''], ['siakun_doc_register', 'id', 'note', ''], ['siakun_settings', 'key', 'value', '']] as [$t, $k, $c, $w])
-      foreach (q("SELECT `$k` k, `$c` c FROM $t WHERE LOWER(`$c`) LIKE '%vanice%'$w")->fetchAll() as $r) { $x = str_replace(['Vanice', 'VANICE', 'vanice'], ['Venice', 'VENICE', 'venice'], (string)$r['c']); if ($x !== $r['c']) { q("UPDATE $t SET `$c`=? WHERE `$k`=?", [$x, $r['k']]); $n['address']++; } }
-    q("DELETE FROM siakun_settings WHERE `key`='signatories'");
-    setting_put('sign_docs_v2', jenc($n + ['at' => now6()])); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'Signatories menu removed; printed names stored in each document', jenc($n));
-  });
-}
-// Sekali jalan: "Attn." di kotak Receipt By cetakan PRF kini dari Received By; PRF yang sudah ada menyimpan nama yang selama ini tercetak
-function prf_attn_v1(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('prf_attn_v1') !== null || db()->inTransaction()) return;
-  tx(function () {
-    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_attn_v1' FOR UPDATE")) return; $n = 0;
-    foreach (q("SELECT id,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) { $d = dget($r); $d['attn'] = 'Ratu'; q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++; }
-    setting_put('prf_attn_v1', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: printed Attn. name stored in existing documents', $n . ' documents');
-  });
-}
-// Sekali jalan: Attn. di kotak Receipt From & Receipt By jadi isian form. PRF yang sudah ada menyimpan nama yang sekarang tercetak (kontak supplier dari Contacts).
-function prf_attn_v2(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('prf_attn_v2') !== null || db()->inTransaction()) return;
-  tx(function () {
-    if (one("SELECT value FROM siakun_settings WHERE `key`='prf_attn_v2' FOR UPDATE")) return; $n = 0;
-    foreach (q("SELECT id,party,contact_id,data FROM siakun_docs WHERE doc_type='PRF' FOR UPDATE")->fetchAll() as $r) {
-      $d = dget($r); if (isset($d['attn_from'])) continue; $cid = s($r['contact_id'] ?? '') ?: s($d['contact_id'] ?? '');
-      $c = $cid !== '' ? one('SELECT pics FROM siakun_contacts WHERE id=?', [$cid]) : null; $c = $c ?: one('SELECT pics FROM siakun_contacts WHERE LOWER(name)=LOWER(?) LIMIT 1', [(string)$r['party']]);
-      $nm = ''; foreach (jdec($c['pics'] ?? '[]') ?: [] as $p) if (s($p['name'] ?? '') !== '' || s($p['phone'] ?? '') !== '') { $nm = s($p['name'] ?? ''); break; }
-      $d['attn_from'] = $nm; $d['attn'] = s($d['attn'] ?? '') !== '' ? $d['attn'] : s($d['sign']['received']['name'] ?? '');
-      q('UPDATE siakun_docs SET data=? WHERE id=?', [jenc($d), $r['id']]); $n++;
-    }
-    setting_put('prf_attn_v2', now6()); audit(['username' => 'system', 'name' => 'System', 'role' => 'System'], 'doc', 'PRF: printed Attn. names stored in existing documents (both boxes)', $n . ' documents');
-  });
-}
 // Sekali jalan: hapus jejak nama penanda tangan lama (sign_before / before). Nama yang sekarang tidak berubah; dokumen baru: nama diisi bebas.
 function sign_trace_off(): void {
   static $done = false; if ($done) return; $done = true; if (setting_get('sign_trace_off') !== null || db()->inTransaction()) return;
@@ -1072,183 +1001,13 @@ function doc_sgn(string $t, array $doc, ?array $old, string $by): array {
 // base_no = arah (Cash In 1.000.000) + bulan*10.000 + urut → unik per jenis + tahun + bulan + nomor.
 function pc_ensure(): void {
   static $done = false; if ($done) return; $done = true;
-  pc_fix_v2();
-  pc_fix_v3();
-  pc_fix_v4();
-  pc_fix_v5();
-  pc_post_tr1();
-  pc_fix_v6();
-  pc_fix_v7();
   if (setting_get('pc_unreg_v1') !== null || !one("SHOW TABLES LIKE 'siakun_doc_register'")) return;
   $n = (int)val("SELECT COUNT(*) FROM siakun_doc_register WHERE kind IN ('CR','DB')");
   q("DELETE FROM siakun_doc_register WHERE kind IN ('CR','DB')"); q("DELETE FROM siakun_reg_kinds WHERE code IN ('CR','DB')");
   setting_put('pc_unreg_v1', jenc(['removed' => $n, 'at' => now6()]));
 }
-// Perbaikan data sekali jalan (24 Des 2026, permintaan Ratu):
-// (1) Des 2025 dinomori ulang mulai 0001 per arah (urut tanggal, lalu nomor lama); nomor lama disimpan di data.legacy_ref.
-//     Isi, jumlah, tanggal, jurnal tidak berubah. (2) Voucher Des 2026 hasil import dihapus (akan diinput ulang manual);
-//     penghitung nomor Des 2026 di-reset supaya voucher pertama jadi CR.12.0001 / DB.12.0001.
-function pc_fix_v2(): void {
-  static $done = false; if ($done) return; $done = true;
-  if (setting_get('pc_fix_v2') !== null || db()->inTransaction()) return;
-  tx(function () {
-    $log = ['renumber' => [], 'deleted' => []];
-    foreach (['out', 'in'] as $dir) {
-      $rows = q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2025 AND ym='202512' ORDER BY doc_date")->fetchAll();
-      $rows = array_values(array_filter($rows, fn($r) => (jdec($r['data'])['dir'] ?? '') === $dir));
-      $old = fn($r) => preg_match('/(\d{1,4})$/', (string)(jdec($r['data'])['legacy_ref'] ?? $r['number']), $m) ? (int)$m[1] : 0;
-      usort($rows, fn($x, $y) => strcmp($x['doc_date'], $y['doc_date']) ?: ($old($x) <=> $old($y)) ?: ((int)$x['base_no'] <=> (int)$y['base_no']));
-      foreach ($rows as $r) q('UPDATE siakun_docs SET base_no=base_no+9000000 WHERE id=?', [$r['id']]);
-      $n = 0;
-      foreach ($rows as $r) {
-        $n++; $d = jdec($r['data']); $new = pc_number($dir, 12, $n);
-        if (!isset($d['legacy_ref'])) $d['legacy_ref'] = $r['number'];
-        q('UPDATE siakun_docs SET number=?, base_no=?, data=? WHERE id=?', [$new, pc_base($dir, 12, $n), jenc($d), $r['id']]);
-        $log['renumber'][] = $d['legacy_ref'] . ' -> ' . $new . ' (' . $r['doc_date'] . ')';
-      }
-      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,2025,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . '12', $n]);
-    }
-    foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND ym='202612' AND data LIKE '%\"imported\":true%'")->fetchAll() as $r) {
-      q('DELETE FROM siakun_files WHERE doc_id=?', [$r['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$r['id']]); $log['deleted'][] = $r['number'];
-    }
-    foreach (['out', 'in'] as $dir) {
-      $lo = pc_base($dir, 12, 0); $mx = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no BETWEEN ? AND ?", [$lo, $lo + 9999]) ?? $lo) - $lo;
-      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,2026,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . '12', max(0, $mx)]);
-    }
-    setting_put('pc_fix_v2', jenc($log + ['at' => now6()]));
-  });
-}
-// Talangan karyawan ke AMS (24 Des 2026, permintaan Ratu). Sekali jalan: baris 2-13100 pada voucher 18 Agu 2026 (masuk) dan
-// 31 Okt 2026 (kembali) dipindah ke 2-13600 Due to Employees. Hanya akun yang berubah; tanggal, nomor, jumlah, saldo kas tetap.
-function pc_fix_v5(): void {
-  if (setting_get('pc_fix_v5') !== null || db()->inTransaction()) return;
-  coa_migrate_cash(); $ac = one('SELECT * FROM siakun_accounts WHERE code=?', [ACC_DUE_EMP]);
-  if (!$ac || $ac['name'] !== 'Due to Employees') return;
-  tx(function () use ($ac) {
-    $res = [];
-    foreach (['2026-08-18' => 'in', '2026-10-31' => 'out'] as $date => $dir) {
-      $hit = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND status='Posted' AND doc_date=?", [$date])->fetchAll(),
-        fn($r) => (jdec($r['data'])['dir'] ?? '') === $dir && in_array('2-13100', array_column(jdec($r['data'])['lines'] ?? [], 'account'), true)));
-      if (count($hit) !== 1) { $res[] = $date . ': voucher not found uniquely (' . count($hit) . '), not changed'; continue; }
-      $r = $hit[0]; $d = jdec($r['data']);
-      foreach ($d['lines'] as &$l) if ($l['account'] === '2-13100') { $l['moved_from'] = '2-13100'; $l['account'] = $ac['code']; $l['account_name'] = $ac['name']; } unset($l);
-      $d['journal'] = pc_journal($d);
-      q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), 'system', now6(), $r['id']]);
-      $res[] = $date . ' ' . $r['number'] . ': 2-13100 -> ' . ACC_DUE_EMP;
-    }
-    setting_put('pc_fix_v5', jenc(['result' => $res, 'at' => now6()]));
-    q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Petty cash account corrected', implode('; ', $res), now6()]);
-  });
-}
-// Sekali jalan (24 Des 2026, permintaan Ratu): Post transfer pembukaan TR.12.0001 yang sudah disimpan sebagai Draft lewat form.
-function pc_post_tr1(): void {
-  if (setting_get('pc_post_tr1') !== null || db()->inTransaction()) return;
-  tx(function () {
-    $r = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no=? FOR UPDATE", [pc_base('tr', 12, 1)]);
-    if (!$r) return;
-    if ($r['status'] === 'Draft' && $r['number'] === 'TR.12.0001' && $r['doc_date'] === '2026-12-01') {
-      $d = dget($r); $d['journal'] = pc_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $r['created_by'];
-      q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), 'system', now6(), $r['id']]);
-      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['doc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Petty cash voucher posted', $r['number'] . ' (one-time, requested by Ratu)', now6()]);
-    }
-    setting_put('pc_post_tr1', jenc(['status_before' => $r['status'], 'at' => now6()]));
-  });
-}
-// Sekali jalan (24 Des 2026, permintaan Ratu): kartu Flazz dipisah sejak 31 Okt 2026 sesuai CR PT. AMS.
-// Voucher/baris Flazz pindah ke Cash Account 1-11400; baris yang tergabung dengan kas tunai dipisah jadi voucher sendiri (nomor berikutnya di bulan itu).
-// Transfer pembukaan TR.12.0001 dihapus supaya tidak dobel (salinan lengkapnya disimpan di setting) dan nomornya boleh dipakai lagi.
-// Semua atau tidak sama sekali: total kas per bulan dicek sama sebelum dan sesudah.
-const PC_FLAZZ_V6 = [['2026-10-31', 'in', 'DB.100005', '2-21100'], ['2026-11-04', 'out', 'CR.10003', '6-12400'], ['2026-11-29', 'out', 'CR.10016', '6-12400']];
-function pc_month_totals(): array {
-  $t = [];
-  foreach (q("SELECT ym,total,data FROM siakun_docs WHERE doc_type='PCV' AND status='Posted'")->fetchAll() as $r) { $dir = jdec($r['data'])['dir']; $t[$r['ym']] = round(($t[$r['ym']] ?? 0) + ($dir === 'in' ? 1 : ($dir === 'out' ? -1 : 0)) * (float)$r['total'], 2); }
-  ksort($t); return array_filter($t, fn($v) => $v != 0);
-}
-function pc_fix_v6(): void {
-  if (setting_get('pc_fix_v6') !== null || db()->inTransaction()) return;
-  try {
-    tx(function () {
-      $before = pc_month_totals(); $res = [];
-      foreach (PC_FLAZZ_V6 as [$date, $dir, $ref, $acc]) {
-        $hit = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND status='Posted' AND doc_date=? FOR UPDATE", [$date])->fetchAll(), function ($r) use ($dir, $ref, $acc) {
-          $d = jdec($r['data']); return $d['dir'] === $dir && ($d['legacy_ref'] ?? '') === $ref && count(array_filter($d['lines'], fn($l) => $l['account'] === $acc)) === 1; }));
-        if (count($hit) !== 1) throw new Exception("$date $ref: voucher not found uniquely (" . count($hit) . ')');
-        $r = $hit[0]; $d = jdec($r['data']);
-        $mv = array_values(array_filter($d['lines'], fn($l) => $l['account'] === $acc)); $rest = array_values(array_filter($d['lines'], fn($l) => $l['account'] !== $acc));
-        if (!$rest) {
-          $d['cash_account'] = ACC_FLAZZ; $d['journal'] = pc_journal($d);
-          q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), 'system', now6(), $r['id']]);
-          $res[] = $r['number'] . ': cash account Flazz'; continue;
-        }
-        $y = (int)$r['year']; $m = (int)substr($date, 5, 2); $n = pc_next($dir, $y, $m, true); $num = pc_number($dir, $m, $n);
-        q('UPDATE siakun_doc_counters SET last_no=? WHERE doc_type=? AND year=?', [$n, 'PC' . pc_code($dir) . sprintf('%02d', $m), $y]);
-        $nd = $d; $nd['lines'] = $mv; $nd['cash_account'] = ACC_FLAZZ; $nd['bsi_withdrawal'] = false; $nd['bsi_ref'] = ''; $nd['files'] = []; unset($nd['split_from']); $nd['split_voucher'] = $r['number']; $nd['journal'] = pc_journal($nd);
-        $d['lines'] = $rest; $d['split_voucher'] = $num; $d['journal'] = pc_journal($d);
-        q('UPDATE siakun_docs SET total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [(float)array_sum(array_column($rest, 'amount')), jenc($d), 'system', now6(), $r['id']]);
-        q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',?,?,0,?,?,?,?,?,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
-          [uuid4(), $y, pc_base($dir, $m, $n), $r['ym'], $num, $date, $r['party'], $r['contact_id'], (float)array_sum(array_column($mv, 'amount')), jenc($nd), $r['created_by'], now6(), 'system', now6()]);
-        $res[] = $r['number'] . ' split: Flazz line now ' . $num;
-      }
-      $tr = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no=? FOR UPDATE", [pc_base('tr', 12, 1)]);
-      if ($tr && $tr['doc_date'] === '2026-12-01' && (jdec($tr['data'])['to_account'] ?? '') === ACC_FLAZZ) {
-        setting_put('pc_deleted_' . $tr['number'], jenc($tr));
-        q('DELETE FROM siakun_files WHERE doc_id=?', [$tr['id']]); q('DELETE FROM siakun_docs WHERE id=?', [$tr['id']]);
-        $lo = pc_base('tr', 12, 0); $mx = (int)(val("SELECT MAX(base_no) FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND base_no BETWEEN ? AND ?", [$lo, $lo + 9999]) ?? $lo) - $lo;
-        q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='PCTR12' AND year=2026", [$mx]);
-        $res[] = $tr['number'] . ' deleted';
-      } else $res[] = 'TR.12.0001 not found';
-      if (pc_month_totals() != $before) throw new Exception('monthly totals would change');
-      setting_put('pc_fix_v6', jenc(['result' => $res, 'at' => now6()]));
-      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Flazz separated from 31 Oct 2026', implode('; ', $res), now6()]);
-    });
-  } catch (Throwable $e) { error_log('siakun pc_fix_v6: ' . $e->getMessage()); setting_put('pc_fix_v6', jenc(['error' => $e->getMessage(), 'at' => now6()])); }
-}
-// Sekali jalan (24 Des 2026, permintaan Ratu). Semua atau tidak sama sekali; total kas per bulan dicek tetap sama.
-// (1) batas aset Rp1.000.000/unit: nama Standard Transactions + 4 baris lama pindah ke 6-12500; (2) tiga pengeluaran Nov 2026 dibayar Flazz;
-// (3) Standard Transaction "Project Materials" + baris U-Bolt di CR.12.0007 pindah ke 5-12100.
-function pc_fix_v7(): void {
-  if (setting_get('pc_fix_v7') !== null || db()->inTransaction()) return;
-  pc_std_schema();
-  try {
-    tx(function () {
-      $before = pc_month_totals(); $res = [];
-      $save = function (array $r, array $d): void { $d['journal'] = pc_journal($d); q('UPDATE siakun_docs SET total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [(float)array_sum(array_column($d['lines'], 'amount')), jenc($d), 'system', now6(), $r['id']]); };
-      foreach ([['Small Office Equipment (below Rp300,000/unit)', 'Small Office Equipment (below Rp1,000,000/unit)'], ['Office Equipment (Asset)', 'Office Equipment (Asset, Rp1,000,000/unit and above)'], ['Furniture & Fixtures (Asset)', 'Furniture & Fixtures (Asset, Rp1,000,000/unit and above)']] as [$old, $new])
-        $res[] = $new . ': ' . (q('UPDATE siakun_pc_std SET name=?, updated_by=?, updated_at=? WHERE name=?', [$new, 'system', now6(), $old])->rowCount() ? 'renamed' : 'not found');
-      $so = acct('6-12500');
-      foreach ([['CR.20010', '1-21400'], ['CR.20015', '1-21100'], ['CR.40002', '1-21400'], ['CR.70012', '1-21400']] as [$ref, $acc]) {
-        $hit = []; foreach (q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND status='Posted' FOR UPDATE")->fetchAll() as $r) { $d = jdec($r['data']); if (($d['legacy_ref'] ?? '') !== $ref) continue; foreach ($d['lines'] as $i => $l) if ($l['account'] === $acc && $l['amount'] < 1000000) $hit[] = [$r, $d, $i]; }
-        if (count($hit) !== 1) throw new Exception($ref . ': asset line not found uniquely (' . count($hit) . ')');
-        [$r, $d, $i] = $hit[0]; $l = $d['lines'][$i];
-        $l['moved_from'] = $acc; $l['account'] = $so['code']; $l['account_name'] = $so['name']; $l['note'] = trim(($l['note'] ?? '') . ' · Moved from ' . $acc . ': asset threshold is now IDR 1,000,000 (24 Dec 2026)', ' ·');
-        $d['lines'][$i] = $l; $save($r, $d); $res[] = $r['number'] . ': ' . $acc . ' -> 6-12500';
-      }
-      foreach ([['2026-11-03', 'CR.10002', 'Duplikat Kunci'], ['2026-11-05', 'CR.10004', 'Isi pulsa'], ['2026-11-09', 'CR.10006', 'Air Mineral']] as [$date, $ref, $desc]) {
-        $is = fn($l) => stripos($l['desc'], $desc) === 0;
-        $hit = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND status='Posted' AND doc_date=? FOR UPDATE", [$date])->fetchAll(), function ($r) use ($ref, $is) { $d = jdec($r['data']); return $d['dir'] === 'out' && ($d['legacy_ref'] ?? '') === $ref && pc_cash($d) === ACC_PETTY && count(array_filter($d['lines'], $is)) === 1; }));
-        if (count($hit) !== 1) throw new Exception("$date $ref: voucher not found uniquely (" . count($hit) . ')');
-        $r = $hit[0]; $d = jdec($r['data']); $mv = array_values(array_filter($d['lines'], $is)); $rest = array_values(array_filter($d['lines'], fn($l) => !$is($l)));
-        if (!$rest) { $d['cash_account'] = ACC_FLAZZ; $save($r, $d); $res[] = $r['number'] . ': cash account Flazz'; continue; }
-        $n = pc_next('out', 2026, 11, true); $num = pc_number('out', 11, $n); q("UPDATE siakun_doc_counters SET last_no=? WHERE doc_type='PCCR11' AND year=2026", [$n]);
-        $nd = $d; $nd['lines'] = $mv; $nd['cash_account'] = ACC_FLAZZ; $nd['files'] = []; unset($nd['split_from']); $nd['split_voucher'] = $r['number']; $nd['journal'] = pc_journal($nd);
-        $d['lines'] = $rest; $d['split_voucher'] = $num; $save($r, $d);
-        q('INSERT INTO siakun_docs(id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,snapshot,created_by,created_at,updated_by,updated_at) VALUES(?,\'PCV\',2026,?,0,?,?,?,?,?,\'Posted\',\'IDR\',?,NULL,?,NULL,?,?,?,?)',
-          [uuid4(), pc_base('out', 11, $n), $r['ym'], $num, $date, $r['party'], $r['contact_id'], (float)array_sum(array_column($mv, 'amount')), jenc($nd), $r['created_by'], now6(), 'system', now6()]);
-        $res[] = $r['number'] . ' split: Flazz line now ' . $num;
-      }
-      $pm = acct('5-12100'); $std = one("SELECT * FROM siakun_pc_std WHERE name='Project Materials'");
-      if (!$std) { q('INSERT INTO siakun_pc_std VALUES(?,?,?,?,1,?,?,?,?)', [uuid4(), 'Project Materials', $pm['code'], 'out', 'system', now6(), 'system', now6()]); $std = one("SELECT * FROM siakun_pc_std WHERE name='Project Materials'"); $res[] = 'Project Materials added'; }
-      $r = one("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND year=2026 AND number='CR.12.0007' AND status IN ('Draft','Posted') FOR UPDATE"); $d = $r ? jdec($r['data']) : ['lines' => []];
-      $ix = array_keys(array_filter($d['lines'], fn($l) => $l['account'] === '5-12500' && preg_match('/u[\s-]*bolt/i', ($l['note'] ?? '') . ' ' . $l['desc'])));
-      if (count($ix) === 1) { $l = $d['lines'][$ix[0]]; $l['std_id'] = $std['id']; $l['desc'] = $std['name']; $l['account'] = $pm['code']; $l['account_name'] = $pm['name']; $d['lines'][$ix[0]] = $l; $save($r, $d); $res[] = 'CR.12.0007 U-Bolt: 5-12500 -> 5-12100'; }
-      else $res[] = 'CR.12.0007 U-Bolt line not found (' . count($ix) . ')';
-      if (pc_month_totals() != $before) throw new Exception('monthly totals would change');
-      setting_put('coa_asset_policy', COA_ASSET_POLICY);
-      setting_put('pc_fix_v7', jenc(['result' => $res, 'at' => now6()]));
-      q('INSERT INTO siakun_audit_logs(event_id,event_time,username,user_name,role,action,detail,created_at) VALUES(?,?,?,?,?,?,?,?)', ['pc_' . rand_hex(12), now6(), 'system', 'System', 'System', 'Asset threshold, Flazz Nov 2026, Project Materials', implode('; ', $res), now6()]);
-    });
-  } catch (Throwable $e) { error_log('siakun pc_fix_v7: ' . $e->getMessage()); setting_put('pc_fix_v7', jenc(['error' => $e->getMessage(), 'at' => now6()])); }
-}
+// Perbaikan data riwayat kas kecil (pc_fix_v2 s.d. v7, pc_post_tr1, sign_docs, prf_attn, letters v4 dan v6) sudah selesai dijalankan di server dan
+// ditandai di siakun_settings. Kodenya dihapus dari repo karena memuat data transaksi dan nama orang. Data bisnis tidak boleh ditulis di sini.
 // arah: out = Cash Out (CR), in = Cash In (DB), tr = Cash Transfer antar akun kas (TR)
 function pc_code(string $dir): string { return ['in' => 'DB', 'tr' => 'TR'][$dir] ?? 'CR'; }
 function pc_number(string $dir, int $m, int $n): string { return pc_code($dir) . '.' . sprintf('%02d', $m) . '.' . sprintf('%04d', $n); }
@@ -1367,78 +1126,7 @@ const PC_STD_SEED = [
   ['out', 'Office Equipment (Asset, Rp1,000,000/unit and above)', '1-21100'],
   ['out', 'Furniture & Fixtures (Asset, Rp1,000,000/unit and above)', '1-21400'],
   ['out', 'Office Renovation', '1-21500']];
-// Perbaikan rincian baris voucher hasil import (24 Des 2026, permintaan Ratu). Sekali jalan.
-// Cari voucher per tanggal + Ref lama; baris lama (jumlah = total rincian) diganti baris rincian. Total voucher tidak berubah.
-const PC_SPLIT_V3 = [
-  ['2026-03-01', 'CR.30001', 69000, [['Kalender', '6-12200', 50000], ['Ongkir kalender', '6-12200', 19000]]],
-  ['2026-04-03', 'CR.40002', 47000, [['Tempat Tissue Direktur', '6-12400', 32000], ['Botol Pump Sabun', '6-12400', 15000]]],
-  ['2026-04-20', 'CR.40011', 52800, [['Permen', '6-12300', 21100], ['Kopi', '6-12300', 31700]]],
-  ['2026-04-27', 'CR.40013', 80200, [['Kipas', '6-12500', 40000], ['Lampu', '6-12500', 40200]]],
-  ['2026-06-14', 'CR.60005', 68000, [['ATK', '6-12200', 20000], ['Konsumsi', '6-12300', 48000]]],
-  ['2026-07-20', 'CR.70009', 40000, [['Tissue', '6-12400', 25000], ['Sabun Cuci Piring', '6-12400', 15000]]],
-  ['2026-09-01', 'CR.90001', 660000, [['Selang Toilet', '6-16000', 60000], ['Sunblast Kaca', '6-16000', 600000]]],
-  ['2026-11-28', 'CR.10016', 14160000, [['Gaji Elsanty Mulyasmi (PKWT, 26 Okt-25 Nov, potong izin 6 hari)', '6-11000', 2660000], ['Gaji Faldi Haris (PKWT, 26 Okt-25 Nov)', '6-11000', 5500000], ['Gaji Ratu', '6-11000', 6000000]]],
-];
-function pc_fix_v3(): void {
-  if (setting_get('pc_fix_v3') !== null || db()->inTransaction()) return;
-  tx(function () {
-    $res = [];
-    foreach (PC_SPLIT_V3 as [$date, $ref, $sum, $parts]) {
-      $cand = array_values(array_filter(q("SELECT * FROM siakun_docs WHERE doc_type='PCV' AND doc_date=?", [$date])->fetchAll(),
-        fn($r) => $r['number'] === $ref || (jdec($r['data'])['legacy_ref'] ?? '') === $ref));
-      if (count($cand) !== 1) { $res[] = "$date $ref: voucher not found (" . count($cand) . ')'; continue; }
-      $r = $cand[0]; $d = jdec($r['data']);
-      if ($r['status'] !== 'Posted') { $res[] = "$date $ref: status {$r['status']}, not changed"; continue; }
-      $tot = array_sum(array_column($parts, 2)); if (abs($tot - $sum) > 0.001) { $res[] = "$date $ref: parts total $tot != $sum"; continue; }
-      $idx = []; foreach ($d['lines'] as $i => $l) if (abs((float)$l['amount'] - $sum) < 0.001) $idx[] = $i;
-      if (count($idx) !== 1) { $res[] = "$date $ref: line of $sum not found uniquely (" . count($idx) . ')'; continue; }
-      $old = $d['lines'][$idx[0]]; $new = [];
-      foreach ($parts as [$desc, $acc, $amt]) { $ac = acct($acc); $nl = ['desc' => $desc, 'account' => $ac['code'], 'account_name' => $ac['name'], 'amount' => (float)$amt]; if (!empty($old['note'])) $nl['note'] = $old['note']; $new[] = $nl; }
-      $before = (float)array_sum(array_column($d['lines'], 'amount'));
-      array_splice($d['lines'], $idx[0], 1, $new);
-      $after = (float)array_sum(array_column($d['lines'], 'amount'));
-      if (abs($before - $after) > 0.001 || abs($after - (float)$r['total']) > 0.001) { $res[] = "$date $ref: total would change, not changed"; continue; }
-      $d['split_from'] = array_merge($d['split_from'] ?? [], [['desc' => $old['desc'], 'account' => $old['account'], 'amount' => $old['amount'], 'at' => now6()]]);
-      $d['journal'] = pc_journal($d);
-      q('UPDATE siakun_docs SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), 'system', now6(), $r['id']]);
-      $res[] = "$date $ref: OK ({$r['number']}, " . count($new) . ' lines)';
-    }
-    setting_put('pc_fix_v3', jenc(['result' => $res, 'at' => now6()]));
-  });
-}
-// Rapikan SEMUA nomor voucher hasil import (24 Des 2026, permintaan Ratu). Sekali jalan.
-// Per tahun+bulan+arah: urut tanggal, lalu nomor lama; nomor baru CR/DB.MM.0001…; nomor lama → data.legacy_ref; tanda Duplicate (legacy) dihapus.
-// Isi, tanggal, jumlah, akun, jurnal tidak berubah. Bulan yang berisi voucher non-import dilewati (dilaporkan).
-function pc_fix_v4(): void {
-  if (setting_get('pc_fix_v4') !== null || db()->inTransaction()) return;
-  tx(function () {
-    $all = q("SELECT * FROM siakun_docs WHERE doc_type='PCV'")->fetchAll();
-    $grp = []; $mixed = [];
-    foreach ($all as $r) { $d = jdec($r['data']); $k = $r['year'] . '|' . substr($r['doc_date'], 5, 2) . '|' . $d['dir'];
-      if (empty($d['imported'])) { $mixed[$k] = true; continue; } $grp[$k][] = $r; }
-    $res = ['changed' => [], 'skipped' => []];
-    $seqOf = fn($r) => preg_match('/(\d{1,4})$/', (string)(jdec($r['data'])['legacy_ref'] ?? $r['number']), $m) ? (int)$m[1] : 0;
-    foreach ($grp as $k => $rows) if (isset($mixed[$k])) { $res['skipped'][] = $k; unset($grp[$k]); }
-    foreach ($grp as $rows) foreach ($rows as $r) q('UPDATE siakun_docs SET base_no=base_no+9000000 WHERE id=?', [$r['id']]);
-    foreach ($grp as $k => $rows) {
-      [$y, $mm, $dir] = explode('|', $k); $m = (int)$mm;
-      usort($rows, fn($a, $b) => strcmp($a['doc_date'], $b['doc_date']) ?: ($seqOf($a) <=> $seqOf($b)) ?: ((int)$a['base_no'] <=> (int)$b['base_no']));
-      $n = 0; $ch = 0;
-      foreach ($rows as $r) {
-        $n++; $d = jdec($r['data']); $new = pc_number($dir, $m, $n);
-        if (!isset($d['legacy_ref'])) $d['legacy_ref'] = $r['number'];
-        unset($d['dup_legacy']);
-        if ($new !== $r['number']) $ch++;
-        q('UPDATE siakun_docs SET number=?, base_no=?, data=? WHERE id=?', [$new, pc_base($dir, $m, $n), jenc($d), $r['id']]);
-      }
-      q('INSERT INTO siakun_doc_counters(doc_type,year,last_no) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_no=VALUES(last_no)', ['PC' . pc_code($dir) . sprintf('%02d', $m), (int)$y, $n]);
-      $res['changed'][$y . '-' . $mm . ' ' . pc_code($dir)] = [$ch, $n];
-    }
-    ksort($res['changed']);
-    setting_put('pc_fix_v4', jenc($res + ['at' => now6()]));
-  });
-}
-// Isi awal Standard Transactions (daftar baku dari Ratu, 24 Des 2026). Sekali jalan; daftar lama (kalau ada) diganti.
+// Isi awal Standard Transactions (daftar baku AMS, 24 Des 2026). Sekali jalan; daftar lama (kalau ada) diganti.
 function pc_std_seed(): void {
   if (setting_get('pc_std_seed_v1') !== null || db()->inTransaction()) return;
   tx(function () {
@@ -1835,7 +1523,7 @@ $FN['siakun_bk_import'] = function (array $a) {
   return tx(function () use ($run, $u, $rows) { $r = $run(); audit($u, 'doc', 'Bank history imported', count($rows) . ' documents'); return $r; });
 };
 
-// ---------- Import rekening koran BSI / Mandiri (bulanan, bisa diulang; aturan Ratu 26 Des 2026) ----------
+// ---------- Import rekening koran BSI / Mandiri (bulanan, bisa diulang; aturan AMS 26 Des 2026) ----------
 // File dibaca di browser. Server mencocokkan tiap baris dengan dokumen yang sudah ada (Bank Transactions, New Payment, Petty Cash),
 // jadi mengunggah file yang sama dua kali tidak membuat dokumen dobel. Yang tersimpan hanya baris yang dipilih user (p_pick).
 function st_ref(string $x): string { return dup_ref(explode('\\', $x)[0]); }
@@ -2108,7 +1796,7 @@ function pc_imp_one(array $v, array $u, array $sum): array {
   $dir = $v['dir']; $d = $v['date']; $y = (int)substr($d, 0, 4); $m = (int)substr($d, 5, 2); $n = $v['n']; $code = pc_code($dir);
   $tot = (float)array_sum(array_column($v['lines'], 'amount'));
   $doc = ['dir' => $dir, 'date' => $d, 'party' => '', 'contact_id' => null, 'lines' => $v['lines'], 'note' => '', 'bsi_withdrawal' => $dir === 'in' && in_array(ACC_BSI, array_column($v['lines'], 'account'), true), 'bsi_ref' => '',
-    'files' => [], 'prepared_by' => 'Ratu', 'approved_by' => 'Andri', 'imported' => true, 'dup_legacy' => $v['dup'], 'posted_at' => now6(), 'posted_by' => 'import'];
+    'files' => [], 'imported' => true, 'dup_legacy' => $v['dup'], 'posted_at' => now6(), 'posted_by' => 'import'];
   $doc['journal'] = pc_journal($doc);
   $base = pc_base($dir, $m, $n); while (one("SELECT id FROM siakun_docs WHERE doc_type='PCV' AND year=? AND base_no=?", [$y, $base])) $base += 2000000;
   $id = uuid4();
@@ -2347,7 +2035,7 @@ $FN['siakun_reg_import'] = function (array $a) {
           [$no, $f['row'], $f['subject'], $f['party'], $f['pic'], $f['link'], $f['note'], $f['file'], $f['file'], $u['username'], now6(), $match['id']]);
         $res['merged']++; continue;
       }
-      $dup = count($same) > 0 || ($kind === 'SU' && $y === 2026 && $seq === 13); // 013: PKS Wiejan juga bernomor 013 (arahan Ratu)
+      $dup = count($same) > 0 || ($kind === 'SU' && $y === 2026 && $seq === 13); // 013/2026 terpakai dua kali di register lama
       if ($dup) { q('UPDATE siakun_doc_register SET dup_legacy=1, uniq_key=NULL WHERE kind=? AND year=? AND seq=?', [$kind, $y, $seq]); $res['duplicates'][] = $no; }
       q('INSERT INTO siakun_doc_register(id,kind,year,seq,month,doc_date,code,mpo,doc_no,file_name,subject,party,pic,status,drive_link,note,source,legacy_no,legacy_row,dup_legacy,uniq_key,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'legacy\',?,?,?,?,?,?,?,?)',
         [uuid4(), $kind, $y, $seq, $m, $d, $f['code'], $mpo, $no, $f['file'], $f['subject'], $f['party'], $f['pic'], $f['status'], $f['link'], $f['note'], $no, $f['row'], $dup ? 1 : 0, $dup ? null : reg_key($kind, $y, $seq), $u['username'], now6(), $u['username'], now6()]);
@@ -2360,7 +2048,7 @@ $FN['siakun_reg_import'] = function (array $a) {
 };
 
 // =====================================================================
-//  DOCUMENTS (kode lama: letters) — dokumen bernomor AMS selain Quotation/PR/PO/DO/CI/PRF/BPV (aturan Ratu 26 Des 2026)
+//  DOCUMENTS (kode lama: letters) — dokumen bernomor AMS selain Quotation/PR/PO/DO/CI/PRF/BPV (aturan AMS 26 Des 2026)
 //  Draft tanpa nomor, cetakan bertanda DRAFT. Finalize = nomor dari counter Document Register (sama dengan Reserve Number), tanda DRAFT hilang, dokumen terkunci.
 //  Sesudah Finalize hanya lewat Rev (versi asli tetap ada). Batal = CANCELLED, tidak pernah dihapus.
 //  Template disimpan di database (tidak di repo); hanya Admin/Director yang mengubah.
@@ -2380,7 +2068,7 @@ const LT_CODES = ['SK' => ['Power of Attorney', 'General'], 'ADM' => ['Administr
 function ensure_letter_schema(): void {
   static $done = false; if ($done) return; $done = true; if (setting_get('letters_v6') !== null) return; ensure_reg_schema();
   val("SELECT GET_LOCK('siakun_letters',60)"); // dua permintaan bersamaan: cukup satu yang menjalankan
-  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); if (setting_get('letters_v4') === null) letter_schema_v4(); if (setting_get('letters_v5') === null) letter_schema_v5(); letter_schema_v6(); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
+  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); if (setting_get('letters_v5') === null) letter_schema_v5(); setting_put('letters_v6', now6()); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
 }
 function letter_schema_v2(): void {
   // kode surat: nama Inggris, grup, aktif/nonaktif
@@ -2412,37 +2100,11 @@ function letter_schema_v3(): void {
     setting_put('letters_v3', now6());
   });
 }
-// Sekali jalan (permintaan Ratu 26 Des 2026): hapus surat uji 023/SP1 yang tidak pernah dikirim beserta kode SP1. Hanya untuk data uji ini; salinannya disimpan di audit log.
-function letter_schema_v4(): void {
-  tx(function () {
-    if (setting_get('letters_v4') !== null) return; $no = '023/SP1/AMS/XII/2026'; $l = one("SELECT * FROM siakun_letters WHERE number=? AND code='SP1' AND status='Cancelled' AND rev=0 FOR UPDATE", [$no]);
-    if ($l && !one('SELECT id FROM siakun_letters WHERE root_id=? AND id<>?', [$l['id'], $l['id']])) {
-      $g = q("SELECT * FROM siakun_doc_register WHERE ref_table='letter' AND ref_id=? AND doc_no=?", [$l['id'], $no])->fetchAll(); $c = one("SELECT * FROM siakun_reg_codes WHERE code='SP1'"); $u = ['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin'];
-      audit($u, 'letter', 'Test letter archive', jenc(['letter' => $l, 'register' => $g, 'code' => $c])); q('DELETE FROM siakun_letters WHERE id=?', [$l['id']]); foreach ($g as $x) q('DELETE FROM siakun_doc_register WHERE id=?', [$x['id']]);
-      audit($u, 'letter', 'Test letter deleted', $no . ' · ' . $l['subject'] . ' · numbering test, never sent, requested by Ratu 26 Dec 2026');
-      $m = reg_max('SU', 2026) ?? 0; if ($m === 22) { q("UPDATE siakun_doc_counters SET last_no=22 WHERE doc_type='R_SU' AND year=2026 AND last_no=23"); audit($u, 'register', 'Counter restored', 'General letters 2026: next number 023 again'); }
-      if (!lt_code_used('SP1')) { q("DELETE FROM siakun_reg_codes WHERE code='SP1'"); audit($u, 'register', 'Letter code deleted', 'SP1 · only used by the test letter ' . $no); }
-    }
-    setting_put('letters_v4', now6());
-  });
-}
-// Keputusan Ratu 26 Des 2026: surat klarifikasi cukup satu, KLR yang umum, berlaku mulai sekarang. KLP dinonaktifkan (tidak dihapus).
+// Keputusan AMS 26 Des 2026: surat klarifikasi cukup satu, KLR yang umum, berlaku mulai sekarang. KLP dinonaktifkan (tidak dihapus).
 function letter_schema_v5(): void {
   tx(function () {
     if (setting_get('letters_v5') !== null) return; q("UPDATE siakun_reg_codes SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET active=0 WHERE code='KLR' AND name='Scope of Work Clarification'"); q("UPDATE siakun_reg_codes SET active=0 WHERE code='KLP'");
-    audit(['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin'], 'register', 'Letter code changed', 'KLR active now, KLP inactive'); setting_put('letters_v5', now6());
-  });
-}
-// Sekali jalan (permintaan Ratu 26 Des 2026): hapus draft uji 023/KLR yang dibatalkan dan tidak pernah Final. Nomor kembali hanya kalau belum ada nomor sesudahnya.
-function letter_schema_v6(): void {
-  tx(function () {
-    if (setting_get('letters_v6') !== null) return; $no = '023/KLR/AMS/XII/2026'; $u = ['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin']; $l = one("SELECT * FROM siakun_letters WHERE number=? AND status='Cancelled' AND rev=0 FOR UPDATE", [$no]);
-    if ($l && empty(jdec($l['data'])['final']) && !one('SELECT id FROM siakun_letters WHERE root_id=? AND id<>?', [$l['id'], $l['id']])) {
-      $g = q("SELECT * FROM siakun_doc_register WHERE ref_table='letter' AND ref_id=? AND doc_no=?", [$l['id'], $no])->fetchAll(); audit($u, 'letter', 'Test letter archive', jenc(['letter' => $l, 'register' => $g]));
-      q('DELETE FROM siakun_letters WHERE id=?', [$l['id']]); foreach ($g as $x) q('DELETE FROM siakun_doc_register WHERE id=?', [$x['id']]); audit($u, 'letter', 'Test letter deleted', $no . ' · cancelled draft, never finalized, requested by Ratu 26 Dec 2026');
-      if ((reg_max('SU', 2026) ?? 0) === 22) { q("UPDATE siakun_doc_counters SET last_no=22 WHERE doc_type='R_SU' AND year=2026 AND last_no=23"); audit($u, 'register', 'Counter restored', 'General letters 2026: next number 023 again'); }
-    }
-    setting_put('letters_v6', now6());
+    audit(['username' => 'system', 'name' => 'System', 'role' => 'Admin'], 'register', 'Letter code changed', 'KLR active now, KLP inactive'); setting_put('letters_v5', now6());
   });
 }
 // Template sederhana untuk kode baru 2027 (teks umum; sesudah masuk database diubah lewat Templates)
@@ -2617,7 +2279,7 @@ $FN['siakun_letter_save'] = function (array $a) {
     return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$id]));
   });
 };
-// Nomor baru diambil saat Finalize (keputusan Ratu 26 Des 2026 malam). Draft yang terlanjur bernomor memakai nomornya, bulannya mengikuti tanggal surat.
+// Nomor baru diambil saat Finalize (keputusan AMS 26 Des 2026 malam). Draft yang terlanjur bernomor memakai nomornya, bulannya mengikuti tanggal surat.
 function lt_number(string $id, array $u): void {
   $r = one('SELECT * FROM siakun_letters WHERE id=? FOR UPDATE', [$id]); if ((int)$r['rev'] > 0 || $r['status'] !== 'Draft') return; $dt = $r['doc_date']; $y = (int)substr($dt, 0, 4); $mpo = jdec($r['data'])['mpo'] ?? null;
   $k = reg_kind_y(one('SELECT * FROM siakun_reg_kinds WHERE code=?', [$r['kind']]), $y); $new = $r['number'] === ''; if ($new && (int)$k['needs_mpo'] && !$mpo) return;
@@ -2672,7 +2334,7 @@ $FN['siakun_letter_cancel'] = function (array $a) {
     audit($u, 'letter', 'Letter cancelled', ($r['number'] ?: 'Draft') . ' · ' . $r['subject'] . ($why !== '' ? ' · ' . $why : '')); return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$r['id']]));
   });
 };
-// Hapus Draft (permintaan Ratu 26 Des 2026): hanya kalau nomornya masih yang terakhir, supaya urutan tidak bolong; nomor lalu dipakai lagi. Isi terakhir disimpan di audit log. Final tidak pernah bisa dihapus.
+// Hapus Draft (permintaan AMS 26 Des 2026): hanya kalau nomornya masih yang terakhir, supaya urutan tidak bolong; nomor lalu dipakai lagi. Isi terakhir disimpan di audit log. Final tidak pernah bisa dihapus.
 $FN['siakun_letter_delete'] = function (array $a) {
   $u = lt_user($a);
   return tx(function () use ($a, $u) {
@@ -3129,7 +2791,7 @@ function pr_total(array $d): float { $t = 0.0; foreach (($d['items'] ?? []) as $
 function doc_get_lock(string $id): array { $r = one('SELECT * FROM siakun_docs WHERE id=? FOR UPDATE', [$id]); if (!$r) throw new ApiError('Document not found'); return $r; }
 
 $FN['siakun_doc_list'] = function (array $a) {
-  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_docs_v1(); sign_docs_v2(); prf_attn_v1(); prf_attn_v2(); sign_trace_off(); prf_due_v1(); prf_due_v2(); prf_docs_v2(); prf_cbd_old_v1();
+  $GLOBALS['__u'] = require_session($a['p_session_token'] ?? null); num_fina_v1(); zip_ams_v1(); sign_trace_off(); prf_due_v1(); prf_due_v2(); prf_docs_v2(); prf_cbd_old_v1();
   $t = ($a['p_type'] ?? null) === null || $a['p_type'] === '' ? null : doc_type_arg($a['p_type']);
   $cols = 'id,doc_type,year,base_no,rev,ym,number,doc_date,party,contact_id,status,currency,total,signed_date,data,created_by,created_at,updated_by,updated_at,(snapshot IS NOT NULL) AS has_snap';
   $rows = $t === null ? q("SELECT $cols FROM siakun_docs ORDER BY doc_type, year DESC, base_no DESC, rev DESC")->fetchAll()

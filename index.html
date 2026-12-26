@@ -608,9 +608,7 @@ const APP_URL=location.origin+location.pathname;
 const AUTH_TOKEN_KEY='siakun_auth_token_v23', SESSION_KEY='siakun_session_v23';
 const TRUSTED_AUTH_TOKEN_KEY='siakun_trusted_auth_token_ratu_v24', TRUSTED_SESSION_KEY='siakun_trusted_session_ratu_v24';
 const GOOGLE_AUTH_STORAGE_KEY='siakun_google_oauth_v2';
-const SALES=[{code:'RS',name:"Siti Sa'diah Azzahra (Ratu)",title:'Business Development',phone:'0812 999 97697'},
-             {code:'FH',name:'Faldi Haris, S.T.',title:'B2B Marketing',phone:''},
-             {code:'JD',name:'Juan Daniel',title:'Exclusive Marketing',phone:''}];
+const SALES=[{code:'RS',name:'',title:'',phone:''}]; // nama penanda tangan diambil dari database (siakun_signers), tidak ditulis di sini
 const ROMAN=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
 const STATUSES=['Draft','Terkirim','Menang','Kalah','Batal','Direvisi'];
 const ST_EN={Draft:'Draft',Terkirim:'Sent',Menang:'Won',Kalah:'Lost',Batal:'Cancelled',Direvisi:'Revised'};const stLabel=s=>ST_EN[s]||s;
@@ -1054,7 +1052,7 @@ P.draw=function(){const f=P.pf,el=$('#pf-b');if(!el)return;const ac=P.pettyAccts
   <table class="dmini"><thead><tr><th style="width:27%">Transaction *</th><th style="width:27%">Account (CoA)</th><th>Notes</th><th class="r" style="width:120px">Amount (IDR)</th><th style="width:34px"></th></tr></thead><tbody>
   ${f.lines.map((l,i)=>`<tr><td>${P.stdCell(l,i)}</td>
    <td><select class="inp" onchange="P.pickAcc(${i},this.value)"><option value="">— account —</option>${ac.map(a=>`<option value="${a.code}" ${a.code===l.account?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}</select></td>
-   <td><input class="inp" value="${esc(l.note||'')}" oninput="P.pf.lines[${i}].note=this.value" placeholder="e.g. 10 sheets, TDT meeting"></td>
+   <td><input class="inp" value="${esc(l.note||'')}" oninput="P.pf.lines[${i}].note=this.value" placeholder="e.g. 10 sheets, client meeting"></td>
    <td><input class="inp r" value="${esc(l.amount)}" oninput="P.pf.lines[${i}].amount=this.value.replace(/[^0-9.]/g,'');$('#pf-t').textContent='IDR '+dfmt(P.tot());$('#pf-w').textContent=D.words(P.tot(),'IDR')"></td>
    <td>${f.lines.length>1?`<button class="btn btn-sm" onclick="P.pf.lines.splice(${i},1);P.draw()"><i data-g3="close" data-s="14"></i></button>`:''}</td></tr>`).join('')}</tbody>
   <tfoot><tr><td colspan="3" class="r"><b>TOTAL</b></td><td class="r"><b id="pf-t">IDR ${dfmt(P.tot())}</b></td><td></td></tr></tfoot></table>
@@ -3833,7 +3831,7 @@ D.menu=function(btn,id){
 D.reload=async function(){await D.load();D.render();};
 D.sign=function(id){
   const r=D.byId(id);if(!r)return;const t=r.doc_type,req=t==='PR'||t==='PO';
-  const lbl=t==='PR'?'Approved Date (the date Pak Andri signed the PR) *':t==='PO'?'Signed date / Tgl TTD (the date Pak Andri signed the PO) *':'Signed date (TTD) — leave empty if unknown';
+  const lbl=t==='PR'?'Approved Date (the date the Director signed the PR) *':t==='PO'?'Signed date / Tgl TTD (the date the Director signed the PO) *':'Signed date (TTD) — leave empty if unknown';
   K.modal('Mark as Signed',`<div>Mark <b>${esc(r.number)}</b> as <b>Signed</b>?</div>
     <div class="hint" style="margin:6px 0 12px">After this the document is locked. Changes can only be made through a revision (Rev.).</div>
     <div class="kf"><label class="hint">${lbl}</label><input class="inp" type="date" id="d-ttd" value="${today()}"></div>`,

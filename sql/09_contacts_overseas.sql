@@ -27,13 +27,3 @@ begin
   end if;
   return to_jsonb(r) || jsonb_build_object('used_in', public.siakun_contact_usage(r.id,r.name));
 end;$$;
-
-
-update public.siakun_contacts
-   set pics = jsonb_set(jsonb_set(pics,'{0,phone}','"+62 851-8935-5018"'),'{0,email}','"bjn.jaganusantara@gmail.com"')
- where name = 'CV Bojonegoro Jaga Nusantara';
-update public.siakun_contacts
-   set pics = jsonb_set(pics,'{0,email}','"rsh@areneservices.com"')
- where name = 'Arene Services Pte Ltd';
-select name, tax_status, pics from public.siakun_contacts
- where name in ('CV Bojonegoro Jaga Nusantara','Arene Services Pte Ltd');
