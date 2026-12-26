@@ -1835,6 +1835,125 @@ $FN['siakun_bk_import'] = function (array $a) {
   return tx(function () use ($run, $u, $rows) { $r = $run(); audit($u, 'doc', 'Bank history imported', count($rows) . ' documents'); return $r; });
 };
 
+// ---------- Import rekening koran BSI / Mandiri (bulanan, bisa diulang; aturan Ratu 26 Des 2026) ----------
+// File dibaca di browser. Server mencocokkan tiap baris dengan dokumen yang sudah ada (Bank Transactions, New Payment, Petty Cash),
+// jadi mengunggah file yang sama dua kali tidak membuat dokumen dobel. Yang tersimpan hanya baris yang dipilih user (p_pick).
+function st_ref(string $x): string { return dup_ref(explode('\\', $x)[0]); }
+function st_kind(string $t): string {
+  $t = trim($t); if (preg_match('/tarik tunai|cash withdrawal/i', $t)) return 'cash';
+  if (preg_match('/^(biaya|bea |adm |monthly card charge)/i', $t)) return 'fee'; if (preg_match('/^pajak\b(?!.*trf)/i', $t)) return 'tax';
+  return preg_match('/^(bagi hasil|bunga|jasa giro|interest)/i', $t) ? 'interest' : '';
+}
+// Kunci teks tanpa angka dan nama bulan: "BIAYA ADM CMS APR 26" = "biaya adm cms"
+function st_key(string $t): string { return implode(' ', array_filter(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($t), -1, PREG_SPLIT_NO_EMPTY), fn($w) => !preg_match('/\d/', $w) && !preg_match('/^(jan|feb|mar|apr|mei|may|jun|jul|agu|aug|ags|sep|okt|oct|nov|des|dec)(uari|ruari|et|il|i|ustus|ust|tember|ober|ember|uary|ruary|ch|e|y)?$/', $w))); }
+// Nama lawan transaksi di teks bank, sebagai daftar kata
+function st_target(string $t): array {
+  if (!preg_match('/(?:trf ke|transfer ke)\s*-?\s*(.+)$/iu', $t, $m) && !preg_match('/(?:trf dari|transfer dari)\s*-?\s*(.+)$/iu', $t, $m)) return [];
+  return preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(preg_replace('/^(bank\s+\S+|\d{3}\s*-)\s*/iu', '', trim($m[1]))), -1, PREG_SPLIT_NO_EMPTY);
+}
+function st_check(array $st): array {
+  $bank = s($st['bank'] ?? ''); if (!isset(BK_BANKS[$bank])) throw new ApiError('Bank not recognised'); $n = fn($k) => round((float)numv($st[$k] ?? null), 2);
+  $from = datev(s($st['from'] ?? '')); $to = datev(s($st['to'] ?? '')); $acct = preg_replace('/\D/', '', s($st['acct'] ?? '')); $in = $st['lines'] ?? null;
+  if (!$from || !$to || $from > $to || $acct === '' || !is_array($in)) throw new ApiError('The statement is incomplete: account or period not found'); if (count($in) > 3000) throw new ApiError('Too many lines in one file');
+  $ls = []; $bal = $n('opening'); $sum = ['in' => 0.0, 'out' => 0.0]; $cnt = ['in' => 0, 'out' => 0];
+  foreach (array_values($in) as $i => $l) {
+    $k = 'Statement line ' . ($i + 1) . ': '; $d = datev(s($l['date'] ?? '')); $dir = s($l['dir'] ?? ''); $a = round((float)numv($l['amount'] ?? null), 2); $t = trim(preg_replace('/\s+/u', ' ', s($l['text'] ?? '')));
+    if (!$d || $d < $from || $d > $to) throw new ApiError($k . 'the date is outside the statement period'); if (!in_array($dir, ['in', 'out'], true) || $a <= 0) throw new ApiError($k . 'invalid amount');
+    $bal = round($bal + ($dir === 'in' ? $a : -$a), 2); if (abs($bal - (float)numv($l['bal'] ?? null)) > 0.004) throw new ApiError($k . 'the running balance does not add up. The file may be incomplete or edited.');
+    $sum[$dir] += $a; $cnt[$dir]++; $ref = trim(s($l['ref'] ?? '')); $ls[] = ['i' => $i, 'date' => $d, 'time' => mb_substr(s($l['time'] ?? ''), 0, 8), 'dir' => $dir, 'amount' => $a, 'text' => mb_substr($t, 0, 500), 'ref' => $ref === '-' ? '' : mb_substr($ref, 0, 80), 'kind' => st_kind($t)];
+  }
+  if (abs($bal - $n('closing')) > 0.004 || abs($sum['in'] - $n('total_in')) > 0.004 || abs($sum['out'] - $n('total_out')) > 0.004 || $cnt['in'] !== (int)($st['count_in'] ?? -1) || $cnt['out'] !== (int)($st['count_out'] ?? -1)) throw new ApiError('The lines do not add up to the totals on the statement. The file may be incomplete or edited.');
+  $known = setting_get('bk_acct_' . $bank); if ($known !== null && $known !== $acct) throw new ApiError('This statement is for account ' . $acct . ', but ' . BK_BANKS[$bank][0] . ' in SiAkun uses account ' . $known);
+  return ['bank' => $bank, 'acct' => $acct, 'from' => $from, 'to' => $to, 'opening' => $n('opening'), 'closing' => $n('closing'), 'lines' => $ls];
+}
+// Usulan nama dan akun dari transaksi yang sudah Posted. Akun hanya diusulkan kalau riwayat pihak itu selalu memakai akun yang sama
+function st_suggest(array $l, array $S, array $hist, array $cts, array $fees): array {
+  $bn = $S['bank'] === '1-11200' ? 'Bank BSI' : 'Bank Mandiri'; $o = ['party' => '', 'contact_id' => null, 'account' => '', 'auto' => false]; $ok = fn($c) => ($x = one('SELECT kind,active FROM siakun_accounts WHERE code=?', [$c])) && $x['kind'] === 'Detail' && (int)$x['active'] ? $c : '';
+  if ($l['dir'] === 'in' && $l['ref'] !== '' && isset($fees[st_ref($l['ref']) . '|' . $l['amount']])) return ['party' => $bn, 'contact_id' => null, 'account' => $ok('8-11000'), 'auto' => true, 'refund' => true];
+  if ($l['kind'] === 'cash') return $o;
+  if ($l['kind'] !== '') {
+    $acs = []; $key = st_key($l['text']); foreach ($hist as $h) if ($h['dir'] === $l['dir'] && $h['key'] === $key && count($h['accounts']) === 1) $acs[$h['accounts'][0]] = 1;
+    return ['party' => $bn, 'contact_id' => null, 'account' => count($acs) === 1 ? (string)array_key_first($acs) : (!$acs ? $ok(['fee' => '8-11000', 'tax' => '9-12000', 'interest' => '7-11000'][$l['kind']]) : ''), 'auto' => true];
+  }
+  $t = st_target($l['text']); $best = null; $bl = 0;
+  foreach ($hist as $h) { // nama di bank sama dengan transaksi dulu (mis. nama pemilik rekening beda dari nama supplier)
+    if ($h['dir'] !== $l['dir'] || $h['party'] === '') continue; $c = 0; $ln = 0; foreach ($t as $j => $w) { if (($h['target'][$j] ?? null) !== $w) break; $c++; $ln += strlen($w); }
+    if (($c >= 2 && $ln >= 8 || $c > 0 && $c === count($t)) && $ln > $bl) { $best = $h; $bl = $ln; }
+  }
+  if ($best) { $o['party'] = $best['party']; $o['contact_id'] = $best['contact_id']; }
+  else { $txt = implode('', dup_words($l['text'])); foreach ($cts as $c) { $k = implode('', dup_words((string)$c['name'])); if (strlen($k) >= 5 && strlen($k) > $bl && str_contains($txt, $k)) { $o['party'] = trim((string)$c['name']); $o['contact_id'] = $c['id']; $bl = strlen($k); } } }
+  if ($o['party'] !== '') { $acs = []; foreach ($hist as $h) if ($h['dir'] === $l['dir'] && $h['party'] === $o['party']) foreach ($h['accounts'] as $c) $acs[$c] = 1; if (count($acs) === 1) $o['account'] = $ok((string)array_key_first($acs)); }
+  return $o;
+}
+function st_match(array $S): array {
+  $bank = $S['bank']; $cand = []; $hist = []; $linked = []; $prfs = []; $open = 0.0; $close = 0.0; $lo = (new DateTimeImmutable($S['from']))->modify('-5 days')->format('Y-m-d'); $hi = (new DateTimeImmutable($S['to']))->modify('+5 days')->format('Y-m-d');
+  $rows = q("SELECT id,number,doc_type,doc_date,status,party,contact_id,total,data FROM siakun_docs WHERE doc_type IN ('BKV','PCV','BPV','PRF') AND status NOT IN ('Void','Reversed') ORDER BY doc_date,base_no")->fetchAll();
+  foreach ($rows as &$r) { $r['d'] = jdec($r['data']); unset($r['data']); if ($r['doc_type'] === 'BKV' && !empty($r['d']['no_journal'])) $linked[$r['d']['dup_link']['id']] = 1; } unset($r);
+  foreach ($rows as $r) {
+    $d = $r['d']; $ty = $r['doc_type']; $post = $r['status'] === 'Posted';
+    if ($ty === 'PRF') { $prfs[] = ['id' => $r['id'], 'number' => $r['number'], 'party' => (string)$r['party'], 'paid' => $r['status'] === 'Paid', 'amount' => round((float)$r['total'] - (float)($d['withheld'] ?? 0), 2)]; continue; }
+    $net = 0.0; foreach ($d['journal'] ?? [] as $j) if ($j['account'] === $bank) $net += (float)$j['debit'] - (float)$j['credit']; $net = round($net, 2);
+    if ($post && $net) { if ($r['doc_date'] < $S['from']) $open += $net; if ($r['doc_date'] <= $S['to']) $close += $net; }
+    if ($ty === 'BKV' && $post) { $acs = array_values(array_unique(array_diff(array_column($d['lines'] ?? [], 'account'), [BK_VAT_IN]))); $hist[] = ['dir' => $d['dir'], 'party' => (string)$r['party'], 'contact_id' => $r['contact_id'], 'accounts' => $acs, 'key' => st_key(s($d['stmt'] ?? '')), 'target' => st_target(s($d['stmt'] ?? ''))]; }
+    if ($r['doc_date'] < $lo || $r['doc_date'] > $hi) continue;
+    if ($ty === 'BPV' && isset($linked[$r['id']])) continue; // pasangannya di Bank Transactions yang dicocokkan
+    if ($ty === 'BKV' && !empty($d['no_journal'])) $net = $d['bank'] === $bank ? -(float)$r['total'] : 0.0;
+    elseif (!$post) $net = $ty === 'BKV' && $d['bank'] === $bank ? ($d['dir'] === 'in' ? 1 : -1) * (float)$r['total'] : ($ty === 'BPV' && ($d['pay_from'] ?? '') === $bank && empty($d['no_journal']) ? -(float)$r['total'] : 0.0);
+    if (!$net) continue;
+    $cand[] = ['id' => $r['id'], 'number' => $r['number'], 'type' => $ty, 'date' => $r['doc_date'], 'status' => $r['status'], 'party' => (string)$r['party'], 'dir' => $net > 0 ? 'in' : 'out', 'amount' => abs($net), 'ref' => st_ref(s($d[$ty === 'BKV' ? 'ref' : 'bsi_ref'] ?? '')), 'stmt' => s($d['stmt'] ?? '')];
+  }
+  $hist = array_reverse($hist); $cts = q('SELECT id,name FROM siakun_contacts')->fetchAll(); $fees = []; foreach ($S['lines'] as $l) if ($l['dir'] === 'out' && $l['kind'] === 'fee' && $l['ref'] !== '') $fees[st_ref($l['ref']) . '|' . $l['amount']] = 1;
+  $L = array_map(fn($l) => $l + ['sug' => st_suggest($l, $S, $hist, $cts, $fees), 'st' => 'new'], $S['lines']); $used = [];
+  $days = fn($a, $b) => abs((int)round((strtotime($a) - strtotime($b)) / 86400)); $sure = function ($i, $c) use (&$L, &$used) { $L[$i]['st'] = 'done'; $L[$i]['match'] = array_intersect_key($c, array_flip(['id', 'number', 'type', 'date', 'status', 'party'])); $used[$c['id']] = 1; };
+  $named = function ($l, $c) { // pihak sama?
+    if ($c['stmt'] !== '' && st_key($c['stmt']) === st_key($l['text'])) return true; if ($l['sug']['auto']) return (bool)preg_match('/^bank /i', $c['party']); $k = implode('', dup_words($c['party']));
+    return ($l['sug']['party'] !== '' && dup_name($l['sug']['party'], $c['party'])) || (strlen($k) >= 5 && str_contains(implode('', dup_words($l['text'])), $k));
+  };
+  foreach ([1, 2, 3] as $pass) for ($n = 0; $n <= ($pass === 1 ? 5 : 3); $n++) foreach ($L as $i => $l) { // 1 = nomor referensi sama, 2 = kas kecil dari tarik tunai / nama sama, 3 = kas kecil dari transfer
+    if ($l['st'] !== 'new') continue; $ref = st_ref($l['ref']);
+    foreach ($cand as $c) {
+      if (isset($used[$c['id']]) || $c['dir'] !== $l['dir'] || abs($c['amount'] - $l['amount']) > 0.004 || $days($c['date'], $l['date']) !== $n) continue; $same = strlen($ref) >= 4 && $c['ref'] === $ref; $diff = $c['ref'] !== '' && $ref !== '' && !$same;
+      if ($pass === 1 ? $same : (!$diff && ($c['type'] === 'PCV' ? ($pass === 2 ? $l['kind'] === 'cash' : !$l['sug']['auto'] && $l['sug']['party'] === '') : $pass === 2 && $named($l, $c)))) { $sure($i, $c); break; }
+    }
+  }
+  $day = []; foreach ($L as $i => $l) if ($l['st'] === 'new' && $l['kind'] === 'cash') $day[$l['date']][] = $i; // beberapa tarik tunai sehari dicatat sebagai satu Cash In
+  foreach ($day as $dt => $ix) { $t = array_sum(array_map(fn($i) => $L[$i]['amount'], $ix)); foreach ($cand as $c) if (count($ix) > 1 && !isset($used[$c['id']]) && $c['type'] === 'PCV' && $c['dir'] === 'out' && abs($c['amount'] - $t) < 0.005 && $days($c['date'], $dt) <= 3) { foreach ($ix as $i) $sure($i, $c); break; } }
+  foreach ($L as $i => $l) if ($l['st'] === 'new' && !$l['sug']['auto']) foreach ($cand as $c) if (!isset($used[$c['id']]) && $c['dir'] === $l['dir'] && abs($c['amount'] - $l['amount']) < 0.005 && $days($c['date'], $l['date']) <= 3) { $sure($i, $c); $L[$i]['st'] = 'maybe'; break; }
+  foreach ($L as $i => $l) {
+    if ($l['st'] === 'new' && $l['kind'] === 'cash') $L[$i]['st'] = 'cash';
+    if ($l['st'] === 'new' && $l['dir'] === 'out' && !$l['sug']['auto']) foreach ($prfs as $p) if ($named($l, ['party' => $p['party'], 'stmt' => ''])) { // supplier yang memakai PRF: lewat New Payment, akun tidak diusulkan
+      $L[$i]['supplier'] = true; $L[$i]['sug']['account'] = ''; if (!$p['paid'] && abs($p['amount'] - $l['amount']) < 1) { $L[$i]['prf'] = ['id' => $p['id'], 'number' => $p['number']]; break; }
+    }
+  }
+  $extra = array_values(array_map(fn($c) => array_diff_key($c, ['ref' => 1, 'stmt' => 1]), array_filter($cand, fn($c) => !isset($used[$c['id']]) && $c['date'] >= $S['from'] && $c['date'] <= $S['to'])));
+  return ['bank' => $bank, 'from' => $S['from'], 'to' => $S['to'], 'opening' => $S['opening'], 'closing' => $S['closing'], 'book_open' => round($open, 2), 'book_close' => round($close, 2), 'lines' => $L, 'extra' => $extra];
+}
+$FN['siakun_bk_stmt'] = function (array $a) {
+  $u = require_session($a['p_session_token'] ?? null); $st = $a['p_stmt'] ?? null; if (!is_array($st)) throw new ApiError('No data'); $S = st_check($st); $pick = $a['p_pick'] ?? null;
+  if (!is_array($pick) || !$pick) return st_match($S); // cek saja, tidak menyimpan apa pun
+  return tx(function () use ($S, $pick, $u) {
+    q("INSERT IGNORE INTO siakun_settings(`key`,value,updated_by,updated_at) VALUES('bk_stmt_lock','1','system',?)", [now6()]); q("SELECT value FROM siakun_settings WHERE `key`='bk_stmt_lock' FOR UPDATE"); // dua user tidak bisa import bersamaan
+    $M = st_match($S); $post = is_admin_role($u); $sign = bk_sign($u['username']); $made = [];
+    foreach ($M['lines'] as $i => $l) {
+      $p = $pick[$i] ?? null; if (!is_array($p)) continue; $k = 'Statement line ' . ($i + 1) . ' (' . $l['date'] . ', ' . number_format($l['amount'], 2, '.', ',') . '): ';
+      if ($l['st'] === 'done') throw new ApiError($k . 'already recorded as ' . $l['match']['number'] . '. Check the file again.'); if ($l['st'] === 'cash') throw new ApiError($k . 'a cash withdrawal is recorded in Petty Cash');
+      $party = trim(s($p['party'] ?? '')); if ($party === '') throw new ApiError($k . ($l['dir'] === 'in' ? 'Received From' : 'Paid To') . ' is required'); if (ulen($party) > 200) throw new ApiError($k . 'the name is too long');
+      try { $lines = bk_lines([['account' => s($p['account'] ?? ''), 'amount' => (string)$l['amount'], 'desc' => s($p['desc'] ?? '')]], $S['bank']); } catch (ApiError $e) { throw new ApiError($k . preg_replace('/^Line 1: /', '', $e->getMessage())); }
+      $c = one('SELECT id,name FROM siakun_contacts WHERE LOWER(TRIM(name))=LOWER(?)', [$party]); if ($c) $party = trim((string)$c['name']);
+      $doc = ['dir' => $l['dir'], 'bank' => $S['bank'], 'date' => $l['date'], 'party' => $party, 'contact_id' => $c['id'] ?? null, 'ref' => $l['ref'], 'stmt' => $l['text'], 'note' => '', 'lines' => $lines, 'files' => [], 'statement' => ['from' => $S['from'], 'to' => $S['to'], 'line' => $i + 1, 'time' => $l['time'], 'by' => $u['username'], 'at' => now6()], 'sign' => $sign];
+      if ($l['st'] === 'maybe') {
+        $why = preg_replace('/\s+/u', ' ', trim(s($p['reason'] ?? ''))); if (ulen($why) < 3) throw new ApiError($k . 'the reason is required because ' . $l['match']['number'] . ' has the same amount'); if (ulen($why) > 300) throw new ApiError($k . 'the reason is too long');
+        $doc['dup_ok'][] = ['id' => $l['match']['id'], 'number' => $l['match']['number']]; prf_mark_log($doc, $u, 'Possible duplicate', $l['match']['number'] . ' · ' . $l['match']['date'] . ' · IDR ' . number_format($l['amount'], 2, '.', ','), 'Imported anyway', $why);
+      }
+      if ($post) { $doc['posted_at'] = now6(); $doc['posted_by'] = $u['username']; } $doc['journal'] = bk_journal($doc);
+      $r = bk_row(bk_insert($u, $doc, $post ? 'Posted' : 'Draft')); $made[] = ['i' => $i, 'id' => $r['id'], 'number' => $r['number']]; if (!empty($doc['date_log'])) dup_audit($u, $r, $doc, 0);
+    }
+    if (!$made) throw new ApiError('Nothing to import'); if (setting_get('bk_acct_' . $S['bank']) === null) setting_put('bk_acct_' . $S['bank'], $S['acct']);
+    audit($u, 'doc', 'Bank statement imported', BK_BANKS[$S['bank']][0] . ' ' . $S['from'] . ' to ' . $S['to'] . ' · ' . count($made) . ' documents: ' . implode(', ', array_column($made, 'number')));
+    return st_match($S) + ['made' => $made, 'posted' => $post];
+  });
+};
+
 // ---------- PRF/BPV tertaut Bank Transactions: TANPA jurnal (jurnalnya tetap di dokumen bank) ----------
 function lk_bank(string $num): array {
   $b = one("SELECT * FROM siakun_docs WHERE doc_type='BKV' AND number=? FOR UPDATE", [$num]);
