@@ -2159,7 +2159,7 @@ function ensure_reg_schema(): void {
     uniq_key VARCHAR(60) NULL, created_by VARCHAR(100) NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NULL, updated_at DATETIME(6) NOT NULL,
     UNIQUE KEY reg_uq(uniq_key), KEY(kind,year,seq), KEY(ref_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
   if ((int)val('SELECT COUNT(*) FROM siakun_reg_kinds') === 0) foreach (REG_KINDS as $i => $k) q('INSERT IGNORE INTO siakun_reg_kinds VALUES(?,?,?,?,?,?,?,?,?,?)', [$k[0], $k[1], $k[2], $k[3], $k[4], $k[5], $k[6], $k[7], $k[8], ($i + 1) * 10]);
-  if ((int)val('SELECT COUNT(*) FROM siakun_reg_codes') === 0) foreach (REG_CODES as $i => $c) q('INSERT IGNORE INTO siakun_reg_codes VALUES(?,?,?)', [$c[0], $c[1], ($i + 1) * 10]);
+  if ((int)val('SELECT COUNT(*) FROM siakun_reg_codes') === 0) foreach (REG_CODES as $i => $c) q('INSERT IGNORE INTO siakun_reg_codes(code,meaning,sort) VALUES(?,?,?)', [$c[0], $c[1], ($i + 1) * 10]);
   if (setting_get('reg_backfill_v1') === null) { reg_backfill(); setting_put('reg_backfill_v1', now6()); }
 }
 function reg_key(string $k, int $y, int $n): string { return $k . '|' . $y . '|' . $n; }
@@ -2303,15 +2303,6 @@ $FN['siakun_reg_kind_save'] = function (array $a) {
   audit($u, 'register', 'Document type added', $code . ' ' . $name . ' ' . $pat);
   return true;
 };
-$FN['siakun_reg_code_save'] = function (array $a) {
-  $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
-  $code = strtoupper(trim(s($a['p_code'] ?? ''))); $m = trim(s($a['p_meaning'] ?? ''));
-  if (!preg_match('/^[A-Z0-9]{2,10}$/', $code) || $m === '') throw new ApiError('Code (2–10 letters) and meaning are required');
-  if (one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Code ' . $code . ' already exists');
-  q('INSERT INTO siakun_reg_codes VALUES(?,?,?)', [$code, $m, (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_codes')]);
-  audit($u, 'register', 'Letter code added', $code . ' ' . $m);
-  return true;
-};
 // Import sheet REGISTER (sekali). Baris apa adanya; nomor dobel ditandai "Duplicate (legacy)", tidak diubah.
 $FN['siakun_reg_import'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']); ensure_reg_schema();
@@ -2350,14 +2341,24 @@ $FN['siakun_reg_import'] = function (array $a) {
 };
 
 // =====================================================================
-//  LETTERS — dokumen bernomor AMS selain Quotation/PR/PO/DO/CI/PRF/BPV (aturan Ratu 26 Des 2026)
+//  DOCUMENTS (kode lama: letters) — dokumen bernomor AMS selain Quotation/PR/PO/DO/CI/PRF/BPV (aturan Ratu 26 Des 2026)
 //  Draft tanpa nomor. Finalize = nomor dari counter Document Register yang sama dengan Reserve Number, dokumen terkunci.
 //  Sesudah Finalize hanya lewat Rev (versi asli tetap ada). Batal = CANCELLED, tidak pernah dihapus.
 //  Template disimpan di database (tidak di repo); hanya Admin/Director yang mengubah.
 // =====================================================================
 const LT_PRIVATE = ['PKWT', 'SU:SKB', 'SU:EM', 'SU:PKS']; // kontrak: hanya Admin/Director yang membuat dan melihat
+const LT_HR = 'Contract & HR'; // semua kode di grup ini juga hanya untuk Admin/Director
+const LT_CODES = ['SK' => ['Power of Attorney', 'General'], 'ADM' => ['Administrative Letter', 'General'], 'DIR' => ['Letter from the Director', 'General'], 'BD' => ['Business Development Letter', 'General'], 'SPNG' => ['Cover Letter (Proposal)', 'General'], 'KLP' => ['Scope of Work Clarification', 'General'], 'REF' => ['Bank Reference Request', 'Bank'],
+  'SPPKP' => ['Statement for VAT Registration (PKP)', 'Tax'], 'SPP' => ['Statement of No Income Yet', 'Tax'], 'LKN' => ['Nil Financial Report', 'Tax'], 'SPUP' => ['Statement of No Tax Debt', 'Tax'], 'EM' => ['EM Partner Agreement', LT_HR], 'SKB' => ['Mutual Agreement', LT_HR], 'PKS' => ['Subcontract Agreement', LT_HR]];
 function ensure_letter_schema(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v1') !== null) return; ensure_reg_schema();
+  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v2') !== null) return; ensure_reg_schema(); if (setting_get('letters_v1') === null) letter_schema_v1();
+  // kode surat: nama Inggris, grup, aktif/nonaktif
+  q("ALTER TABLE siakun_reg_codes ADD COLUMN IF NOT EXISTS name_en VARCHAR(150) NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS grp VARCHAR(40) NOT NULL DEFAULT 'Other', ADD COLUMN IF NOT EXISTS active TINYINT(1) NOT NULL DEFAULT 1");
+  foreach (LT_CODES as $c => [$n, $g]) q('UPDATE siakun_reg_codes SET name_en=?, grp=? WHERE code=?', [$n, $g, $c]); q("UPDATE siakun_reg_codes SET name_en=meaning WHERE name_en=''");
+  q("UPDATE siakun_letter_tpl SET data=JSON_SET(data,'\$.grp','Bank') WHERE kind='SU' AND code='ADM' AND name='Bank Account Opening Letter'");
+  setting_put('letters_v2', now6());
+}
+function letter_schema_v1(): void {
   q('CREATE TABLE IF NOT EXISTS siakun_letters(id CHAR(36) PRIMARY KEY, root_id CHAR(36) NOT NULL, rev INT NOT NULL DEFAULT 0, kind VARCHAR(12) NOT NULL, code VARCHAR(12) NOT NULL DEFAULT \'\', lang CHAR(2) NOT NULL, status VARCHAR(12) NOT NULL, year INT NULL, seq INT NULL, number VARCHAR(150) NOT NULL DEFAULT \'\', doc_date DATE NOT NULL, subject TEXT NOT NULL, party TEXT NOT NULL,
     data LONGTEXT NOT NULL, created_by VARCHAR(100) NOT NULL, created_at DATETIME(6) NOT NULL, updated_by VARCHAR(100) NOT NULL, updated_at DATETIME(6) NOT NULL, KEY(root_id), KEY(status), KEY(doc_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
   q('CREATE TABLE IF NOT EXISTS siakun_letter_tpl(id CHAR(36) PRIMARY KEY, kind VARCHAR(12) NOT NULL, code VARCHAR(12) NOT NULL DEFAULT \'\', lang CHAR(2) NOT NULL, name VARCHAR(150) NOT NULL, active TINYINT(1) NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0, data LONGTEXT NOT NULL, updated_by VARCHAR(100) NOT NULL, updated_at DATETIME(6) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
@@ -2366,7 +2367,7 @@ function ensure_letter_schema(): void {
   setting_put('letters_v1', now6());
 }
 function lt_key(string $k, string $c): string { return $k . ($c !== '' ? ':' . $c : ''); }
-function lt_private(string $k, string $c): bool { return in_array(lt_key($k, $c), LT_PRIVATE, true); }
+function lt_private(string $k, string $c): bool { static $g = null; if (in_array(lt_key($k, $c), LT_PRIVATE, true)) return true; if ($c === '') return false; if ($g === null) $g = q('SELECT code,grp FROM siakun_reg_codes')->fetchAll(PDO::FETCH_KEY_PAIR); return ($g[$c] ?? '') === LT_HR; }
 function lt_sees(array $u, array $r): bool { return is_admin_role($u) || $r['created_by'] === $u['username'] || !lt_private($r['kind'], $r['code']); }
 function lt_user(array $a, ?array $roles = null): array { $u = require_session($a['p_session_token'] ?? null, $roles); need_menu($u, 'letters'); ensure_letter_schema(); return $u; }
 // Isi dokumen: hanya tag dan atribut di daftar ini yang disimpan
@@ -2385,15 +2386,15 @@ function lt_html(string $h): string {
 }
 function lt_out(array $r): array { return ['id' => $r['id'], 'root_id' => $r['root_id'], 'rev' => (int)$r['rev'], 'kind' => $r['kind'], 'code' => $r['code'], 'lang' => $r['lang'], 'status' => $r['status'], 'number' => $r['number'], 'doc_date' => $r['doc_date'], 'subject' => $r['subject'], 'party' => $r['party'], 'data' => jdec($r['data']), 'created_by' => $r['created_by'], 'updated_by' => $r['updated_by'], 'updated_at' => $r['updated_at']]; }
 function lt_tpl_out(array $r): array { return ['id' => $r['id'], 'kind' => $r['kind'], 'code' => $r['code'], 'lang' => $r['lang'], 'name' => $r['name'], 'active' => (bool)$r['active'], 'data' => jdec($r['data'])]; }
-function lt_get(array $u, string $id): array { $r = one('SELECT * FROM siakun_letters WHERE id=? FOR UPDATE', [$id]); if (!$r || !lt_sees($u, $r)) throw new ApiError('Letter not found'); return $r; }
-function lt_own(array $u, array $r): void { if (!is_admin_role($u) && $r['created_by'] !== $u['username']) throw new ApiError('Only the person who made this letter, Admin or Director can do this', 403); }
+function lt_get(array $u, string $id): array { $r = one('SELECT * FROM siakun_letters WHERE id=? FOR UPDATE', [$id]); if (!$r || !lt_sees($u, $r)) throw new ApiError('Document not found'); return $r; }
+function lt_own(array $u, array $r): void { if (!is_admin_role($u) && $r['created_by'] !== $u['username']) throw new ApiError('Only the person who made this document, Admin or Director can do this', 403); }
 function lt_str($v, int $max, string $what): string { $v = trim(s($v ?? '')); if (ulen($v) > $max) throw new ApiError($what . ' is too long'); return $v; }
 // Bagian data yang sama untuk dokumen dan template
 function lt_data(array $p): array {
   $f = []; foreach (is_array($p['f'] ?? null) ? $p['f'] : [] as $k => $v) { $k = lt_str((string)$k, 100, 'Field name'); if ($k !== '') $f[$k] = lt_str($v, 2000, $k); }
   $sg = []; foreach (array_slice(is_array($p['signs'] ?? null) ? array_values($p['signs']) : [], 0, 2) as $x) $sg[] = ['label' => lt_str($x['label'] ?? '', 200, 'Signature label'), 'name' => lt_str($x['name'] ?? '', 150, 'Signatory name'), 'title' => lt_str($x['title'] ?? '', 150, 'Job title'), 'org' => lt_str($x['org'] ?? '', 200, 'Company'), 'auto' => !empty($x['auto'])];
   $to = []; foreach (['name', 'position', 'company', 'address'] as $k) $to[$k] = lt_str($p['to'][$k] ?? '', 500, 'Recipient ' . $k); $to['contact_id'] = s($p['to']['contact_id'] ?? '') ?: null;
-  $body = lt_html(s($p['body'] ?? '')); if (strlen($body) > 400000) throw new ApiError('The letter is too long');
+  $body = lt_html(s($p['body'] ?? '')); if (strlen($body) > 400000) throw new ApiError('The document is too long');
   return ['layout' => ($p['layout'] ?? '') === 'title' ? 'title' : 'letter', 'title' => lt_str($p['title'] ?? '', 300, 'Title'), 'to' => $to, 'person' => !empty($p['person']), 'enclosure' => lt_str($p['enclosure'] ?? '', 300, 'Enclosure'), 'f' => $f ?: new stdClass, 'body' => $body, 'signs' => $sg, 'mt' => lt_str($p['mt'] ?? '', 60, 'Stamp duty note')];
 }
 // nama penanda tangan: semua satu kata atau semua nama lengkap
@@ -2402,11 +2403,24 @@ function lt_images(array &$d, array $u): void { // TTD dan cap: hanya Admin/Dire
   $s = $d['use_sig'] ?? ''; unset($d['img']); if (!is_admin_role($u)) { $d['use_sig'] = ''; $d['use_stamp'] = false; return; }
   $img = []; if ($s !== '' && ($v = val('SELECT signature FROM siakun_signers WHERE code=?', [$s]))) $img['sig'] = $v; if (!empty($d['use_stamp']) && ($v = setting_get('company_stamp'))) $img['stamp'] = $v; if ($img) $d['img'] = $img;
 }
+function lt_code_used(string $c): bool { static $u = null; if ($u === null) $u = array_flip(array_merge(q("SELECT DISTINCT code FROM siakun_doc_register WHERE code<>''")->fetchAll(PDO::FETCH_COLUMN), q('SELECT DISTINCT code FROM siakun_letters')->fetchAll(PDO::FETCH_COLUMN), q('SELECT DISTINCT code FROM siakun_letter_tpl')->fetchAll(PDO::FETCH_COLUMN))); return isset($u[$c]); }
+// Kode surat: tambah, ubah, aktif/nonaktif. Tidak ada hapus. Kode yang sudah dipakai tidak bisa diganti hurufnya.
+$FN['siakun_letter_code_save'] = function (array $a) {
+  $u = lt_user($a, ['Admin', 'Director']); $p = $a['p_code'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data'); $old = s($p['old'] ?? ''); $code = strtoupper(trim(s($p['code'] ?? ''))); $n = lt_str($p['name'] ?? '', 150, 'Name'); $g = lt_str($p['grp'] ?? '', 40, 'Group') ?: 'Other';
+  if (!preg_match('/^[A-Z0-9]{2,10}$/', $code)) throw new ApiError('The code must be 2 to 10 letters or numbers'); if ($n === '') throw new ApiError('Name is required');
+  return tx(function () use ($u, $p, $old, $code, $n, $g) {
+    $o = $old !== '' ? one('SELECT * FROM siakun_reg_codes WHERE code=? FOR UPDATE', [$old]) : null; if ($old !== '' && !$o) throw new ApiError('Code not found'); if ($code !== $old && one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Code ' . $code . ' already exists');
+    if ($o && $code !== $old && lt_code_used($old)) throw new ApiError('Code ' . $old . ' is already used in documents, so it cannot be renamed'); if ($o && in_array('SU:' . $old, LT_PRIVATE, true) && $g !== LT_HR) throw new ApiError('Contracts stay in the group ' . LT_HR);
+    $act = array_key_exists('active', $p) ? (empty($p['active']) ? 0 : 1) : 1;
+    if ($o) q('UPDATE siakun_reg_codes SET code=?, name_en=?, grp=?, active=? WHERE code=?', [$code, $n, $g, $act, $old]); else q('INSERT INTO siakun_reg_codes(code,meaning,sort,name_en,grp,active) VALUES(?,?,?,?,?,1)', [$code, $n, (int)val('SELECT COALESCE(MAX(sort),0)+10 FROM siakun_reg_codes'), $n, $g]);
+    audit($u, 'register', $o ? 'Letter code changed' : 'Letter code added', $code . ' ' . $n . ' · ' . $g . ($o && !$act ? ' · inactive' : '')); return ['code' => $code];
+  });
+};
 $FN['siakun_letter_list'] = function (array $a) {
   $u = lt_user($a); $y = (int)substr(wib_today(), 0, 4); $ks = q('SELECT * FROM siakun_reg_kinds WHERE native=0 ORDER BY sort')->fetchAll(); $adm = is_admin_role($u);
   $tp = array_map('lt_tpl_out', q('SELECT * FROM siakun_letter_tpl ORDER BY sort,name,lang')->fetchAll()); if (!$adm) $tp = array_values(array_filter($tp, fn($t) => $t['active'] && !lt_private($t['kind'], $t['code'])));
   $rows = array_map('lt_out', array_values(array_filter(q('SELECT * FROM siakun_letters ORDER BY doc_date DESC, created_at DESC')->fetchAll(), fn($r) => lt_sees($u, $r))));
-  return ['rows' => $rows, 'tpls' => $tp, 'year' => $y, 'kinds' => array_map(fn($k) => ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'uses_code' => (bool)$k['uses_code'], 'needs_mpo' => (bool)$k['needs_mpo'], 'next' => reg_next($k, $y)], $ks), 'codes' => $adm ? q('SELECT code,meaning FROM siakun_reg_codes ORDER BY sort,code')->fetchAll() : [],
+  return ['rows' => $rows, 'tpls' => $tp, 'year' => $y, 'kinds' => array_map(fn($k) => ['code' => $k['code'], 'name' => $k['name'], 'pattern' => $k['pattern'], 'uses_code' => (bool)$k['uses_code'], 'needs_mpo' => (bool)$k['needs_mpo'], 'next' => reg_next($k, $y)], $ks), 'codes' => array_values(array_filter(array_map(fn($c) => ['code' => $c['code'], 'name' => $c['name_en'], 'grp' => $c['grp'], 'active' => (bool)$c['active']] + ($adm ? ['used' => lt_code_used($c['code'])] : []), q('SELECT * FROM siakun_reg_codes ORDER BY sort,code')->fetchAll()), fn($c) => $adm || $c['active'] && !lt_private('SU', $c['code']))),
     'signers' => array_map(fn($r) => ['code' => $r['code'], 'name' => $r['name'], 'title' => $r['title'], 'has' => (string)$r['signature'] !== '', 'sig' => $adm ? $r['signature'] : null], q('SELECT * FROM siakun_signers ORDER BY code')->fetchAll())];
 };
 $FN['siakun_letter_save'] = function (array $a) {
@@ -2416,6 +2430,7 @@ $FN['siakun_letter_save'] = function (array $a) {
     $k = one('SELECT * FROM siakun_reg_kinds WHERE code=? AND native=0', [$old['kind'] ?? s($p['kind'] ?? '')]); if (!$k) throw new ApiError('Choose a document type');
     $code = $old['code'] ?? ((int)$k['uses_code'] ? s($p['code'] ?? '') : ''); if ((int)$k['uses_code'] && !one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Choose a letter code');
     if (!is_admin_role($u) && lt_private($k['code'], $code)) throw new ApiError('Contracts are made by Admin or Director', 403);
+    if (!$old && $code !== '' && !(int)val('SELECT active FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('This letter code is no longer active');
     $lang = $old['lang'] ?? (s($p['lang'] ?? '') === 'id' ? 'id' : 'en'); $d = datev(s($p['doc_date'] ?? '')); if (!$d) throw new ApiError('Date is required'); if ($old && (int)$old['rev'] > 0 && substr($d, 0, 4) !== (string)$old['year']) throw new ApiError('A revision stays in the same year as the original');
     $x = lt_data($p) + ['tpl' => s($p['tpl'] ?? ''), 'mpo' => null, 'do_id' => s($p['do_id'] ?? '')]; if ((int)$k['needs_mpo'] && s($p['mpo'] ?? '') !== '') { $x['mpo'] = (int)$p['mpo']; if ($x['mpo'] < 1 || $x['mpo'] > 12) throw new ApiError('Invalid PO month'); }
     $x['use_sig'] = is_admin_role($u) ? lt_str($p['use_sig'] ?? '', 20, 'Signature') : ''; $x['use_stamp'] = is_admin_role($u) && !empty($p['use_stamp']); if ($old) foreach (['rev_of', 'rev_note', 'mpo'] as $z) if (isset(jdec($old['data'])[$z]) && (int)$old['rev'] > 0) $x[$z] = jdec($old['data'])[$z];
@@ -2429,13 +2444,13 @@ $FN['siakun_letter_save'] = function (array $a) {
 function lt_blank(array $r, array $d): array {
   $o = []; $f = (array)$d['f']; $to = $d['to']; preg_match_all('/<span[^>]*data-k="([^"]*)"[^>]*>/', $d['body'], $m, PREG_SET_ORDER);
   foreach ($m as $x) { $k = html_entity_decode($x[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'); if (preg_match('/data-t="(words|end|sum|mul)"/', $x[0])) continue; if ($k !== '' && $k[0] === '@') { $t = substr($k, 1); if (in_array($t, ['name', 'position', 'company', 'address'], true) && trim($to[$t]) === '') $o['Recipient ' . $t] = 1; continue; } if (trim((string)($f[$k] ?? '')) === '') $o[$k] = 1; }
-  if (trim($r['subject']) === '') $o['Subject'] = 1; if (trim($r['party']) === '') $o['To'] = 1; foreach ($d['signs'] as $i => $s) if ($s['name'] === '') $o['Signatory ' . ($i + 1)] = 1; return array_keys($o);
+  if (trim($r['subject']) === '') $o['Subject'] = 1; if (trim($r['party']) === '' && $d['layout'] === 'letter') $o['To'] = 1; foreach ($d['signs'] as $i => $s) if ($s['name'] === '') $o['Signatory ' . ($i + 1)] = 1; return array_keys($o);
 }
 $FN['siakun_letter_finalize'] = function (array $a) {
   $u = lt_user($a);
   return tx(function () use ($a, $u) {
     $r = lt_get($u, s($a['p_id'] ?? '')); lt_own($u, $r); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be finalized'); $d = jdec($r['data']); $k = one('SELECT * FROM siakun_reg_kinds WHERE code=?', [$r['kind']]);
-    if ($b = lt_blank($r, $d)) throw new ApiError('Still empty: ' . implode(', ', $b)); if (trim(strip_tags($d['body'])) === '') throw new ApiError('The letter has no content');
+    if ($b = lt_blank($r, $d)) throw new ApiError('Still empty: ' . implode(', ', $b)); if (trim(strip_tags($d['body'])) === '') throw new ApiError('The document has no content');
     if (lt_mixed($d) && empty($a['p_name_ok'])) throw new ApiError('Signatory names must use the same format: all one word or all full names'); if ((int)$k['needs_mpo'] && empty($d['mpo'])) throw new ApiError('Choose the month AMS received the customer PO');
     $dt = $r['doc_date']; if (!$d['f']) $d['f'] = new stdClass; lt_images($d, $u); $d['final'] = ['by' => $u['username'], 'at' => now6()]; if (lt_mixed($d)) $d['name_ok'] = true;
     if ((int)$r['rev'] > 0) { // revisi: nomor sama + Rev.n, versi sebelumnya tetap tersimpan
@@ -2454,7 +2469,7 @@ $FN['siakun_letter_finalize'] = function (array $a) {
 $FN['siakun_letter_revise'] = function (array $a) {
   $u = lt_user($a);
   return tx(function () use ($a, $u) {
-    $r = lt_get($u, s($a['p_id'] ?? '')); lt_own($u, $r); if ($r['status'] !== 'Final') throw new ApiError('Only a Final letter can be revised'); if (one("SELECT id FROM siakun_letters WHERE root_id=? AND status='Draft'", [$r['root_id']])) throw new ApiError('There is already a draft revision of this letter');
+    $r = lt_get($u, s($a['p_id'] ?? '')); lt_own($u, $r); if ($r['status'] !== 'Final') throw new ApiError('Only a Final document can be revised'); if (one("SELECT id FROM siakun_letters WHERE root_id=? AND status='Draft'", [$r['root_id']])) throw new ApiError('There is already a draft revision of this document');
     $rev = (int)$r['rev'] + 1; $d = jdec($r['data']); unset($d['img'], $d['final'], $d['name_ok']); $d['rev_of'] = $r['id']; if (!$d['f']) $d['f'] = new stdClass; $id = uuid4();
     q("INSERT INTO siakun_letters(id,root_id,rev,kind,code,lang,status,year,seq,doc_date,subject,party,data,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,'Draft',?,?,?,?,?,?,?,?,?,?)", [$id, $r['root_id'], $rev, $r['kind'], $r['code'], $r['lang'], $r['year'], $r['seq'], $r['doc_date'], $r['subject'], $r['party'], jenc($d), $u['username'], now6(), $u['username'], now6()]);
     audit($u, 'letter', 'Letter revision started', $r['number'] . ' → Rev.' . $rev); return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$id]));
@@ -2464,8 +2479,8 @@ $FN['siakun_letter_revise'] = function (array $a) {
 $FN['siakun_letter_cancel'] = function (array $a) {
   $u = lt_user($a);
   return tx(function () use ($a, $u) {
-    $r = lt_get($u, s($a['p_id'] ?? '')); $why = lt_str($a['p_reason'] ?? '', 300, 'Reason'); if (!in_array($r['status'], ['Draft', 'Final'], true)) throw new ApiError('This letter cannot be cancelled');
-    if ($r['status'] === 'Draft') lt_own($u, $r); else { if (!is_admin_role($u)) throw new ApiError('Only Admin or Director can cancel a Final letter', 403); if ($why === '') throw new ApiError('Reason is required'); }
+    $r = lt_get($u, s($a['p_id'] ?? '')); $why = lt_str($a['p_reason'] ?? '', 300, 'Reason'); if (!in_array($r['status'], ['Draft', 'Final'], true)) throw new ApiError('This document cannot be cancelled');
+    if ($r['status'] === 'Draft') lt_own($u, $r); else { if (!is_admin_role($u)) throw new ApiError('Only Admin or Director can cancel a Final document', 403); if ($why === '') throw new ApiError('Reason is required'); }
     $d = jdec($r['data']); if (!$d['f']) $d['f'] = new stdClass; $d['cancel'] = ['by' => $u['username'], 'at' => now6(), 'reason' => $why]; q("UPDATE siakun_letters SET status='Cancelled', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
     audit($u, 'letter', 'Letter cancelled', ($r['number'] ?: 'Draft') . ' · ' . $r['subject'] . ($why !== '' ? ' · ' . $why : '')); return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$r['id']]));
   });
@@ -2474,13 +2489,13 @@ $FN['siakun_letter_cancel'] = function (array $a) {
 $FN['siakun_letter_sign'] = function (array $a) {
   $u = lt_user($a, ['Admin', 'Director']);
   return tx(function () use ($a, $u) {
-    $r = lt_get($u, s($a['p_id'] ?? '')); if ($r['status'] !== 'Final') throw new ApiError('Only for a Final letter'); $d = jdec($r['data']); if (!$d['f']) $d['f'] = new stdClass; $d['use_sig'] = s($a['p_sig'] ?? ''); $d['use_stamp'] = !empty($a['p_stamp']); lt_images($d, $u);
+    $r = lt_get($u, s($a['p_id'] ?? '')); if ($r['status'] !== 'Final') throw new ApiError('Only for a Final document'); $d = jdec($r['data']); if (!$d['f']) $d['f'] = new stdClass; $d['use_sig'] = s($a['p_sig'] ?? ''); $d['use_stamp'] = !empty($a['p_stamp']); lt_images($d, $u);
     q('UPDATE siakun_letters SET data=?, updated_by=?, updated_at=? WHERE id=?', [jenc($d), $u['username'], now6(), $r['id']]); audit($u, 'letter', 'Signature / stamp changed', $r['number'] . ' · ' . ($d['use_sig'] !== '' ? 'signature ' . $d['use_sig'] : 'no signature') . ', ' . ($d['use_stamp'] ? 'stamp' : 'no stamp')); return lt_out(one('SELECT * FROM siakun_letters WHERE id=?', [$r['id']]));
   });
 };
 function lt_tpl_put(array $p, array $u, int $sort): string {
   $k = one('SELECT * FROM siakun_reg_kinds WHERE code=? AND native=0', [s($p['kind'] ?? '')]); if (!$k) throw new ApiError('Choose a document type'); $code = (int)$k['uses_code'] ? s($p['code'] ?? '') : ''; if ((int)$k['uses_code'] && !one('SELECT code FROM siakun_reg_codes WHERE code=?', [$code])) throw new ApiError('Choose a letter code (' . $code . ')');
-  $name = lt_str($p['name'] ?? '', 150, 'Name'); if ($name === '') throw new ApiError('Name is required'); $lang = s($p['lang'] ?? '') === 'id' ? 'id' : 'en'; $d = lt_data($p['data'] ?? []) + ['subject' => lt_str($p['data']['subject'] ?? '', 500, 'Subject')]; if (trim(strip_tags($d['body'])) === '') throw new ApiError('The template has no content'); $id = s($p['id'] ?? '');
+  $name = lt_str($p['name'] ?? '', 150, 'Name'); if ($name === '') throw new ApiError('Name is required'); $lang = s($p['lang'] ?? '') === 'id' ? 'id' : 'en'; $d = lt_data($p['data'] ?? []) + ['subject' => lt_str($p['data']['subject'] ?? '', 500, 'Subject'), 'grp' => lt_str($p['data']['grp'] ?? '', 40, 'Group')]; if (trim(strip_tags($d['body'])) === '') throw new ApiError('The template has no content'); $id = s($p['id'] ?? '');
   $dup = one('SELECT id FROM siakun_letter_tpl WHERE kind=? AND code=? AND lang=? AND name=? AND id<>?', [$k['code'], $code, $lang, $name, $id]); if ($dup) throw new ApiError('A template with this name, type and language already exists');
   if ($id !== '') { if (!one('SELECT id FROM siakun_letter_tpl WHERE id=?', [$id])) throw new ApiError('Template not found'); q('UPDATE siakun_letter_tpl SET kind=?,code=?,lang=?,name=?,active=?,data=?,updated_by=?,updated_at=? WHERE id=?', [$k['code'], $code, $lang, $name, empty($p['active']) ? 0 : 1, jenc($d), $u['username'], now6(), $id]); }
   else { $id = uuid4(); q('INSERT INTO siakun_letter_tpl(id,kind,code,lang,name,active,sort,data,updated_by,updated_at) VALUES(?,?,?,?,?,1,?,?,?,?)', [$id, $k['code'], $code, $lang, $name, $sort, jenc($d), $u['username'], now6()]); }
