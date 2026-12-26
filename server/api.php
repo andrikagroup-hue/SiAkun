@@ -2378,9 +2378,9 @@ const LT_27 = [ // daftar kode mulai 1 Januari 2027: kode => [English, Indonesia
 const LT_CODES = ['SK' => ['Power of Attorney', 'General'], 'ADM' => ['Administrative Letter', 'General'], 'DIR' => ['Letter from the Director', 'General'], 'BD' => ['Business Development Letter', 'General'], 'SPNG' => ['Cover Letter (Proposal)', 'General'], 'KLP' => ['Scope of Work Clarification', 'General'], 'REF' => ['Bank Reference Request', 'Bank'],
   'SPPKP' => ['Statement for VAT Registration (PKP)', 'Tax'], 'SPP' => ['Statement of No Income Yet', 'Tax'], 'LKN' => ['Nil Financial Report', 'Tax'], 'SPUP' => ['Statement of No Tax Debt', 'Tax'], 'EM' => ['EM Partner Agreement', LT_HR], 'SKB' => ['Mutual Agreement', LT_HR], 'PKS' => ['Subcontract Agreement', LT_HR]];
 function ensure_letter_schema(): void {
-  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v5') !== null) return; ensure_reg_schema();
+  static $done = false; if ($done) return; $done = true; if (setting_get('letters_v6') !== null) return; ensure_reg_schema();
   val("SELECT GET_LOCK('siakun_letters',60)"); // dua permintaan bersamaan: cukup satu yang menjalankan
-  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); if (setting_get('letters_v4') === null) letter_schema_v4(); letter_schema_v5(); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
+  try { if (setting_get('letters_v1') === null) letter_schema_v1(); if (setting_get('letters_v2') === null) letter_schema_v2(); if (setting_get('letters_v3') === null) letter_schema_v3(); if (setting_get('letters_v4') === null) letter_schema_v4(); if (setting_get('letters_v5') === null) letter_schema_v5(); letter_schema_v6(); } finally { val("SELECT RELEASE_LOCK('siakun_letters')"); }
 }
 function letter_schema_v2(): void {
   // kode surat: nama Inggris, grup, aktif/nonaktif
@@ -2431,6 +2431,18 @@ function letter_schema_v5(): void {
   tx(function () {
     if (setting_get('letters_v5') !== null) return; q("UPDATE siakun_reg_codes SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET y_from=NULL WHERE code='KLR'"); q("UPDATE siakun_letter_tpl SET active=0 WHERE code='KLR' AND name='Scope of Work Clarification'"); q("UPDATE siakun_reg_codes SET active=0 WHERE code='KLP'");
     audit(['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin'], 'register', 'Letter code changed', 'KLR active now, KLP inactive'); setting_put('letters_v5', now6());
+  });
+}
+// Sekali jalan (permintaan Ratu 26 Des 2026): hapus draft uji 023/KLR yang dibatalkan dan tidak pernah Final. Nomor kembali hanya kalau belum ada nomor sesudahnya.
+function letter_schema_v6(): void {
+  tx(function () {
+    if (setting_get('letters_v6') !== null) return; $no = '023/KLR/AMS/XII/2026'; $u = ['username' => 'system', 'name' => 'System (requested by Ratu)', 'role' => 'Admin']; $l = one("SELECT * FROM siakun_letters WHERE number=? AND status='Cancelled' AND rev=0 FOR UPDATE", [$no]);
+    if ($l && empty(jdec($l['data'])['final']) && !one('SELECT id FROM siakun_letters WHERE root_id=? AND id<>?', [$l['id'], $l['id']])) {
+      $g = q("SELECT * FROM siakun_doc_register WHERE ref_table='letter' AND ref_id=? AND doc_no=?", [$l['id'], $no])->fetchAll(); audit($u, 'letter', 'Test letter archive', jenc(['letter' => $l, 'register' => $g]));
+      q('DELETE FROM siakun_letters WHERE id=?', [$l['id']]); foreach ($g as $x) q('DELETE FROM siakun_doc_register WHERE id=?', [$x['id']]); audit($u, 'letter', 'Test letter deleted', $no . ' · cancelled draft, never finalized, requested by Ratu 26 Dec 2026');
+      if ((reg_max('SU', 2026) ?? 0) === 22) { q("UPDATE siakun_doc_counters SET last_no=22 WHERE doc_type='R_SU' AND year=2026 AND last_no=23"); audit($u, 'register', 'Counter restored', 'General letters 2026: next number 023 again'); }
+    }
+    setting_put('letters_v6', now6());
   });
 }
 // Template sederhana untuk kode baru 2027 (teks umum; sesudah masuk database diubah lewat Templates)
