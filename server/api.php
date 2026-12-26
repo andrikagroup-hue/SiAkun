@@ -774,10 +774,61 @@ function bpv_journal(array $d, string $date, string $memo): array {
   $j[] = ['date' => $date, 'account' => $bk['code'], 'account_name' => $bk['name'], 'memo' => $memo, 'debit' => 0, 'credit' => array_sum(array_column($d['lines'], 'amount'))];
   return $j;
 }
+// ---------- Pembayaran bank dobel: New Payment (BPV) vs Bank Transactions (aturan Ratu 26 Des 2026) ----------
+// Kemungkinan sama = bank sama, nominal sama, selisih tanggal maks 3 hari, dan (nama penerima mirip ATAU nomor referensi BSI CMS sama).
+// Pilihan user: Link to it (data.dup_link: dokumen ini tanpa jurnal) atau Save anyway + alasan (data.dup_ok). Tercatat di data.date_log.
+function dup_words(string $x): array { return array_values(array_diff(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($x), -1, PREG_SPLIT_NO_EMPTY), ['pt', 'cv', 'ud', 'tbk', 'persero', 'pte', 'ltd', 'bapak', 'bpk', 'pak', 'ibu', 'bu', 'toko'])); }
+function dup_name(string $a, string $b): bool {
+  $x = dup_words($a); $y = dup_words($b); if (!$x || !$y) return false; $p = implode('', $x); $q = implode('', $y); if ($p === $q) return true;
+  if (min(strlen($p), strlen($q)) >= 5 && (str_contains($p, $q) || str_contains($q, $p))) return true;
+  similar_text($p, $q, $pc); if ($pc >= 80) return true; $n = min(count($x), count($y)); return $n >= 2 && count(array_intersect($x, $y)) * 2 > $n;
+}
+function dup_ref(string $x): string { return preg_replace('/[^a-z0-9]/', '', strtolower($x)); }
+// Yang sudah saling tertaut: [id dokumen bank => nomor BPV], [id BPV => nomor dokumen bank]
+function dup_links(): array {
+  $num = []; $next = []; $byBank = []; $byBpv = [];
+  foreach (q("SELECT id,number,status,data FROM siakun_docs WHERE doc_type='BKV'")->fetchAll() as $r) { $d = jdec($r['data']); $num[$r['number']] = $r; if (!empty($d['replaces'])) $next[$d['replaces']] = $r['number']; if ($r['status'] !== 'Void' && !empty($d['dup_link'])) { $byBpv[$d['dup_link']['id']] = $r['number']; $byBank[$r['id']] = $d['dup_link']['number']; } }
+  foreach (q("SELECT id,number,data FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted')")->fetchAll() as $r) { $n = s(jdec($r['data'])['bank_doc'] ?? ''); if ($n === '') continue; while (isset($num[$n]) && $num[$n]['status'] === 'Void' && isset($next[$n])) $n = $next[$n]; if (isset($num[$n])) { $byBank[$num[$n]['id']] = $r['number']; $byBpv[$r['id']] = $n; } }
+  return [$byBank, $byBpv];
+}
+// $x = [id, bank, date, amount, party, contact, ref, stmt]; $type = jenis dokumen yang dicari (BKV atau BPV)
+function dup_find(string $type, array $x, array $ok = []): array {
+  $out = []; $links = null; $from = (new DateTimeImmutable($x['date']))->modify('-3 days')->format('Y-m-d'); $to = (new DateTimeImmutable($x['date']))->modify('+3 days')->format('Y-m-d');
+  foreach (q("SELECT id,number,doc_date,party,contact_id,total,data FROM siakun_docs WHERE doc_type=? AND status='Posted' AND id<>? AND doc_date BETWEEN ? AND ? AND ABS(total-?)<1 ORDER BY doc_date,number", [$type, $x['id'], $from, $to, $x['amount']])->fetchAll() as $r) {
+    $d = jdec($r['data']); if (($type === 'BKV' ? ($d['dir'] ?? '') . $d['bank'] : 'out' . ($d['pay_from'] ?? '')) !== 'out' . $x['bank']) continue;
+    $ref = dup_ref(s($d[$type === 'BKV' ? 'ref' : 'bsi_ref'] ?? '')); $sameRef = strlen($ref) >= 4 && $ref === dup_ref($x['ref']);
+    $core = implode('', dup_words($type === 'BKV' ? $x['party'] : (string)$r['party'])); $stmt = implode('', dup_words($type === 'BKV' ? s($d['stmt'] ?? '') : $x['stmt'])); // nama di teks rekening koran
+    $sameName = dup_name($x['party'], (string)$r['party']) || ($x['contact'] !== '' && $x['contact'] === (string)$r['contact_id']) || (strlen($core) >= 5 && str_contains($stmt, $core)); if (!$sameRef && !$sameName) continue;
+    $links ??= dup_links(); $ln = $links[$type === 'BKV' ? 0 : 1][$r['id']] ?? ''; if ($type === 'BPV' && !empty($d['no_journal']) && $ln !== '' && $x['id'] !== '' && ($links[0][$x['id']] ?? '') === $r['number']) continue; // pasangannya sendiri
+    $out[] = ['id' => $r['id'], 'number' => $r['number'], 'date' => $r['doc_date'], 'amount' => (float)$r['total'], 'party' => (string)$r['party'], 'ref' => s($d[$type === 'BKV' ? 'ref' : 'bsi_ref'] ?? ''), 'why' => $sameRef ? 'same bank reference' : 'similar name', 'linked' => $ln,
+      'accounts' => array_values(array_map(fn($j) => $j['account'] . ' ' . $j['account_name'], array_filter($d['journal'] ?? [], fn($j) => (float)$j['debit'] > 0))), 'ok' => in_array($r['id'], array_column($ok, 'id'), true) || ($x['id'] !== '' && in_array($x['id'], array_column($d['dup_ok'] ?? [], 'id'), true))];
+  }
+  return $out;
+}
+// Mengembalikan kecocokan yang masih perlu dijawab user ([] = boleh lanjut). $ch = [link => id] atau [reason => alasan]
+function dup_gate(array &$d, array $u, string $type, array $x, array $ch): array {
+  $m = dup_find($type, $x, $d['dup_ok'] ?? []); $old = $d['dup_link'] ?? null; $pick = s($ch['link'] ?? ''); $want = $pick !== '' ? $pick : ($old['id'] ?? ''); $desc = fn($h) => $h['number'] . ' · ' . $h['date'] . ' · IDR ' . number_format($h['amount'], 2, '.', ','); $self = $type === 'BKV' ? 'Bank Transactions' : 'New Payment';
+  if ($old) unset($d['dup_link'], $d['no_journal'], $d['bank_doc'], $d['bank_id']);
+  foreach ($m as $h) if ($h['id'] === $want && ($h['linked'] === '' || ($old && $old['id'] === $h['id']))) {
+    $d['dup_link'] = ['id' => $h['id'], 'number' => $h['number']]; $d['no_journal'] = true; if ($type === 'BKV') { $d['bank_doc'] = $h['number']; $d['bank_id'] = $h['id']; }
+    if (!$old || $old['id'] !== $h['id']) { prf_mark_log($d, $u, 'Already in ' . $self, $desc($h), 'Linked, no second journal'); }
+    return [];
+  }
+  if ($pick !== '') throw new ApiError('That payment can no longer be linked. Close this and try again.');
+  if ($old) prf_mark_log($d, $u, 'Link', $old['number'], 'Removed: no longer the same bank, amount or date');
+  $open = array_values(array_filter($m, fn($h) => !$h['ok'])); if (!$open) return [];
+  $why = preg_replace('/\s+/u', ' ', trim(s($ch['reason'] ?? ''))); if ($why === '') return $open; if (ulen($why) < 3) throw new ApiError('Reason is required'); if (ulen($why) > 300) throw new ApiError('Reason is too long');
+  foreach ($open as $h) { $d['dup_ok'][] = ['id' => $h['id'], 'number' => $h['number']]; prf_mark_log($d, $u, 'Possible duplicate', $desc($h), 'Saved anyway', $why); }
+  return [];
+}
+function dup_choice(array $a): array { return is_array($a['p_dup'] ?? null) ? $a['p_dup'] : []; }
+function dup_audit(array $u, array $r, array $d, int $n0): void { foreach (array_slice($d['date_log'] ?? [], $n0) as $e) audit($u, 'doc', 'Duplicate payment check', $r['number'] . ' · ' . $e['mark'][0] . ' · ' . $e['mark'][1] . ($e['reason'] !== '' ? ' · ' . $e['reason'] : '')); }
+function bpv_dup(array $d, string $id): array { return ['id' => $id, 'bank' => $d['pay_from'], 'date' => $d['pay_date'], 'amount' => (float)array_sum(array_column($d['lines'], 'amount')), 'party' => $d['paid_to'], 'contact' => s($d['contact_id'] ?? ''), 'ref' => s($d['bsi_ref'] ?? ''), 'stmt' => '']; }
+function bk_dup(array $d, string $id): array { return ['id' => $id, 'bank' => $d['bank'], 'date' => $d['date'], 'amount' => bk_total($d['lines']), 'party' => $d['party'], 'contact' => s($d['contact_id'] ?? ''), 'ref' => s($d['ref'] ?? ''), 'stmt' => s($d['stmt'] ?? '')]; }
 $FN['siakun_bpv_save'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); ensure_cb_schema();
   $p = $a['p_bpv'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
-  return tx(function () use ($p, $u) {
+  return tx(function () use ($a, $p, $u) {
     $id = s($p['id'] ?? '');
     $old = $id !== '' ? doc_get_lock($id) : null;
     if ($old && ($old['doc_type'] !== 'BPV' || $old['status'] !== 'Draft')) throw new ApiError('Only a Draft payment can be edited');
@@ -789,11 +840,13 @@ $FN['siakun_bpv_save'] = function (array $a) {
     $doc = ['pay_date' => $pd, 'paid_to' => $to, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'pay_from' => $bk['code'], 'pay_from_name' => $bk['name'],
       'bsi_ref' => trim(s($p['bsi_ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')), 'lines' => $lines, 'files' => $od['files'] ?? [],
       'sign' => sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username'])];
-    $doc['journal'] = bpv_journal($doc, $pd, 'Payment to ' . $to . ($doc['bsi_ref'] !== '' ? ' · BSI CMS ' . $doc['bsi_ref'] : ''));
+    $doc += array_intersect_key($od, ['dup_link' => 1, 'dup_ok' => 1, 'no_journal' => 1, 'bank_doc' => 1, 'bank_id' => 1, 'date_log' => 1]); $n0 = count($doc['date_log'] ?? []);
+    if ($dup = dup_gate($doc, $u, 'BKV', bpv_dup($doc, $old['id'] ?? ''), dup_choice($a))) return ['dup' => $dup]; // belum disimpan, tunggu pilihan user
+    $doc['journal'] = !empty($doc['no_journal']) ? [] : bpv_journal($doc, $pd, 'Payment to ' . $to . ($doc['bsi_ref'] !== '' ? ' · BSI CMS ' . $doc['bsi_ref'] : ''));
     $tot = (float)array_sum(array_column($lines, 'amount'));
     if (!$old) $nid = cb_insert($u, 'BPV', $pd, $to, $doc['contact_id'], 'Draft', 'IDR', $tot, $doc);
     else { $nid = $old['id']; q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$pd, $to, $doc['contact_id'], $tot, jenc($doc), $u['username'], now6(), $nid]); audit($u, 'doc', 'BPV updated', $old['number']); }
-    return row_d(one('SELECT * FROM siakun_docs WHERE id=?', [$nid]));
+    $r = one('SELECT * FROM siakun_docs WHERE id=?', [$nid]); dup_audit($u, $r, $doc, $n0); return row_d($r);
   });
 };
 $FN['siakun_bpv_post'] = function (array $a) {
@@ -803,10 +856,12 @@ $FN['siakun_bpv_post'] = function (array $a) {
     if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Draft') throw new ApiError('Only a Draft payment can be posted');
     $d = dget($r);
     $d['lines'] = bpv_lines($d['lines'] ?? [], $r['id']); // cek ulang PRF masih belum dibayar
-    $d['journal'] = bpv_journal($d, $d['pay_date'], 'Payment to ' . $d['paid_to'] . (($d['bsi_ref'] ?? '') !== '' ? ' · BSI CMS ' . $d['bsi_ref'] : ''));
+    $n0 = count($d['date_log'] ?? []); if ($dup = dup_gate($d, $u, 'BKV', bpv_dup($d, $r['id']), dup_choice($a))) return ['dup' => $dup]; dup_audit($u, $r, $d, $n0);
+    $lk = !empty($d['no_journal']) ? doc_get_lock($d['dup_link']['id']) : null; $adv = 0.0; if ($lk) { if ($lk['status'] !== 'Posted') throw new ApiError($lk['number'] . ' is no longer Posted'); foreach (dget($lk)['lines'] as $x) if ($x['account'] === ACC_ADV) $adv += (float)$x['amount']; } // tertaut: jurnal hanya di dokumen bank
+    $d['journal'] = $lk ? [] : bpv_journal($d, $d['pay_date'], 'Payment to ' . $d['paid_to'] . (($d['bsi_ref'] ?? '') !== '' ? ' · BSI CMS ' . $d['bsi_ref'] : ''));
     foreach ($d['lines'] as &$l) {
       if ($l['kind'] === 'PRF') {
-        $p = doc_get_lock($l['prf_id']); $pd = dget($p); $pd['paid_by'] = ['id' => $r['id'], 'number' => $r['number'], 'date' => $d['pay_date']]; if ($l['account'] === ACC_ADV) { $pd['paid_by']['adv'] = $l['amount'] - (float)($l['vat'] ?? 0); adv_sync($pd, $p['number']); }
+        $p = doc_get_lock($l['prf_id']); $pd = dget($p); $pd['paid_by'] = ['id' => $r['id'], 'number' => $r['number'], 'date' => $d['pay_date']]; if ($l['account'] === ACC_ADV) { $net = $l['amount'] - (float)($l['vat'] ?? 0); if ($lk) { $net = min($net, $adv); $adv -= $net; } $pd['paid_by']['adv'] = $net; adv_sync($pd, $p['number']); }
         q("UPDATE siakun_docs SET status='Paid', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($pd), $u['username'], now6(), $p['id']]);
       }
       // PO bukan IDR: kurs bayar sebenarnya jadi kurs Actual PO (tidak ikut kurs harian lagi)
@@ -829,6 +884,7 @@ $FN['siakun_bpv_reverse'] = function (array $a) {
   return tx(function () use ($a, $u) {
     $r = doc_get_lock(s($a['p_id'] ?? ''));
     if ($r['doc_type'] !== 'BPV' || $r['status'] !== 'Posted') throw new ApiError('Only a Posted payment can be reversed');
+    if ($x = one("SELECT number FROM siakun_docs WHERE doc_type='BKV' AND status IN ('Draft','Posted') AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.dup_link.id'))=?", [$r['id']])) throw new ApiError($x['number'] . ' in Bank Transactions is linked to this payment. Void or delete it first.');
     $reason = trim(s($a['p_reason'] ?? '')); if ($reason === '') throw new ApiError('Reason is required');
     $rd = datev(s($a['p_date'] ?? '')) ?? wib_today();
     $d = dget($r);
@@ -1620,7 +1676,7 @@ function bk_row(string $id): array { return row_d(one('SELECT * FROM siakun_docs
 function bk_lock(array $a): array { $r = doc_get_lock(s($a['p_id'] ?? '')); if ($r['doc_type'] !== 'BKV') throw new ApiError('Not a bank transaction'); return $r; }
 $FN['siakun_bk_save'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null); $p = $a['p_bk'] ?? []; if (!is_array($p)) throw new ApiError('Invalid data');
-  return tx(function () use ($p, $u) {
+  return tx(function () use ($a, $p, $u) {
     $id = s($p['id'] ?? ''); $old = $id !== '' ? bk_lock(['p_id' => $id]) : null; $od = $old ? dget($old) : [];
     if ($old && $old['status'] !== 'Draft') throw new ApiError('Only a Draft can be edited');
     $dir = $old ? $od['dir'] : (s($p['dir'] ?? '') === 'in' ? 'in' : 'out'); $bank = $old ? $od['bank'] : s($p['bank'] ?? '');
@@ -1630,10 +1686,12 @@ $FN['siakun_bk_save'] = function (array $a) {
     $party = trim(s($p['party'] ?? '')); if ($party === '') throw new ApiError(($dir === 'in' ? 'Received From' : 'Paid To') . ' is required');
     $doc = array_merge($od, ['dir' => $dir, 'bank' => $bank, 'date' => $d, 'party' => $party, 'contact_id' => s($p['contact_id'] ?? '') ?: null, 'ref' => trim(s($p['ref'] ?? '')), 'note' => trim(s($p['note'] ?? '')),
       'lines' => bk_lines(is_array($p['lines'] ?? null) ? $p['lines'] : [], $bank), 'files' => $od['files'] ?? []]);
-    unset($doc['review']); $doc['sign'] = sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username']); $doc['journal'] = bk_journal($doc);
+    unset($doc['review']); $doc['sign'] = sgn_of($p, $od, $old ? (string)$old['created_by'] : $u['username']); $n0 = count($doc['date_log'] ?? []);
+    if ($dir === 'out' && ($dup = dup_gate($doc, $u, 'BPV', bk_dup($doc, $old['id'] ?? ''), dup_choice($a)))) return ['dup' => $dup]; // belum disimpan, tunggu pilihan user
+    $doc['journal'] = !empty($doc['no_journal']) ? [] : bk_journal($doc);
     if ($old) { $nid = $old['id']; q('UPDATE siakun_docs SET doc_date=?, party=?, contact_id=?, total=?, data=?, updated_by=?, updated_at=? WHERE id=?', [$d, $party, $doc['contact_id'], bk_total($doc['lines']), jenc($doc), $u['username'], now6(), $nid]); }
     else $nid = bk_insert($u, $doc, 'Draft');
-    $r = bk_row($nid); audit($u, 'doc', 'Bank transaction ' . ($old ? 'updated' : 'created'), $r['number']); return $r;
+    $r = bk_row($nid); audit($u, 'doc', 'Bank transaction ' . ($old ? 'updated' : 'created'), $r['number']); dup_audit($u, $r, $doc, $n0); return $r;
   });
 };
 $FN['siakun_bk_post'] = function (array $a) {
@@ -1641,7 +1699,9 @@ $FN['siakun_bk_post'] = function (array $a) {
   return tx(function () use ($a, $u) {
     $r = bk_lock($a); if ($r['status'] !== 'Draft') throw new ApiError('Only a Draft can be posted');
     $d = dget($r); if (!empty($d['review'])) throw new ApiError('This draft is marked for review. Edit and save it first.');
-    $d['lines'] = bk_lines($d['lines'], $d['bank']); $d['journal'] = bk_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
+    $d['lines'] = bk_lines($d['lines'], $d['bank']); $n0 = count($d['date_log'] ?? []); if ($d['dir'] === 'out' && ($dup = dup_gate($d, $u, 'BPV', bk_dup($d, $r['id']), dup_choice($a)))) return ['dup' => $dup]; dup_audit($u, $r, $d, $n0);
+    if (!empty($d['no_journal']) && doc_get_lock($d['dup_link']['id'])['status'] !== 'Posted') throw new ApiError($d['dup_link']['number'] . ' is no longer Posted');
+    $d['journal'] = !empty($d['no_journal']) ? [] : bk_journal($d); $d['posted_at'] = now6(); $d['posted_by'] = $u['username'];
     q("UPDATE siakun_docs SET status='Posted', data=?, updated_by=?, updated_at=? WHERE id=?", [jenc($d), $u['username'], now6(), $r['id']]);
     audit($u, 'doc', 'Bank transaction posted', $r['number'] . ' IDR ' . number_format((float)$r['total'], 2, '.', ',')); return bk_row($r['id']);
   });
@@ -1650,6 +1710,7 @@ $FN['siakun_bk_void'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin', 'Director']);
   return tx(function () use ($a, $u) {
     $r = bk_lock($a); if ($r['status'] !== 'Posted') throw new ApiError('Only a Posted document can be voided. A Draft can be deleted.');
+    if ($x = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.dup_link.id'))=?", [$r['id']])) throw new ApiError($x['number'] . ' is linked to this document and has no journal of its own. Reverse or delete it first.');
     $why = trim(s($a['p_reason'] ?? '')); if ($why === '') throw new ApiError('Reason is required');
     $d = dget($r); $rd = wib_today(); $d['void'] = ['date' => $rd, 'by' => $u['username'], 'at' => now6(), 'reason' => $why];
     $d['reversal'] = $d['void'] + ['journal' => array_map(fn($j) => ['date' => $rd, 'account' => $j['account'], 'account_name' => $j['account_name'], 'memo' => 'Void of ' . $r['number'] . ' — ' . $why, 'debit' => $j['credit'], 'credit' => $j['debit']], $d['journal'] ?? [])];
@@ -1705,6 +1766,7 @@ $FN['siakun_bk_vat'] = function (array $a) {
       $dup = one("SELECT number FROM siakun_docs WHERE status IN ('Posted','Draft') AND doc_type IN ('BKV','PCV','BPV') AND data LIKE ?", ['%' . $fp . '%']); if ($dup) throw new ApiError($k . 'this tax invoice is already used in ' . $dup['number']);
       $vat = round((float)numv($vat), 2); $t = bk_total($d['lines']);
       if (abs($t - (float)numv($tot)) > 0.004) throw new ApiError($k . 'the total is ' . number_format($t, 2, '.', ',') . ', not as given');
+      if (!empty($d['no_journal'])) throw new ApiError($k . 'has no journal of its own (linked to ' . $d['dup_link']['number'] . ')');
       if (count($d['lines']) !== 1 || $d['lines'][0]['account'] === BK_VAT_IN) throw new ApiError($k . 'only for a document with one line and no input VAT yet');
       if (!empty($d['files'])) throw new ApiError($k . 'has an uploaded proof; correct it by hand');
       $net = round($t - $vat, 2); if ($vat <= 0 || abs($net * 0.11 - $vat) > 1) throw new ApiError($k . 'the VAT is not 11% of the amount before VAT');
@@ -1749,18 +1811,25 @@ function bk_balances(): array {
 $FN['siakun_bk_import'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null, ['Admin']); $rows = $a['p_rows'] ?? null; if (!is_array($rows) || !$rows) throw new ApiError('No data');
   if ((int)val("SELECT COUNT(*) FROM siakun_docs WHERE doc_type='BKV' AND data LIKE '%\"imported\":true%'") > 0) throw new ApiError('Bank history has already been imported');
-  $run = function () use ($rows, $u) {
-    $sum = []; $sign = bk_sign($u['username']);
+  $any = is_array($a['p_anyway'] ?? null) ? $a['p_anyway'] : []; // baris yang tetap dibuat jurnalnya: [no baris => alasan]
+  $run = function () use ($rows, $u, $any) {
+    $sum = []; $dups = []; $used = []; $sign = bk_sign($u['username']);
     foreach ($rows as $x) {
       [$no, $d, $bank, $dir, $party, $ref, $stmt, $ls, $rev] = $x; $k = 'Row ' . $no . ': ';
       if (!isset(BK_BANKS[$bank]) || !in_array($dir, ['in', 'out'], true) || !($d = datev(s($d)))) throw new ApiError($k . 'invalid bank, direction or date');
       try { $lines = bk_lines(array_map(fn($l) => ['account' => $l[0], 'amount' => $l[1], 'desc' => $l[2], 'note' => $l[3] ?? ''], $ls), $bank); } catch (ApiError $e) { throw new ApiError($k . $e->getMessage()); }
       $doc = ['dir' => $dir, 'bank' => $bank, 'date' => $d, 'party' => trim(s($party)), 'contact_id' => null, 'ref' => trim(s($ref)), 'stmt' => trim(s($stmt)), 'note' => '', 'lines' => $lines, 'files' => [], 'imported' => true, 'src_row' => (int)$no, 'sign' => $sign];
       if ($rev) $doc['review'] = s($rev); else { $doc['posted_at'] = now6(); $doc['posted_by'] = $u['username']; }
-      $doc['journal'] = bk_journal($doc); bk_insert($u, $doc, $rev ? 'Draft' : 'Posted');
-      $g = ($dir === 'in' ? 'PRF' : 'BPV') . ' ' . BK_BANKS[$bank][0] . ' ' . ($rev ? 'Draft' : 'Posted'); $sum[$g]['n'] = ($sum[$g]['n'] ?? 0) + 1; $sum[$g]['t'] = round(($sum[$g]['t'] ?? 0) + bk_total($lines), 2);
+      // BPV Posted yang cocok: baris ini tidak dibuat jurnalnya (ditautkan), kecuali user memilih "Create journal anyway" dengan alasan
+      if ($dir === 'out' && ($m = array_values(array_filter(dup_find('BPV', bk_dup($doc, '')), fn($h) => !isset($used[$h['id']]))))) {
+        usort($m, fn($x, $y) => ($x['linked'] !== '') <=> ($y['linked'] !== '')); $h = $m[0]; $why = trim(s($any[$no] ?? '')); $go = isset($any[$no]); if ($go && ulen($why) < 3) throw new ApiError($k . 'reason is required');
+        if ($go) dup_gate($doc, $u, 'BPV', bk_dup($doc, ''), ['reason' => $why]); else { $used[$h['id']] = 1; $doc['dup_link'] = ['id' => $h['id'], 'number' => $h['number']]; $doc['no_journal'] = true; prf_mark_log($doc, $u, 'Already in New Payment', $h['number'] . ' · ' . $h['date'] . ' · IDR ' . number_format($h['amount'], 2, '.', ','), 'Linked, no second journal'); }
+        $dups[] = ['no' => $no, 'date' => $d, 'party' => $doc['party'], 'amount' => bk_total($lines), 'match' => $h, 'anyway' => $go];
+      }
+      $doc['journal'] = !empty($doc['no_journal']) ? [] : bk_journal($doc); bk_insert($u, $doc, $rev ? 'Draft' : 'Posted');
+      $g = ($dir === 'in' ? 'PRF' : 'BPV') . ' ' . BK_BANKS[$bank][0] . ' ' . ($rev ? 'Draft' : 'Posted') . (!empty($doc['no_journal']) ? ', no journal' : ''); $sum[$g]['n'] = ($sum[$g]['n'] ?? 0) + 1; $sum[$g]['t'] = round(($sum[$g]['t'] ?? 0) + bk_total($lines), 2);
     }
-    ksort($sum); return ['groups' => $sum, 'balances' => bk_balances()];
+    ksort($sum); return ['groups' => $sum, 'balances' => bk_balances(), 'dups' => $dups];
   };
   if (!empty($a['p_dry'])) { db()->beginTransaction(); try { return $run(); } finally { db()->rollBack(); } } // uji coba: tidak ada yang tersimpan
   return tx(function () use ($run, $u, $rows) { $r = $run(); audit($u, 'doc', 'Bank history imported', count($rows) . ' documents'); return $r; });
@@ -1769,7 +1838,7 @@ $FN['siakun_bk_import'] = function (array $a) {
 // ---------- PRF/BPV tertaut Bank Transactions: TANPA jurnal (jurnalnya tetap di dokumen bank) ----------
 function lk_bank(string $num): array {
   $b = one("SELECT * FROM siakun_docs WHERE doc_type='BKV' AND number=? FOR UPDATE", [$num]);
-  if (!$b || $b['status'] !== 'Posted' || dget($b)['dir'] !== 'out') throw new ApiError($num . ' is not a Posted Money Out (BPV) in Bank Transactions');
+  if (!$b || $b['status'] !== 'Posted' || dget($b)['dir'] !== 'out') throw new ApiError($num . ' is not a Posted Money Out (BPV) in Bank Transactions'); if (!empty(dget($b)['no_journal'])) throw new ApiError($num . ' is linked to ' . dget($b)['dup_link']['number'] . ' and has no journal of its own');
   $o = one("SELECT number FROM siakun_docs WHERE doc_type='BPV' AND status IN ('Draft','Posted') AND data LIKE ?", ['%"bank_doc":"' . $num . '"%']); if ($o) throw new ApiError($num . ' is already linked to ' . $o['number']);
   return $b;
 }
