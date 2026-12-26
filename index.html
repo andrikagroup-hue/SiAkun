@@ -1311,6 +1311,9 @@ const cbapi={
   prfComplete:(id,no,dt)=>rpc('siakun_prf_complete',{p_session_token:token(),p_id:id,p_invoice_no:no,p_invoice_date:dt}),
   prfDue:(id,rd,due,why)=>rpc('siakun_prf_due',{p_session_token:token(),p_id:id,p_received:rd,p_due:due,p_reason:why}),
   poTop:id=>rpc('siakun_po_top',{p_session_token:token(),p_id:id}),
+  prfDocs:(id,x)=>rpc('siakun_prf_docs',{p_session_token:token(),p_id:id,p_docs:x},{timeout:60000}),
+  proofPut:(x,f)=>rpc('siakun_nonpkp_put',{p_session_token:token(),...x,p_name:f.name,p_mime:f.mime,p_data:f.data},{timeout:60000}),
+  proofDel:(id,why)=>rpc('siakun_nonpkp_remove',{p_session_token:token(),p_id:id,p_reason:why}),
   prfTaxDate:(id,dt)=>rpc('siakun_prf_taxdate',{p_session_token:token(),p_id:id,p_date:dt}),
   prfLink:(id,bank)=>rpc('siakun_prf_link',{p_session_token:token(),p_id:id,p_bank:bank}),
   docSign:(id,s)=>rpc('siakun_doc_sign',{p_session_token:token(),p_id:id,p_sign:s}),
@@ -1322,7 +1325,7 @@ const cbapi={
   filePut:(id,f)=>rpc('siakun_file_put',{p_session_token:token(),p_doc_id:id,p_name:f.name,p_mime:f.mime,p_data:f.data},{timeout:60000}),
   fileGet:id=>rpc('siakun_file_get',{p_session_token:token(),p_id:id},{timeout:60000}),
 };
-const PRF_DOCS=[['invoice','Invoice'],['tax2','Tax Invoice (2 copies)'],['do','Delivery Order'],['btb','BTB (Goods Receipt)'],['po_copy','PO copy']];
+const PRF_DOCS=[['invoice','Invoice'],['tax2','Tax Invoice (2 copies)'],['do','Delivery Order'],['btb','BTB (Goods Receipt)'],['bast','BAST'],['po_copy','PO copy']];
 const C={tab:'prf',f:'unpaid',q:''};
 C.prfs=()=>D.of('PRF');C.bpvs=()=>D.of('BPV');
 C.stLabel=r=>r.status==='Returned'?'Returned – Incomplete':r.status==='Received'?'Unpaid':r.status;
@@ -1366,7 +1369,7 @@ C.prfHtml=function(){
   <div class="ksum dsum">${chip('unpaid','Unpaid',unpaid,1)}${chip('overdue','Overdue',over,1)}${chip('returned','Returned – Incomplete',ret)}${chip('paid','Paid',paid,1)}${draft.length?chip('draft','Draft',draft):''}${chip('all','All',all)}</div>
   <div class="card kcard">${rows.length?`<table class="list ulist"><thead><tr><th>PRF No.</th><th>Supplier</th><th>PO</th><th>Supplier Invoice</th><th style="text-align:right!important">Amount</th><th>Received</th><th>Due Date</th><th>Status</th></tr></thead><tbody>
   ${rows.map(r=>`<tr style="cursor:pointer" onclick="C.viewPRF('${r.id}')"><td style="white-space:nowrap"><b>${esc(r.number)}</b></td><td>${esc(r.party)}</td><td>${esc(shortNo(r.data?.po_number||''))}</td><td>${esc(r.data?.invoice_no||'')}${r.data?.invoice_date?`<div class="hint">${esc(fmtDate(r.data.invoice_date))}</div>`:''}${r.data?.stage?`<div class="hint">${esc(r.data.stage)}</div>`:''}</td>
-    <td class="r amt">${esc(dmoney(r.total,D.cur(r.currency)))}</td><td>${r.data?.received_date?esc(fmtDate(r.data.received_date)):'<span class="ne">—</span>'}</td><td>${C.dueHtml(r)}</td><td>${C.badge(r)}</td></tr>`).join('')}</tbody></table>`
+    <td class="r amt">${esc(dmoney(r.total,D.cur(r.currency)))}</td><td>${r.data?.received_date?esc(fmtDate(r.data.received_date)):'<span class="ne">—</span>'}</td><td>${C.dueHtml(r)}</td><td>${C.badge(r)}${r.status==='Returned'&&r.data?.missing?.length?`<div class="hint" style="color:#b45309">${esc(r.data.missing.map(x=>/missing$/.test(x)?x:x+' missing').join(', '))}</div>`:''}</td></tr>`).join('')}</tbody></table>`
   :`<div class="empty" style="padding:30px;text-align:center" class="hint">No PRF in this list.${C.f==='unpaid'?' Use <b>Receive Invoice</b> when a supplier hands over its billing documents.':''}</div>`}</div>`;
 };
 C.bpvHtml=function(){
@@ -1396,7 +1399,7 @@ C.recView=r=>{const d=r.data||{};return(d.received_date?esc(fmtDate(d.received_d
 // Revision History tanggal PRF (data.date_log): siapa, kapan, lama → baru, alasan
 C.dateLog=d=>{const l=(d.date_log||[]).slice().reverse();if(!l.length)return'';const f=x=>x?esc(fmtDate(x)):'empty',ch=(t,p)=>p[0]!==p[1]?`<div>${t}: ${f(p[0])} → <b>${f(p[1])}</b></div>`:'',
   at=x=>new Date(String(x).replace(' ','T').slice(0,19)+'Z').toLocaleString('en-GB',{timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-  return`<div class="dh" style="margin-top:16px">Revision History</div><div class="dhist">${l.map(e=>`<div class="dhrow"><div>${ch('Date received',e.received)}${ch('Due Date',e.due)}<div class="hint">${esc(at(e.at))} WIB · ${esc(e.name||e.by)}${e.manual?' · Due Date entered manually':''}</div><div class="hint">Reason: ${esc(e.reason)}</div></div></div>`).join('')}</div>`;};
+  return`<div class="dh" style="margin-top:16px">Revision History</div><div class="dhist">${l.map(e=>`<div class="dhrow"><div>${e.mark?`<div>${esc(e.doc)}: ${esc(e.mark[0]==='-'?'empty':e.mark[0])} → <b>${esc(e.mark[1]==='-'?'empty':e.mark[1])}</b></div>`:''}${e.received?ch('Date received',e.received):''}${e.due?ch('Due Date',e.due):''}<div class="hint">${esc(at(e.at))} WIB · ${esc(e.name||e.by)}${e.manual?' · Due Date entered manually':''}</div><div class="hint">Reason: ${esc(e.reason)}</div></div></div>`).join('')}</div>`;};
 C.addDays=(d,n)=>{if(!d)return'';const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+(+n||0));return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
 C.newPRF=async function(poId){
   if(!C.prfs().length&&!A.rows)try{await C.load();}catch(e){}
@@ -1404,15 +1407,64 @@ C.newPRF=async function(poId){
   const po=D.byId(poId);if(!po)return toast('Choose a PO',1);
   let tp;try{tp=await cbapi.poTop(po.id);}catch(e){return toast(e.message,1);}
   const k=C.supContact(po),st=C.poStatus(po),top=tp.days;
-  C.pf={id:'',po_id:po.id,contact_id:k?.id||'',supplier:k?.name||po.party,received_date:isFin()?today():'',invoice_no:'',invoice_date:'',amount:Math.max(0,Math.round((dn(po.total)-st.invoiced)*100)/100)||dn(po.total),tax_invoice_no:'',checklist:{},top:tp,top_days:top,due_date:isFin()?C.autoDue(today(),top):'',due_manual:false,note:'',attn:'',attn_from:'',sign:FP.sgNew()};
+  C.pf={id:'',po_id:po.id,contact_id:k?.id||'',supplier:k?.name||po.party,received_date:isFin()?today():'',invoice_no:'',invoice_date:'',amount:Math.max(0,Math.round((dn(po.total)-st.invoiced)*100)/100)||dn(po.total),...DX.init({},po),top:tp,top_days:top,due_date:isFin()?C.autoDue(today(),top):'',due_manual:false,note:'',attn:'',attn_from:'',sign:FP.sgNew()};
   C.prfForm(po);
 };
 C.editPRF=async function(id){const r=D.byId(id);if(!r||r.data?.no_journal)return;const d=r.data||{};let tp;try{tp=await cbapi.poTop(d.po_id);}catch(e){return toast(e.message,1);}const po=D.byId(d.po_id)||{id:d.po_id,number:d.po_number,currency:r.currency,total:0,party:r.party};
-  C.pf={id:r.id,po_id:d.po_id,contact_id:d.contact_id||'',supplier:r.party,received_date:d.received_date||'',invoice_no:d.invoice_no||'',invoice_date:d.invoice_date||'',amount:dn(r.total),tax_invoice_no:d.tax_invoice_no||'',checklist:{...(d.checklist||{})},top:tp,top_days:tp.days,due_date:d.due_date||C.autoDue(d.received_date,tp.days),due_manual:!!d.due_manual,note:d.note||'',attn:d.attn||'',attn_from:d.attn_from||'',sign:FP.sgNew(d.sign)};
+  C.pf={id:r.id,po_id:d.po_id,contact_id:d.contact_id||'',supplier:r.party,received_date:d.received_date||'',invoice_no:d.invoice_no||'',invoice_date:d.invoice_date||'',amount:dn(r.total),...DX.init({...d,id:r.id},po),top:tp,top_days:tp.days,due_date:d.due_date||C.autoDue(d.received_date,tp.days),due_manual:!!d.due_manual,note:d.note||'',attn:d.attn||'',attn_from:d.attn_from||'',sign:FP.sgNew(d.sign)};
   C.prfForm(po);};
-C.pfComplete=()=>PRF_DOCS.every(([k])=>C.pf.checklist[k]);
+C.pfComplete=()=>!DX.missing(C.pf).length;
+// ---------- Dokumen pendukung PRF (server: prf_docs_in + prf_eval; di sini hanya untuk tampilan form) ----------
+// Barang: DO + BTB wajib, kecuali DP/CBD. Jasa: BAST wajib, kecuali DP. Non-PKP: faktur "Not required" bila bukti terlampir. Tanda hanya oleh Finance + alasan.
+const DX={ref:'C.pf',box:null};
+DX.BILL=[['dp','Down payment (advance)'],['cbd','CBD (paid before delivery)'],['term','Progress / term payment'],['final','Final / full payment']];
+DX.KIND={goods:'Goods',service:'Service (installation, logistics, subcon)'};
+DX.LBL={invoice:'Invoice',tax2:'Tax Invoice (2 copies)',do:'Delivery Order',btb:'Goods Receipt (BTB)',bast:'BAST',po_copy:'PO copy'};
+DX.FLD={tax2:['tax_invoice_no','tax_invoice_date'],do:['do_no','do_date'],btb:['btb_no','btb_date'],bast:['bast_no','bast_date']};
+DX.MIME='application/pdf,image/png,image/jpeg,image/webp';
+DX.con=f=>K.byId(f.contact_id)||(K.rows||[]).find(k=>k.name.trim().toLowerCase()===String(f.supplier||'').trim().toLowerCase())||null;
+DX.can=f=>{const g=f.kind==='service'||['dp','cbd'].includes(f.bill);return{tax2:DX.con(f)?.tax_status==='Non-PKP',do:g,btb:g,bast:f.kind==='service'&&f.bill==='dp'};};
+DX.proofs=f=>[...(DX.con(f)?.proofs||[]).map(x=>({...x,at:'Contacts'})),...(f.proof_files||[]).map(x=>({...x,at:'this PRF'}))];
+DX.text=(f,k)=>k==='tax2'?'Not required (non-PKP)':k==='bast'?'Not applicable - advance payment':f.kind==='service'?'Not applicable - service':'Not applicable';
+DX.missing=f=>{const can=DX.can(f),m=[];for(const[k,l]of PRF_DOCS){if(f.checklist[k])continue;if(f.na[k]!=null&&can[k]){if(k==='tax2'&&!DX.proofs(f).length&&!f.proof)m.push('Non-PKP proof missing');continue;}if(k==='bast'&&f.kind!=='service')continue;if(f.kind==='service'&&(k==='do'||k==='btb'))continue;m.push(DX.LBL[k]);}return m;};
+// Isian awal: dari data PRF, jenis Barang/Jasa mengikuti tagihan sebelumnya pada PO yang sama
+DX.init=function(d,po){const prev=C.prfs().filter(p=>p.id!==d.id&&p.data?.kind&&C.samePO(p.data,po)).sort((a,b)=>b.base_no-a.base_no)[0],st=String(d.stage||'').toLowerCase(),kind=d.kind||prev?.data.kind||'goods';
+  return{kind,kind0:kind,bill:d.bill||(/down payment|\bdp\b/.test(st)?'dp':/final/.test(st)?'final':''),checklist:{...(d.checklist||{})},na:Object.fromEntries(Object.entries(d.na||{}).map(([k,v])=>[k,v.reason])),na0:{...(d.na||{})},proof_files:d.proof_files||[],proof:null,tax_invoice_no:d.tax_invoice_no||'',tax_invoice_date:d.tax_invoice_date||'',do_no:d.do_no||'',do_date:d.do_date||'',btb_no:d.btb_no||'',btb_date:d.btb_date||'',bast_no:d.bast_no||'',bast_date:d.bast_date||''};};
+DX.pack=f=>{const o={kind:f.kind,bill:f.bill,checklist:f.checklist,proof:f.proof||undefined};for(const k of Object.values(DX.FLD).flat())o[k]=String(f[k]||'').trim();const can=DX.can(f);if(isFin())o.na=Object.fromEntries(Object.entries(f.na).filter(([k,v])=>v!=null&&can[k]&&!f.checklist[k]).map(([k,v])=>[k,v.trim()]));return o;};
+DX.html=function(f,R,o={}){const can=DX.can(f),fin=isFin(),svc=f.kind==='service',c=DX.con(f),np=c?.tax_status==='Non-PKP',pf=DX.proofs(f),td='padding:7px 6px;border-bottom:1px solid var(--bdr);vertical-align:top';
+  const row=k=>{if(k==='bast'&&!svc&&!f.bast_no&&!f.bast_date&&!f.checklist.bast)return'';const F=DX.FLD[k],on=!!f.checklist[k],auto=svc&&(k==='do'||k==='btb'),mk=!on&&can[k]&&(f.na[k]!=null||auto);if(auto&&!on&&f.na[k]==null&&fin)f.na[k]='Service: BAST replaces this document';
+    const na=on||!can[k]?'':fin?`<label class="hint" style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" data-na="${k}" ${mk?'checked':''} ${auto?'disabled':''} onchange="DX.mark('${k}',this.checked)">${esc(DX.text(f,k))}</label>${mk?`<input class="inp" style="margin-top:4px" maxlength="300" aria-label="${DX.LBL[k]} reason" placeholder="Reason *" value="${esc(f.na[k]||'')}" oninput="${R}.na['${k}']=this.value">`:''}`
+      :mk?`<span class="hint">${esc(DX.text(f,k))}<br>${esc(f.na0[k]?.reason||f.na[k]||'')}</span>`:`<span class="hint">Only Finance can mark “${esc(DX.text(f,k))}”</span>`;
+    const ro=k==='tax2'&&o.lockTax;
+    return`<tr><td style="${td};width:25%"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-doc="${k}" ${on?'checked':''} onchange="DX.tick('${k}',this.checked)">${DX.LBL[k]}</label></td>
+      <td style="${td};width:25%">${F?`<input class="inp" aria-label="${DX.LBL[k]} no." placeholder="No." value="${esc(f[F[0]])}" ${ro?'disabled':''} oninput="${R}.${F[0]}=this.value">`:'<span class="hint">'+(k==='invoice'?(R==='C.pf'?'as filled in above':'as on the PRF'):'from the PO')+'</span>'}</td>
+      <td style="${td};width:19%">${F?`<input class="inp" type="date" aria-label="${DX.LBL[k]} date" max="${today()}" value="${esc(f[F[1]])}" onchange="${R}.${F[1]}=this.value">`:''}</td><td style="${td}">${na}</td></tr>`;};
+  return`<div class="grid g2" style="margin-top:4px">${D.fl('Purchase type'+(fin?'':' (changed by Finance)'),`<select class="inp" id="dx-kind" ${fin?'':'disabled'} onchange="DX.set('kind',this.value)">${Object.entries(DX.KIND).map(([k,l])=>`<option value="${k}" ${f.kind===k?'selected':''}>${l}</option>`).join('')}</select>`)}
+    ${D.fl('Billing type *',`<select class="inp" id="dx-bill" onchange="DX.set('bill',this.value)"><option value="">— choose —</option>${DX.BILL.map(([k,l])=>`<option value="${k}" ${f.bill===k?'selected':''} ${k==='cbd'&&(svc||f.top?.src!=='cash')?'disabled':''}>${l}</option>`).join('')}</select>`)}</div>
+   <div class="dh" style="margin-top:8px">Supporting documents <span class="hint" style="font-weight:400">tick = received</span></div>
+   <table style="width:100%;border-collapse:collapse"><tbody>${['invoice','tax2','do','btb','bast','po_copy'].map(row).join('')}</tbody></table>
+   ${np?`<div style="margin-top:8px"><b>Non-PKP proof:</b> ${pf.map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false">${esc(x.name)}</a> <span class="hint">(${x.at})</span>${fin?` <a href="#" class="hint" onclick="DX.removeProof('${x.id}');return false">remove</a>`:''}`).join(', ')||(f.proof?'':'<span style="color:#b45309">missing</span>')} ${f.proof?`<b>${esc(f.proof.name)}</b> <span class="hint">(attached when saved)</span>`:''} <label class="btn btn-sm" style="margin-left:6px">Attach<input type="file" id="dx-proof" accept="${DX.MIME}" style="display:none" onchange="DX.pick(this.files[0])"></label><div class="hint">E.g. the supplier's signed non-PKP statement. Without it the Tax Invoice still counts as missing.</div></div>`:''}`;};
+DX.f=()=>DX.ref==='C.pf'?C.pf:DX.cur;
+DX.draw=function(){const e=$('#dx');if(!e)return;const f=DX.f();e.innerHTML=DX.html(f,DX.ref,{lockTax:DX.ref!=='C.pf'&&!!f.tax_locked});if(DX.ref==='C.pf')C.pfDue();else{const m=DX.missing(f);$('#dx-miss').innerHTML=m.length?`<span style="color:#b45309">Still missing: ${esc(m.join(', '))}</span>`:'All required documents are recorded.';}};
+DX.tick=(k,v)=>{const f=DX.f();if(v&&f.na0[k]&&!isFin()){toast('Only Finance can change a document marked Not required / Not applicable',1);return DX.draw();}f.checklist[k]=v;if(v)delete f.na[k];DX.draw();};
+DX.mark=(k,v)=>{const f=DX.f();if(v)f.na[k]=k==='tax2'?'Non-PKP supplier, does not issue a tax invoice':'';else delete f.na[k];DX.draw();};
+DX.set=(k,v)=>{const f=DX.f();f[k]=v;if(k==='kind'){delete f.na.do;delete f.na.btb;delete f.na.bast;if(v==='service'&&f.bill==='cbd')f.bill='';}const can=DX.can(f);for(const x of Object.keys(f.na))if(!can[x])delete f.na[x];DX.draw();};
+DX.read=async file=>{if(!file)return null;if(file.size>5*1024*1024){toast('File is larger than 5 MB',1);return null;}const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);});return{name:file.name,mime:file.type,data};};
+DX.pick=async file=>{const x=await DX.read(file);if(x){DX.f().proof=x;DX.draw();}};
+DX.removeProof=id=>DX.ask('Remove this non-PKP proof?',async w=>{await cbapi.proofDel(id,w);await Promise.all([D.load(),K.load()]);const f=DX.f();if(f?.proof_files)f.proof_files=f.proof_files.filter(x=>x.id!==id);DX.draw();toast('Proof removed');});
+DX.ask=function(title,fn){const b=document.createElement('div');b.className='modal';b.style.zIndex=1000;b.innerHTML=`<div class="box" style="max-width:480px;height:auto"><div class="mh"><b>${title}</b></div><div style="padding:14px">${D.fl('Reason *','<input class="inp" id="dx-why" maxlength="300" aria-label="Reason">')}<div class="hint">The file stays in the log. Unpaid PRFs that use it are checked again.</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" data-n>Cancel</button><button class="btn btn-pri" data-y>Remove</button></div></div></div>`;
+  document.body.appendChild(b);b.querySelector('[data-n]').onclick=()=>b.remove();b.querySelector('[data-y]').onclick=async()=>{const w=b.querySelector('#dx-why').value.trim();if(!w)return toast('Reason is required',1);try{await fn(w);b.remove();}catch(e){toast(e.message,1);}};};
+// PRF lama (tertaut Bank Transactions) yang Unpaid: hanya nomor, tanggal dan tanda dokumen
+DX.edit=async function(id){const r=D.byId(id),d=r.data;let tp;try{[tp]=await Promise.all([cbapi.poTop(d.po_id),K.ensure()]);}catch(e){return toast(e.message,1);}
+  const po=D.byId(d.po_id)||{year:d.po_year,base_no:d.po_base,id:d.po_id};DX.ref='DX.cur';DX.cur={...DX.init({...d,id},po),contact_id:r.contact_id||d.contact_id,supplier:r.party,top:tp,tax_locked:!!d.tax_invoice_no};if(!DX.cur.tax_invoice_date)DX.cur.tax_invoice_date=FP.taxDate(d);
+  K.modal('Supporting documents: '+esc(r.number),`<div class="hint" style="margin-bottom:8px">Fill in from the original documents only. Amount, payment status, journals and the Due Date are not changed.</div><div id="dx"></div><div id="dx-miss" style="margin-top:10px"></div>`,`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="dx-ok">Save</button>`);DX.draw();
+  $('#dx-ok').onclick=async()=>{const b=$('#dx-ok');b.disabled=true;try{const x=DX.pack(DX.cur);if(!x.bill)throw new Error('Choose the billing type');await cbapi.prfDocs(id,x);K.close();toast('Documents saved');await D.load();if(PAGE==='kas')C.render();C.viewPRF(id);}catch(e){toast(e.message,1);b.disabled=false;}};};
+// Tampilan di detail PRF
+DX.stHtml=(d,k)=>{const s=d.docst?.[k],t=s==='received'?'Received':s==='nr'||s==='na'?d.na?.[k]?.text||'Not applicable':s==='proof'?'Non-PKP proof missing':s==='missing'?'Missing':'';const F=DX.FLD[k],no=F?d[F[0]]:'',dt=F?d[F[1]]:'';
+  return`<tr><td>${DX.LBL[k]}</td><td>${esc(no||'')}${dt?`${no?' · ':''}${esc(fmtDate(dt))}`:''}</td><td><span style="${s==='missing'||s==='proof'?'color:#b45309':''}">${esc(t)}</span>${s==='nr'||s==='na'?`<div class="hint">${esc(d.na[k].reason)} (${esc(d.na[k].name)})</div>`:''}</td></tr>`;};
+DX.view=d=>!d.docst?'':LK.ln('Purchase / billing',esc((d.kind==='service'?'Service':'Goods')+' · '+((DX.BILL.find(x=>x[0]===d.bill)||[])[1]||'')))+LK.ln('Documents',`<table class="dmini"><thead><tr><th>Document</th><th>No. · Date</th><th>Status</th></tr></thead><tbody>${Object.keys(DX.LBL).filter(k=>d.docst[k]&&d.docst[k]!=='none').map(k=>DX.stHtml(d,k)).join('')}</tbody></table>${d.missing?.length?`<div style="color:#b45309;margin-top:4px">Still missing: ${esc(d.missing.join(', '))}</div>`:''}${(d.proof_files||[]).length?`<div class="hint">Non-PKP proof: ${d.proof_files.map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false">${esc(x.name)}</a>`).join(', ')}</div>`:''}`);
 C.prfForm=function(po){
-  const f=C.pf,cur=D.cur(po.currency);const sups=D.suppliers();
+  const f=C.pf,cur=D.cur(po.currency);const sups=D.suppliers();DX.ref='C.pf';
   const st=po.data?C.poStatus(po):null;
   K.modal(f.id?'Edit Payment Receipt Form':'Receive Invoice — Payment Receipt Form',`
     <div class="hint" style="margin-bottom:10px">Billing documents received from the supplier (not a receipt of money). PO <b>${esc(po.number)}</b> · ${esc(dmoney(po.total,cur))}${st?` · already invoiced ${esc(dmoney(st.invoiced,cur))}`:''}</div>
@@ -1420,21 +1472,21 @@ C.prfForm=function(po){
     ${D.fl('Supplier (from Contacts) *',`<select class="inp" id="pf-sup" onchange="C.pfSup(this.value)"><option value="">${esc(f.supplier)} (as on PO)</option>${sups.map(c=>`<option value="${c.id}" ${c.id===f.contact_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`)}</div>
     <div class="grid g2">${D.fl('Attn. (Receipt From: supplier contact)',`<input class="inp" id="pf-af" maxlength="100" value="${esc(f.attn_from)}" oninput="C.pf.attn_from=this.value" placeholder="optional">`)}${D.fl('Attn. (Receipt By: AMS person who received the documents)',`<input class="inp" id="pf-at" maxlength="100" value="${esc(f.attn)}" oninput="C.pf.attn=this.value" placeholder="optional">`)}</div>
     <div class="grid g2">${D.fl('Supplier invoice no. *',`<input class="inp" id="pf-inv" value="${esc(f.invoice_no)}" oninput="C.pf.invoice_no=this.value">`)}${D.fl('Invoice date',`<input class="inp" type="date" id="pf-id" value="${esc(f.invoice_date)}" onchange="C.pf.invoice_date=this.value">`)}</div>
-    <div class="grid g2">${D.fl(`Invoice amount (${esc(cur)}) *`,`<input class="inp" id="pf-amt" value="${esc(f.amount)}" oninput="C.pf.amount=this.value.replace(/,/g,'')">`)}${D.fl('Tax invoice no. (Faktur Pajak)',`<input class="inp" id="pf-fp" value="${esc(f.tax_invoice_no)}" oninput="C.pf.tax_invoice_no=this.value">`)}</div>
-    <div class="kf"><label class="hint">Documents received</label><div class="kchips">${PRF_DOCS.map(([k,l])=>`<label class="kchip${f.checklist[k]?' on':''}"><input type="checkbox" ${f.checklist[k]?'checked':''} onchange="C.pf.checklist['${k}']=this.checked;this.parentNode.classList.toggle('on',this.checked);C.pfDue()">${esc(l)}</label>`).join('')}</div></div>
+    <div class="grid g2">${D.fl(`Invoice amount (${esc(cur)}) *`,`<input class="inp" id="pf-amt" value="${esc(f.amount)}" oninput="C.pf.amount=this.value.replace(/,/g,'')">`)}<div></div></div>
+    <div id="dx"></div>
     <div id="pf-due"></div>
     ${D.fl('Note',`<input class="inp" id="pf-note" value="${esc(f.note)}" oninput="C.pf.note=this.value" placeholder="optional">`)}
     ${FP.sgForm(FP.SGN.PRF,f.sign,'C.pf.sign')}`,
     `<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-pri" id="pf-ok" onclick="C.savePRF()">Save</button>`);
-  C.pfDue();
+  DX.draw();
 };
-C.pfSup=function(id){const k=K.byId(id);C.pf.contact_id=id;if(k)C.pf.supplier=k.name;};
+C.pfSup=function(id){const k=K.byId(id);C.pf.contact_id=id;if(k)C.pf.supplier=k.name;DX.set('contact_id',id);};
 C.pfDue=function(){const f=C.pf,el=$('#pf-due');if(!el)return;
   const ed=isFin()&&!f.id,b2b=f.top.src==='b2b';if(!f.due_manual)f.due_date=C.autoDue(f.received_date,f.top_days);
   el.innerHTML=C.pfComplete()?`<div class="grid g2">${D.fl('Term of Payment (from the PO)',`<div class="inp aro" style="height:auto">${C.topHtml(f.top,f.top_days)}</div>`)}${D.fl(b2b?'Due Date (entered by Finance)':'Due Date (auto = date received + ToP)',`<input class="inp" type="date" id="pf-dd" value="${esc(f.due_date)}" ${ed?'onchange="C.pf.due_date=this.value;C.pf.due_manual=!!this.value;C.pfDue()"':'disabled'}>${b2b?C.B2B:''}${f.due_manual&&ed&&!b2b?'<a href="#" class="hint" onclick="C.pf.due_manual=false;C.pfDue();return false">Changed manually. Use the automatic date</a>':''}`)}</div>`
-    :`<div class="hint" style="color:#b45309;margin:4px 0 10px">Documents incomplete → status <b>Returned – Incomplete</b>. No due date is counted until all documents are received.</div>`;};
-C.savePRF=async function(){const f=C.pf,b=$('#pf-ok');b.disabled=true;
-  try{const r=await cbapi.prfSave({id:f.id,po_id:f.po_id,contact_id:f.contact_id,supplier:f.supplier,received_date:f.received_date,invoice_no:f.invoice_no.trim(),invoice_date:f.invoice_date,amount:String(f.amount).trim(),tax_invoice_no:f.tax_invoice_no.trim(),checklist:f.checklist,due_date:C.pfComplete()?f.due_date:'',due_manual:f.due_manual,note:f.note,attn:f.attn,attn_from:f.attn_from,sign:f.sign});
+    :`<div class="hint" style="color:#b45309;margin:4px 0 10px">Documents incomplete (${esc(DX.missing(f).join(', '))}) → status <b>Returned – Incomplete</b>. No due date is counted until all required documents are complete.</div>`;};
+C.savePRF=async function(){const f=C.pf,b=$('#pf-ok');if(!f.bill)return toast('Choose the billing type',1);b.disabled=true;
+  try{const r=await cbapi.prfSave({id:f.id,po_id:f.po_id,contact_id:f.contact_id,supplier:f.supplier,received_date:f.received_date,invoice_no:f.invoice_no.trim(),invoice_date:f.invoice_date,amount:String(f.amount).trim(),...DX.pack(f),due_date:C.pfComplete()?f.due_date:'',due_manual:f.due_manual,note:f.note,attn:f.attn,attn_from:f.attn_from,sign:f.sign});
     K.close();toast(r.status==='Returned'?'Saved as Returned – Incomplete':'PRF saved: '+r.number);await D.load();if(PAGE==='kas')C.render();C.viewPRF(r.id);}catch(e){toast(e.message,1);b.disabled=false;}};
 C.viewPRF=function(id){const r=D.byId(id);if(!r)return;if(r.data?.no_journal)return LK.viewPRF(r);const d=r.data||{},cur=D.cur(r.currency);const ln=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const po=D.byId(d.po_id);
@@ -1442,8 +1494,7 @@ C.viewPRF=function(id){const r=D.byId(id);if(!r)return;if(r.data?.no_journal)ret
     ${ln('Date received',C.recView(r))}${ln('Supplier',esc(r.party))}
     ${ln('Purchase Order',po?`<a href="#" onclick="K.close();D.view('${po.id}');return false">${esc(po.number)}</a>`:esc(d.po_number||''))}
     ${ln('Supplier invoice',esc(d.invoice_no||'')+(d.invoice_date?' · '+esc(fmtDate(d.invoice_date)):''))}${ln('Amount',`<b>${esc(dmoney(r.total,cur))}</b>`)}
-    ${ln('Tax invoice no.',esc(d.tax_invoice_no||'')||'<span class="ne">—</span>')}
-    ${ln('Documents',PRF_DOCS.map(([k,l])=>`<span class="badge ${d.checklist?.[k]?'dst-Signed':''}" style="margin:1px">${d.checklist?.[k]?'<i data-g3="check" data-s="13"></i>':'<i data-g3="close" data-s="13"></i>'} ${esc(l)}</span>`).join(' '))}
+    ${DX.view(d)}
     ${ln('Due Date',C.dueView(r,d))}${ln('Term of Payment',C.topHtml({text:d.po_top,src:d.top_src},d.top_days))}
     ${d.paid_by?ln('Paid',`<a href="#" onclick="K.close();C.viewBPV('${d.paid_by.id}');return false">${esc(d.paid_by.number)}</a> · ${esc(fmtDate(d.paid_by.date))}`):''}${ln('Note',esc(d.note||''))}${FP.sgRow(r)}${C.dateLog(d)}`,
     `${r.status!=='Paid'?`<button class="btn btn-danger" onclick="C.delPRF('${id}')">Delete</button><div style="flex:1"></div>`:''}<button class="btn" onclick="K.close()">Close</button>${r.status!=='Paid'?`<button class="btn" onclick="K.close();C.editPRF('${id}')">Edit</button>`:''}${r.status==='Received'&&canMenu('kas')?`<button class="btn" onclick="K.close();C.newBPV(['${id}'])">Create Payment (BPV)</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
@@ -1548,7 +1599,7 @@ FP.sgOf=(r)=>[...FP.sgL(r.doc_type,r.data?.dir).map(([k,l])=>[l,r.data?.sign?.[k
 FP.taxDate=d=>{if(d.tax_invoice_date)return d.tax_invoice_date;if(!d.tax_invoice_no)return'';const v=d.paid_by&&D.byId(d.paid_by.id),b=v&&v.data?.bank_doc?LK.bank(v.data):null,re=/tax invoice(?: No\. \d+,| dated)? (\d{1,2} [A-Z][a-z]{2} \d{4})/i;
   const m=re.exec(d.note||'')||(b&&String(b.data?.note||'').includes(d.tax_invoice_no)?re.exec(b.data.note):null);if(!m)return'';const x=new Date(m[1]+' 00:00:00');return isNaN(x)?'':x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
 FP.sign=l=>`<table class="g" style="margin-top:26pt;font-size:8pt" data-k="end"><tr>${l.map(([t])=>`<td style="width:25%">${t}</td>`).join('')}</tr><tr>${l.map(()=>`<td style="height:46pt;vertical-align:bottom"><div style="border-bottom:.6pt solid #000;width:72%"></div></td>`).join('')}</tr><tr>${l.map(([,s])=>`<td style="vertical-align:top;padding:2pt 8pt 0 1.5pt">${esc(s.name||'')||'&nbsp;'}${s.title?`<br>${esc(s.title)}`:''}</td>`).join('')}</tr></table>`;
-FP.prf=function(r){const sg=r.data?.sign||{},anyT=['prepared','checked'].some(k=>sg[k]?.title);const d=r.data||{},cur=D.cur(r.currency),dec=cur==='IDR'?0:2,m=v=>dfmt(v,dec),c=FP.con(r),p=FP.pic(c),po=D.byId(d.po_id),T=FP.top,lk=d.no_journal,ck=k=>lk?'':d.checklist?.[k]?'Received':'Not received';
+FP.prf=function(r){const sg=r.data?.sign||{},anyT=['prepared','checked'].some(k=>sg[k]?.title);const d=r.data||{},cur=D.cur(r.currency),dec=cur==='IDR'?0:2,m=v=>dfmt(v,dec),c=FP.con(r),p=FP.pic(c),po=D.byId(d.po_id),T=FP.top,lk=d.no_journal,st=k=>d.docst?.[k],ck=k=>{const x=st(k);if(x==='nr'||x==='na')return d.na?.[k]?.text||'Not applicable';if(x==='none')return'';return x==='received'?'Received':x||!lk?'Not received':'';},dv=(k,n)=>['nr','na'].includes(st(k))?ck(k):n||ck(k),dd=(k,v)=>['nr','na'].includes(st(k))?'':v;
   const row=(i,n,no,dt,a)=>`<tr data-i><td class="bl c" style="padding:2pt 4pt">${i}</td><td class="bl" style="padding:2pt 4pt">${n}</td><td class="bl c">${esc(no||'')||'-'}</td><td class="bl c">${dt?esc(fmtDate(dt)):'-'}</td><td class="bl c">${esc(cur)}</td><td class="bl r" style="border-right:.6pt solid #000;padding-right:4pt">${a==null?'-':m(a)}</td></tr>`;
   const sum=(l,v,b)=>`<tr><td class="bx${b?' b':''}" colspan="5" style="padding:2pt 6pt">${l}</td><td class="bx r${b?' b':''}" style="padding:2pt 4pt">${v}</td></tr>`;
   const desc=[d.stage,d.po_number?'Purchase Order '+d.po_number:'',d.note].filter(Boolean).map(esc).join('<br>');
@@ -1559,7 +1610,7 @@ FP.prf=function(r){const sg=r.data?.sign||{},anyT=['prepared','checked'].some(k=
   <tr><td class="bx" colspan="2" style="${T}"><table class="g"><tr><td class="b" style="width:14%">DESCRIPTION:</td><td>${desc}</td></tr></table></td></tr></table>
   <table class="g" style="font-size:8pt"><colgroup><col style="width:5%"><col style="width:25%"><col style="width:26%"><col style="width:14%"><col style="width:12%"><col style="width:18%"></colgroup>
   <tr class="c b" data-h><td class="bx">No.</td><td class="bx">DOCUMENT</td><td class="bx">NO.</td><td class="bx">DATE</td><td class="bx">CURRENCY</td><td class="bx">AMOUNT</td></tr>
-  ${row(1,'Invoice',d.invoice_no,d.invoice_date,r.total)}${row(2,'Tax Invoice',d.tax_invoice_no||ck('tax2'),FP.taxDate(d))}${row(3,'Purchase Order',d.po_number,po?.doc_date)}${row(4,'Delivery Order',ck('do'))}${row(5,'Goods Receipt',ck('btb'))}
+  ${row(1,'Invoice',d.invoice_no,d.invoice_date,r.total)}${row(2,'Tax Invoice',dv('tax2',d.tax_invoice_no),dd('tax2',FP.taxDate(d)))}${row(3,'Purchase Order',d.po_number,po?.doc_date)}${row(4,'Delivery Order',dv('do',d.do_no),dd('do',d.do_date))}${row(5,'Goods Receipt',dv('btb',d.btb_no),dd('btb',d.btb_date))}${d.docst||r.status!=='Paid'?row(6,'BAST',dv('bast',d.bast_no),dd('bast',d.bast_date)):''}
   ${lk?sum('Amount before VAT',m(d.net))+(d.dpp?sum('Tax base (DPP) on the tax invoice',m(d.dpp)):'')+sum('VAT',d.vat?m(d.vat):'-'):''}${d.withheld?sum('Total invoice',m(r.total))+sum('Income tax withheld','('+m(d.withheld)+')'):''}${sum('TOTAL PAYMENT',m(dn(r.total)-dn(d.withheld)),1)}
   <tr><td class="bx c b" colspan="6" style="font-size:9.5pt;padding:3pt">PAYMENT DUE DATE: ${d.due_date&&r.status!=='Returned'?esc(fmtDate(d.due_date)):'-'}</td></tr></table>
   <table class="g" style="font-size:7pt" data-k="end"><colgroup><col style="width:52%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup>
@@ -1605,10 +1656,10 @@ LK.viewPRF=function(r){const d=r.data,ln=LK.ln,po=D.byId(d.po_id),adm=isAdmDir()
    ${LK.old(d)}${ln('Supplier',esc(r.party))}${ln('Purchase Order',po?`<a href="#" onclick="K.close();D.view('${po.id}');return false">${esc(po.number)}</a>`:esc(d.po_number))}${ln('Payment stage',esc(d.stage))}
    ${ln('Supplier invoice',(esc(d.invoice_no)||LK.ne)+(d.invoice_date?' · '+esc(fmtDate(d.invoice_date)):''))}${ln('Tax invoice no.',(esc(d.tax_invoice_no)||LK.ne)+(FP.taxDate(d)?' · '+esc(fmtDate(FP.taxDate(d))):d.tax_invoice_no&&adm?` <button class="btn btn-sm" style="margin-left:6px" onclick="LK.taxDlg('${id}')">Fill in date</button>`:''))}
    ${ln('Amount before VAT',LK.idr(d.net))}${d.dpp?ln('Tax base (DPP)',LK.idr(d.dpp)):''}${ln('VAT',d.vat?LK.idr(d.vat):LK.ne)}${ln('Total',`<b>${LK.idr(r.total)}</b>`)}${d.withheld?ln('Income tax withheld',LK.idr(d.withheld))+ln('To be paid',LK.idr(dn(r.total)-d.withheld)):''}
-   ${ln('Date received',C.recView(r))}
+   ${DX.view(d)}${ln('Date received',C.recView(r))}
    ${ln('Term of Payment',C.topHtml({text:d.po_top,src:d.top_src},d.top_days))}${ln('Due Date',C.dueView(r,d))}
    ${v?ln('Paid with',`<a href="#" onclick="K.close();C.viewBPV('${v.id}');return false">${esc(v.number)}</a> · ${esc(fmtDate(d.paid_by.date))}`)+ln('Bank Transactions',LK.bankLink(v.data)):''}${ln('Note',esc(d.note||''))}${FP.sgRow(r)}${C.dateLog(d)}`,
-   `<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'&&adm?`<button class="btn" onclick="LK.completeDlg('${id}')">Fill in invoice</button>`:''}${r.status==='Received'&&adm?`<button class="btn" onclick="LK.linkDlg('${id}')">Link bank payment</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
+   `<div style="flex:1"></div><button class="btn" onclick="K.close()">Close</button>${r.status==='Draft'&&adm?`<button class="btn" onclick="LK.completeDlg('${id}')">Fill in invoice</button>`:''}${r.status==='Received'&&(adm||isFin())?`<button class="btn" onclick="DX.edit('${id}')">Edit documents</button>`:''}${r.status==='Received'&&adm?`<button class="btn" onclick="LK.linkDlg('${id}')">Link bank payment</button>`:''}<button class="btn btn-pri" onclick="K.close();C.print('${id}')"><i data-g3="print"></i> View / Print</button>`);};
 LK.bankLink=d=>{const b=LK.bank(d);return b?`<a href="#" onclick="K.close();BK.view('${b.id}');return false">${esc(b.number)}</a>${b.status==='Void'?' <b style="color:#b91c1c">VOID</b>':''}`:esc(d.bank_doc);};
 LK.old=d=>d.old_number?LK.ln('Previous number',`<span class="hint">${esc(d.old_number)}</span>`):'';
 LK.viewBPV=function(r){const d=r.data,ln=LK.ln,id=r.id,adm=isAdmDir(),files=(d.files||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false"><i data-g3="attach" data-s="14"></i> ${esc(x.name)}</a>`).join('<br>');
@@ -2867,13 +2918,15 @@ K.view=function(id){
   const pics=(r.pics||[]).filter(p=>p.name||p.phone||p.email);
   K.modal(esc(r.name),`
     <div style="margin-bottom:10px">${(r.types||[]).map(t=>`<span class="badge ct-${t}">${t}</span>`).join(' ')}</div>
-    ${ln('Tax status',r.tax_status)}${ln('NPWP',r.npwp)}${ln('Address',r.address)}
+    ${ln('Tax status',r.tax_status)}${r.tax_status==='Non-PKP'?`<div class="kv"><span>Non-PKP proof</span><div>${(r.proofs||[]).map(x=>`<a href="#" onclick="C.openFile('${x.id}');return false">${esc(x.name)}</a>${isFin()?` <a href="#" class="hint" onclick="K.proofDel('${x.id}','${id}');return false">remove</a>`:''}`).join('<br>')||KNE} <label class="btn btn-sm" style="margin-left:6px">Attach<input type="file" id="k-proof" accept="${DX.MIME}" style="display:none" onchange="K.proof('${id}',this.files[0])"></label></div></div>`:''}${ln('NPWP',r.npwp)}${ln('Address',r.address)}
     <div class="kv"><span>PIC</span><div>${pics.length?pics.map(p=>`<div class="kpic"><b>${esc(p.name||'-')}</b>${p.title?` · ${esc(p.title)}`:''}<br><span class="hint">${[p.phone,p.email].filter(Boolean).map(esc).join(' · ')||'-'}</span></div>`).join(''):'<span class="hint">-</span>'}</div></div>
     ${sup?ln('Bank',r.bank_name)+ln('Account no.',r.bank_account)+ln('Account name',r.bank_holder)+ln('Term of Payment',topLabel(r.top)):''}
     ${ln('Notes',r.notes)}
     ${r.used_in?`<div class="hint" style="margin-top:10px">Used in quotation: ${esc(r.used_in)}</div>`:''}`,
     `<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);
 };
+K.proof=async function(id,file){const x=await DX.read(file);if(!x)return;try{await cbapi.proofPut({p_contact_id:id},x);await K.load();if(D.rows)await D.load();K.view(id);toast('Proof attached');}catch(e){toast(e.message,1);}};
+K.proofDel=(fid,id)=>DX.ask('Remove this non-PKP proof?',async w=>{await cbapi.proofDel(fid,w);await K.load();if(D.rows)await D.load();K.view(id);toast('Proof removed');});
 // ---------- Form tambah / edit ----------
 K.edit=function(id,opt={}){
   const r=id?K.byId(id):null;
