@@ -2340,6 +2340,13 @@ $FN['siakun_contact_list'] = function (array $a) {
     return row_c($r) + ['proofs' => $pf[$r['id']] ?? [], 'used_in' => $n ? implode(', ', $n) : null];
   }, $rows);
 };
+// Dokumen yang memakai satu kontak (untuk "Used in documents"), terbaru dulu. Aturan cocoknya sama dengan contact_usage().
+$FN['siakun_contact_docs'] = function (array $a) {
+  require_session($a['p_session_token'] ?? null); $c = one('SELECT id,name FROM siakun_contacts WHERE id=?', [s($a['p_id'] ?? '')]); if (!$c) throw new ApiError('Contact not found');
+  $o = array_map(fn($r) => ['id' => $r['id'], 'type' => 'QUO', 'number' => $r['number'], 'date' => $r['doc_date'], 'status' => $r['status']], q("SELECT id,number,doc_date,status FROM siakun_quotations WHERE JSON_UNQUOTE(JSON_EXTRACT(data,'$.contact_id'))=? OR LOWER(TRIM(customer))=LOWER(TRIM(?))", [$c['id'], $c['name']])->fetchAll());
+  foreach (q('SELECT id,doc_type,number,doc_date,ym,status FROM siakun_docs WHERE contact_id=?', [$c['id']])->fetchAll() as $r) $o[] = ['id' => $r['id'], 'type' => $r['doc_type'], 'number' => $r['number'], 'date' => $r['doc_date'], 'ym' => $r['ym'], 'status' => $r['status']];
+  usort($o, fn($x, $y) => [(string)$y['date'], $y['number']] <=> [(string)$x['date'], $x['number']]); return $o;
+};
 $FN['siakun_contact_save'] = function (array $a) {
   $u = require_session($a['p_session_token'] ?? null);
   $d = $a['p_data'] ?? []; if (!is_array($d)) $d = [];

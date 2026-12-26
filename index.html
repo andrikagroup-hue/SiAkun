@@ -2835,6 +2835,7 @@ const kapi={
   list:()=>rpc('siakun_contact_list',{p_session_token:token()}),
   save:(id,data)=>rpc('siakun_contact_save',{p_session_token:token(),p_id:id||null,p_data:data}),
   del:id=>rpc('siakun_contact_delete',{p_session_token:token(),p_id:id}),
+  docs:id=>rpc('siakun_contact_docs',{p_session_token:token(),p_id:id}),
 };
 K.load=async function(){K.rows=await kapi.list()||[];return K.rows;};
 K.ensure=async function(){if(!K.rows){try{await K.load();}catch(e){K.rows=null;throw e;}}return K.rows;};
@@ -2922,9 +2923,25 @@ K.view=function(id){
     <div class="kv"><span>PIC</span><div>${pics.length?pics.map(p=>`<div class="kpic"><b>${esc(p.name||'-')}</b>${p.title?` · ${esc(p.title)}`:''}<br><span class="hint">${[p.phone,p.email].filter(Boolean).map(esc).join(' · ')||'-'}</span></div>`).join(''):'<span class="hint">-</span>'}</div></div>
     ${sup?ln('Bank',r.bank_name)+ln('Account no.',r.bank_account)+ln('Account name',r.bank_holder)+ln('Term of Payment',topLabel(r.top)):''}
     ${ln('Notes',r.notes)}
-    ${r.used_in?`<div class="hint" style="margin-top:10px">Used in quotation: ${esc(r.used_in)}</div>`:''}`,
+    ${r.used_in?'<div id="k-docs" style="margin-top:12px"><span class="hint">Used in documents…</span></div>':''}`,
     `<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);
+  if(r.used_in)K.docsLoad(id);
 };
+// ---------- "Used in documents": otomatis, ringkas per jenis; daftar lengkap lewat Show all ----------
+K.DT=[['QUO','Quotation','quotation'],['PR','PR','pr'],['PO','PO','po'],['DO','DO','do'],['CI','CI','do'],['PRF','PRF','kas'],['BPV','BPV','kas'],['BKV','Bank Transactions','kas'],['PCV','Petty Cash','kas']];
+K.dt=t=>K.DT.find(x=>x[0]===t)||[t,t,''];
+K.docLink=d=>canMenu(K.dt(d.type)[2])?`<a href="#" onclick="K.openDoc('${d.type}','${d.id}');return false">${esc(d.number)}</a>`:esc(d.number);
+K.docsLoad=async function(id){let l;try{l=await kapi.docs(id);}catch(e){const x=$('#k-docs');if(x)x.innerHTML=`<span class="hint">${esc(e.message)}</span>`;return;}
+  K.dl={id,l};const x=$('#k-docs');if(!x)return;
+  x.innerHTML=`<div style="font-weight:600">Used in documents (${l.length})</div><div style="margin:4px 0">${K.DT.map(t=>[t[1],l.filter(d=>d.type===t[0]).length]).filter(t=>t[1]).map(t=>`${t[0]} <b>${t[1]}</b>`).join(' · ')}</div>
+   <div class="hint">Latest: ${l.slice(0,3).map(K.docLink).join(', ')}${l.length>3?` &nbsp;<button class="btn btn-sm" id="k-all" onclick="K.docsAll()">Show all</button>`:''}</div>`;};
+K.docsAll=function(){const {id,l}=K.dl,r=K.byId(id),yr=d=>String(d.date||d.ym||'').slice(0,4),ys=[...new Set(l.map(yr).filter(Boolean))].sort().reverse();
+  K.modal('Used in documents: '+esc(r.name),`<div class="toolbar"><input class="inp" id="kd-q" placeholder="Search number…" oninput="K.docsDraw()"><select class="inp" id="kd-t" style="width:auto" onchange="K.docsDraw()"><option value="">All types</option>${K.DT.filter(t=>l.some(d=>d.type===t[0])).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join('')}</select><select class="inp" id="kd-y" style="width:auto" onchange="K.docsDraw()"><option value="">All years</option>${ys.map(y=>`<option>${y}</option>`).join('')}</select></div><div id="kd-l"></div>`,
+   `<button class="btn" onclick="K.view('${id}')">Back to contact</button><button class="btn" onclick="K.close()">Close</button>`);K.docsDraw();};
+K.docsDraw=function(){const q=$('#kd-q').value.trim().toLowerCase(),t=$('#kd-t').value,y=$('#kd-y').value,l=K.dl.l.filter(d=>(!q||d.number.toLowerCase().includes(q))&&(!t||d.type===t)&&(!y||String(d.date||d.ym||'').slice(0,4)===y)),st=d=>d.type==='PRF'&&d.status==='Received'?'Unpaid':d.type==='PRF'&&d.status==='Returned'?'Returned – Incomplete':d.status;
+  $('#kd-l').innerHTML=l.length?`<div class="hint" style="margin:6px 0">${l.length} document${l.length>1?'s':''}${l.length>300?', the latest 300 are shown. Use the search or the year to narrow it down.':''}</div><table class="dmini"><thead><tr><th>Date</th><th>Type</th><th>Number</th><th>Status</th></tr></thead><tbody>${l.slice(0,300).map(d=>`<tr><td>${d.date?esc(fmtDate(d.date)):'<span class="ne">—</span>'}</td><td>${esc(K.dt(d.type)[1])}</td><td>${K.docLink(d)}</td><td>${esc(st(d))}</td></tr>`).join('')}</tbody></table>`:'<div class="hint" style="padding:16px 0">No documents found.</div>';};
+K.openDoc=async function(t,id){try{if(t==='QUO'){if(!Q.byId(id)){Q.rows=await api.list();}K.close();return Q.preview(id);}
+  await C.load();if(canMenu('kas')&&!P.set)P.set=await papi.settings();if(!D.byId(id))return toast('Document not found',1);K.close();({PRF:C.viewPRF,BPV:C.viewBPV,BKV:BK.view,PCV:P.view}[t]||D.view)(id);}catch(e){toast(e.message,1);}};
 K.proof=async function(id,file){const x=await DX.read(file);if(!x)return;try{await cbapi.proofPut({p_contact_id:id},x);await K.load();if(D.rows)await D.load();K.view(id);toast('Proof attached');}catch(e){toast(e.message,1);}};
 K.proofDel=(fid,id)=>DX.ask('Remove this non-PKP proof?',async w=>{await cbapi.proofDel(fid,w);await K.load();if(D.rows)await D.load();K.view(id);toast('Proof removed');});
 // ---------- Form tambah / edit ----------
@@ -2994,7 +3011,7 @@ K.save=async function(){
 };
 K.remove=function(id){
   const r=K.byId(id);if(!r)return;
-  if(r.used_in){K.modal('Cannot be deleted',`<b>${esc(r.name)}</b> is used in quotation:<div style="margin:8px 0;font-weight:600">${esc(r.used_in)}</div><div class="hint">Quotations are kept on record, so this contact must stay. If some data is wrong, use <b>Edit</b> instead.</div>`,`<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);return;}
+  if(r.used_in){K.modal('Cannot be deleted',`<b>${esc(r.name)}</b> is used in ${r.used_in.split(', ').length} document${r.used_in.includes(', ')?'s':''}:<div style="margin:8px 0;font-weight:600">${esc(r.used_in.split(', ').slice(-5).join(', '))}${r.used_in.split(', ').length>5?', …':''}</div><div class="hint">Documents are kept on record, so this contact must stay. If some data is wrong, use <b>Edit</b> instead.</div>`,`<button class="btn" onclick="K.close()">Close</button><button class="btn btn-pri" onclick="K.edit('${id}')">Edit</button>`);return;}
   K.modal('Delete contact?',`Delete contact <b>${esc(r.name)}</b>?<div class="hint" style="margin-top:6px">This cannot be undone.</div>`,`<button class="btn" onclick="K.close()">Cancel</button><button class="btn btn-danger" id="k-del" onclick="K.doRemove('${id}')">Delete</button>`);
 };
 K.doRemove=async function(id){
